@@ -1,7 +1,27 @@
 'use strict';
 // Resolve public, stable GDxFiles page references; signed media URLs are never indexed.
 function safePage(raw, base){
- try { const u=new URL(raw,base); if(u.protocol!=='https:' || u.hostname!=='gdxfiles.com' || !/^\/file\/[A-Za-z0-9]+(?:\/watch)?$/.test(u.pathname)) return ''; return u.href; }catch(_){return ''}
+ try { const u=new URL(raw,base); if(u.protocol!=='https:' || u.hostname!=='gdxfiles.com' || !/^\/file\/(?:(?:pixeldrain|r2)\/)?[A-Za-z0-9]+(?:\/(?:watch|download))?$/.test(u.pathname)) return ''; return u.href; }catch(_){return ''}
+}
+function pixelPage(body,base){
+ for(const m of String(body||'').matchAll(/(?:href|data-url)\s*=\s*["']([^"']+)["']|(\/file\/pixeldrain\/[A-Za-z0-9]+(?:\?[^"'\s<>]+)?)/gi)) {
+  const raw=(m[1]||m[2]||'').replace(/&amp;/g,'&');
+  const u=safePage(raw,base); if(u && /\/file\/pixeldrain\/[A-Za-z0-9]+(?:\?|$)/i.test(u))return u;
+ }
+ return '';
+}
+function pixelDownloadPage(body,base){
+ for(const m of String(body||'').matchAll(/(?:href|data-url)\s*=\s*["']([^"']+)["']|(\/file\/pixeldrain\/[A-Za-z0-9]+\/download(?:\?[^"'\s<>]+)?)/gi)) {
+  const raw=(m[1]||m[2]||'').replace(/&amp;/g,'&');
+  const u=safePage(raw,base); if(u && /\/download(?:\?|$)/i.test(u))return u;
+ }
+ return '';
+}
+function parseTitleMeta(title){
+ const t=String(title||'').replace(/&amp;/g,'&').replace(/\s*\|\s*GDxFiles\.Com.*$/i,'').trim();
+ const q=(/\b(2160|1080|720|480)p\b/i.exec(t)||[])[1] || (/\b4k\b/i.test(t)?'2160':'0');
+ const ep=/\bS0*(\d{1,2})E0*(\d{1,4})(?!\d)(?:[-–]E?0*(\d{1,4}))?/i.exec(t);
+ return {filename:t,q:Number(q),season:ep?Number(ep[1]):0,episode:ep?Number(ep[2]):0,episode_end:ep?Number(ep[3]||ep[2]):0};
 }
 function watchPage(body,base){
  for(const m of String(body||'').matchAll(/href\s*=\s*["']([^"']+)["']/gi)) {
@@ -22,4 +42,38 @@ async function resolve(link,get,ms){
  const ep=/\bS0*(\d{1,2})E0*(\d{1,4})(?!\d)(?:[-–]E?0*(\d{1,4}))?/i.exec(filename);
  return {ok:true,direct,srv:'gdx·watch',size:0,ct:'',unverified:true,q:Number(q),season:ep?Number(ep[1]):0,episode:ep?Number(ep[2]):0,episode_end:ep?Number(ep[3]||ep[2]):0,filename};
 }
-module.exports={safePage,watchPage,video,resolve};
+async function resolveAll(link,get,ms,curlHead,onEach){
+ const page=safePage(link);if(!page)return [];
+ const t0=Date.now(),budget=Math.max(3000,ms||6000);
+ const a=await get(page,{ms:Math.min(budget,4000),accept:(body,url)=>!!(watchPage(body,url||page)||pixelPage(body,url||page))});
+ const bodyA=String(a&&a.body||''), urlA=(a&&a.url)||page;
+ const metaTitle=(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(bodyA)||[])[1]||'';
+ const meta=parseTitleMeta(metaTitle);
+ const emit=r=>{if(r&&typeof onEach==='function')Promise.resolve(onEach(r)).catch(()=>{});return r};
+ const tasks=[];
+ const watch=watchPage(bodyA,urlA);
+ if(watch){
+  tasks.push((async()=>{
+   const b=await get(watch,{ms:Math.max(1500,Math.min(4000,budget-(Date.now()-t0))),referer:page,accept:body=>!!video(body)});
+   const direct=video(b&&b.body);if(!direct)return null;
+   let filename='';try{filename=decodeURIComponent(new URL(direct).pathname.split('/').pop()||'')}catch(_){}
+   const pm=parseTitleMeta(filename||meta.filename);
+   return emit({ok:true,direct,srv:'gdx·watch',size:0,ct:'',unverified:true,...pm});
+  })());
+ }
+ const pxPage=pixelPage(bodyA,urlA);
+ if(pxPage && typeof curlHead==='function'){
+  tasks.push((async()=>{
+   const p1=await get(pxPage,{ms:Math.max(1500,Math.min(3500,budget-(Date.now()-t0))),referer:page,accept:body=>!!pixelDownloadPage(body,pxPage)});
+   const dl=pixelDownloadPage(p1&&p1.body,(p1&&p1.url)||pxPage) || pxPage.replace(/\/file\/pixeldrain\/([A-Za-z0-9]+)/i,'/file/pixeldrain/$1/download');
+   const loc=await curlHead(dl,pxPage,Math.max(1500,Math.min(3500,budget-(Date.now()-t0))));
+   const m=/^https:\/\/pixeldrain\.(?:com|dev)\/([du])\/([A-Za-z0-9]+)/i.exec(String(loc||''));
+   if(!m)return null;
+   const api='https://pixeldrain.com/api/'+(m[1].toLowerCase()==='d'?'filesystem':'file')+'/'+m[2];
+   if(!meta.filename)return null;
+   return emit({ok:true,direct:api,srv:'gdx·pixeldrain',size:0,ct:'',...meta});
+  })());
+ }
+ return (await Promise.all(tasks)).filter(Boolean);
+}
+module.exports={safePage,watchPage,video,resolve,resolveAll};

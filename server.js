@@ -3988,8 +3988,8 @@ const MLS_LINK_METRICS = {races:0,slotSkipped:0,directOk:0,proxyOk:0,directFail:
 async function mlsIndexedLinkRace(u, opt) {
   const host = mlsHost(u);
   if (opt.proxy || opt.json) return null; // explicit/IP-bound sessions use their existing path
-  if (!/(^|\.)(savelinks\.me|joya9links\.com|(?:gdflix|ddflix|gdlink)\.[a-z.]+|gdxfiles\.com|(?:multicloudlinks|multidownload|fsldownload)\.[a-z.]+)$/i.test(host)) return null;
-  if (mlsLinkRaceActive >= Number(process.env.MLSLINKRACEMAX || 8)) { MLS_LINK_METRICS.slotSkipped++; return null; }
+  if (!/(^|\.)(savelinks\.me|joya9links\.com|(?:gdflix|ddflix|gdlink)\.[a-z.]+|gdxfiles\.com|(?:multicloudlinks|multidownload|fsldownload)\.[a-z.]+|hubcloud\.[a-z]+|gamerxyt\.com)$/i.test(host)) return null;
+  if (mlsLinkRaceActive >= Number(process.env.MLSLINKRACEMAX || 24)) { MLS_LINK_METRICS.slotSkipped++; return null; }
   const key = 'mlslink:' + host, now = Date.now();
   const state = PXS.get(key);
   const proxies = require('./tools/mls-index-lab/link_proxy_select').select({
@@ -4339,13 +4339,13 @@ const MLS_SAV_REFRESH = new Set();
 const MLS_SAV_NET = new Map();
 async function mlsSav(id, ms, forceFresh) {
   const km = /^(?:(joya9links\.com)\/)?([A-Za-z0-9]+)$/i.exec(String(id || ''));
-  if (!km) return { gd: [], mcl: [], hosts: [] };
+  if (!km) return { gd: [], mcl: [], gdx: [], hub: [], hosts: [] };
   const base = km[1] ? 'https://joya9links.com/' : 'https://savelinks.me/';
   const hit0 = MLS_SAV.get(id);
-  if (!forceFresh && hit0 && Date.now() - hit0.ts < 600000 && Array.isArray(hit0.val.gdx)) return hit0.val;
+  if (!forceFresh && hit0 && Date.now() - hit0.ts < 600000 && Array.isArray(hit0.val.gdx) && Array.isArray(hit0.val.hub)) return hit0.val;
   if (!forceFresh) {
     const seed = require('./tools/mls-index-lab/runtime_index').mirror(id);
-    if (seed) {
+    if (seed && ((seed.mcl && seed.mcl.length) || (seed.gdx && seed.gdx.length) || (seed.hub && seed.hub.length))) {
       // Stable page references only; refresh in background without caching stream cards.
       if (!MLS_SAV_REFRESH.has(id) && MLS_SAV_REFRESH.size < 30) {
         MLS_SAV_REFRESH.add(id); setTimeout(() => mlsSav(id, 6000, true).catch(() => null).finally(() => MLS_SAV_REFRESH.delete(id)), 0);
@@ -4366,14 +4366,13 @@ async function mlsSav(id, ms, forceFresh) {
   }
   const hs = mlsHrefs((r && r.body) || '', base);
   const val = {
-    // ★ v1.28.5h: `gdlink.dev/file/<id>` → ৩০১ → `new7.gdflix.io/file/<id>` (মাপা ২০০, validate.multiup2 লিংক-সহ)
-    //   ⇒ একই gdflix-রেজলভার চলে; পুরোনো পোস্টের কভারেজ অনেক বাড়ে (`hubcloud.*`-এ কিছু নেই — বাদ)।
     gd: hs.filter(u => /gdflix|ddflix|gdlink/i.test(mlsHost(u))),
     mcl: hs.filter(u => /multicloudlinks|multidownload|fsldownload/i.test(mlsHost(u))),
     gdx: hs.filter(u => mlsHost(u) === 'gdxfiles.com' && /^\/file\/[A-Za-z0-9]+\/?$/.test(new URL(u).pathname)),
+    hub: hs.filter(u => /hubcloud\.[a-z]+$/i.test(mlsHost(u)) && /\/video\/[A-Za-z0-9_]+/i.test(u)),
     hosts: [...new Set(hs.map(mlsHost).filter(h => h && !/savelinks|mlsbd|google|gstatic|facebook|twitter|whatsapp|t\.me/i.test(h)))]
   };
-  if (val.gd.length || val.mcl.length || val.gdx.length) { MLS_SAV.set(id, { ts: Date.now(), val: val }); mlsMarkDirty(); if (MLS_SAV.size > 200) _shrink(MLS_SAV, 0.5); }
+  if (val.gd.length || val.mcl.length || val.gdx.length || val.hub.length) { MLS_SAV.set(id, { ts: Date.now(), val: val }); mlsMarkDirty(); if (MLS_SAV.size > 200) _shrink(MLS_SAV, 0.5); }
   return val;
   })();
   MLS_SAV_NET.set(id,fetchPage);
@@ -4431,38 +4430,45 @@ async function mlsGdPost(fileUrl, ms, px) {
 //   আর hdProbe-এর পুল-পথ ওই HTML-কেই "সবুজ" বানিয়ে ভুয়ো কার্ড দিচ্ছিল (ইউজার-শর্ত লঙ্ঘন)।
 //   এখন শুধু সরাসরি ২০৬ (বা ২০০) + media ct/Content-Range হলে তবেই কার্ড।
 async function mlsProve(u, ms) {
-  return { ok: /^https?:\/\//i.test(String(u || '')) && !/\.(?:zip|rar)(?:[?#]|$)/i.test(String(u || '')), ct: '', cr: '', st: 0, size: 0, unverified: true }; // Candidate only, no playback verification.
+  const s = String(u || '').trim();
+  if (!/^https?:\/\//i.test(s) || /\.(?:zip|rar|7z|html?)(?:[?#]|$)/i.test(s)) return { ok: false, ct: '', cr: '', st: 0, size: 0 };
   const evalRes = (st, ct, cr, eu) => {
     ct = String(ct || '').toLowerCase();
-    const clM = /content-length:\s*(\d+)/i.exec(eu || '');
+    eu = String(eu || s);
+    if (/transfer\.it|text\/html|application\/json/i.test(ct + ' ' + eu)) return { ok: false, ct, cr: cr || '', st, size: 0 };
     const media = /^video\//i.test(ct)
-      || (/(octet-stream|x-zip|zip|binary)/i.test(ct) && !!cr)
-      || (/\/(mkv|mp4|m4v|avi|webm)$/i.test(String(eu || '').split('?')[0]))
-      || (/\.(mkv|mp4|m4v|avi|webm)/i.test(String(eu || '')) && !!cr);
-    const ok = (st === 206 || st === 200) && !/text\/html/i.test(ct) && media && (!!cr || (clM && +clM[1] > 1000000));
+      || (/(octet-stream|binary)/i.test(ct) && !!cr)
+      || (/\.(mkv|mp4|m4v|avi|webm)(?:[?#]|$)/i.test(eu) && !!cr);
+    const ok = (st === 206 || st === 200) && media && !!cr;
     const mc = /bytes\s+\d+-\d+\/(\d+)/i.exec(cr || '');
-    return { ok: ok, ct: ct, cr: cr || '', st: st, size: mc ? +mc[1] : 0 };
+    return { ok, ct, cr: cr || '', st, size: mc ? +mc[1] : 0 };
   };
   try {
-    const r = await fetch(u, { headers: { 'User-Agent': UA, Range: 'bytes=0-1023', 'Referer': MLS_BASE + '/' }, signal: AbortSignal.timeout(Math.max(1200, ms)) });
+    const r = await fetch(s, { headers: { 'User-Agent': UA, Range: 'bytes=0-1023' }, redirect: 'follow', signal: AbortSignal.timeout(Math.max(1200, Math.min(ms || 2600, 3200))) });
     const ct = String(r.headers.get('content-type') || '').toLowerCase();
     const cr = String(r.headers.get('content-range') || '');
-    try { r.body && r.body.cancel && r.body.cancel(); } catch (e) { }
-    const out = evalRes(r.status, ct, cr, r.url || u);
+    try { r.body && r.body.cancel && r.body.cancel(); } catch (_) {}
+    const out = evalRes(r.status, ct, cr, r.url || s);
     if (out.ok) return out;
-  } catch (e) { }
-  // ★ v1.34.60: direct-prove ব্যর্থ ⇒ curl (সরাসরি + ১ প্রক্সি) — Beamup-IP-তে workers.dev প্রমাণ
-  //   মরত ⇒ 'inline-unproven' done-বিষে পুরো GDFlix ১৫মিন মৃত থাকত (মাপা)।
-  const tries = [null];
-  try { const pxs = mlsPxFor(mlsHost(u)); if (pxs && pxs[0]) tries.push(pxs[0]); if (pxs && pxs[1]) tries.push(pxs[1]); } catch (e) { }
-  for (const px of tries) {
-    const c = await mlsCurl(u, { ms: Math.max(1800, ms || 3000), range: '0-1023', proxy: px || undefined, referer: MLS_BASE + '/' }).catch(() => null);
-    if (!c) continue;
+    if (/text\/html|transfer\.it/i.test(ct + ' ' + (r.url || ''))) return { ok: false, ct, cr, st: r.status, size: 0 };
+  } catch (_) {}
+  const c = await mlsCurl(s, { ms: Math.max(1600, Math.min(ms || 2600, 3200)), range: '0-1023' }).catch(() => null);
+  if (c) {
     const crM = /content-range:\s*bytes\s+\d+-\d+\/\d+/i.exec(c.hdr || '');
-    const out = evalRes(c.st, c.ct, crM ? crM[0] : '', c.eu || u);
-    if (out.ok) { const mc2 = /\/(\d+)\s*$/i.exec(out.cr); if (mc2) out.size = +mc2[1]; return out; }
+    const out = evalRes(c.st, c.ct, crM ? crM[0] : '', c.eu || s);
+    if (out.ok) return out;
   }
   return { ok: false, ct: '', cr: '', st: 0, size: 0 };
+}
+function mlsRedirectLoc(u, ref, ms) {
+  return new Promise(resolve => {
+    const cp = require('child_process');
+    cp.execFile('curl', ['-sS', '-k', '-I', '-m', String(Math.max(2, Math.round((ms || 3500) / 1000))), '-A', UA, ...(ref ? ['-e', ref] : []), u], { encoding: 'utf8', timeout: (ms || 3500) + 500 }, (err, out) => {
+      if (err && !out) return resolve('');
+      const m = /^location:\s*([^\r\n]+)/im.exec(String(out || ''));
+      resolve(m ? m[1].trim() : '');
+    });
+  });
 }
 
 // ★ v1.28.31 (প্রোডে-মাপা ২৮-১০-২০২৬, হাতে-যাচাই করা পুরো চেইন):
@@ -4548,9 +4554,8 @@ function mlsGdFilePage(link, ms) {
     let u; try { u=new URL(key); } catch (_) {}
     const m=u && /^https?:$/.test(u.protocol) && /(?:^|\.)(?:gdflix|gdlink)\.[a-z0-9.-]+$/i.test(u.hostname) && /^\/file\/([a-z0-9]+)\/?$/i.exec(u.pathname);
     if(!m || u.search || u.hash) return mlsGet(key,{ms:budget,accept:acceptGdTitle});
-    const isDeadMirror = /^gdflix\.life$/i.test(u.hostname);
     const altFileUrl = 'https://new10.gdflix.io/file/' + m[1];
-    const file = mlsGet(isDeadMirror ? altFileUrl : key, { ms: budget, accept: acceptGdTitle });
+    const file = mlsGet(altFileUrl, { ms: budget, accept: acceptGdTitle });
     const cloud='https://new10.gdflix.io/cloud/'+String(Date.now()).slice(0,10)+'/'+m[1];
     let cp=MLS_GD_CLOUD_FLIGHT.get(m[1]);
     if(!cp) {
@@ -4573,53 +4578,67 @@ function mlsGdFilePage(link, ms) {
   MLS_GD_FILE_FLIGHT.set(key,p); return p;
 }
 
+function mlsGdExtractAll(html) {
+  const s = String(html || ''), out = [], seen = new Set();
+  const add = (u, srv) => {
+    const clean = mlsEnt(String(u || '').trim()).replace(/\\\//g, '/').replace(/ /g, '%20');
+    if (!/^https:\/\//i.test(clean)) return;
+    let key = clean;
+    try { const pu = new URL(clean); if (/\.workers\.dev$/i.test(pu.hostname)) key = pu.origin + '/' + (pu.pathname.split('/')[1] || pu.pathname); } catch (_) {}
+    if (seen.has(key)) return;
+    seen.add(key); out.push({ u: clean, srv });
+  };
+  const resume = require('./tools/mls-index-lab/gd_resume').find(s);
+  if (resume) add(resume, 'gdflix·worker');
+  for (const m of s.matchAll(/https:\/\/fastcdn-dl\.pages\.dev\/\?url=([^"'\s<>\\]+)/gi)) {
+    try { const dec = decodeURIComponent(m[1]); if (/^https:\/\/pub-[a-z0-9]+\.r2\.dev\//i.test(dec)) add(dec, 'gdflix·r2'); } catch (_) {}
+  }
+  for (const m of s.matchAll(/href\s*=\s*["'](https:\/\/(?:pub-[a-z0-9]+\.r2\.dev|cloud-dl\.[a-z0-9]+\.workers\.dev)\/[^"']+)["']/gi)) {
+    add(m[1], /r2\.dev/i.test(m[1]) ? 'gdflix·r2' : 'gdflix·worker');
+  }
+  for (const m of s.matchAll(/https:\/\/pub-[a-z0-9]+\.r2\.dev\/[^\s"'<>\\]+/gi)) add(m[0], 'gdflix·r2');
+  for (const m of s.matchAll(/https:\/\/cloud-dl\.[a-z0-9]+\.workers\.dev\/[^\s"'<>\\]+/gi)) add(m[0], 'gdflix·worker');
+  for (const m of s.matchAll(/https:\/\/(pixeldrain\.(?:dev|com))\/u\/([A-Za-z0-9]+)/gi)) add('https://' + m[1].toLowerCase() + '/api/file/' + m[2], 'gdflix·pixeldrain');
+  return out;
+}
+
 async function mlsGdOnce(fileUrl, ms, resume) {
   const T0 = Date.now();
   if (resume && resume.tok && resume.cloud) return await mlsGdPoll(resume.tok, resume.cloud, Math.max(1200, ms), resume.px);
   const g = await mlsGdFilePage(fileUrl, Math.min(ms, 3600));
   const body = g.body || '';
   if (!body) return { ok: false, route: 'nofile' };
-  let origin = 'https://new7.gdflix.io';
+  let origin = 'https://new10.gdflix.io';
   try { origin = new URL(g.url || fileUrl).origin; } catch (e) { }
   const grab = (txt, re) => (re.exec(String(txt || '')) || [])[0] || '';
-  const readyVideo = require('./tools/mls-index-lab/gd_resume').find(body);
-  if (readyVideo) {
-    const pv = await mlsProve(readyVideo, 2400);
-    if (pv && pv.ok) return {ok:true,direct:readyVideo,size:pv.size||0,ct:pv.ct||'',route:'cloud-resume-fast'};
-  }
-  let direct = grab(body, /https:\/\/(?:cloud-dl|speed-dl)\.[a-z0-9]+\.workers\.dev\/[^\s"'<>\\]+/i)
-    || grab(body, /https:\/\/pub-[a-z0-9]+\.r2\.dev\/[^\s"'<>\\]+/i);
-  if (direct) {                                    // ইনলাইন-লিংক থাকলে সরাসরি
-    const pv = await mlsProve(direct, 2400);
-    if (pv && pv.ok) return { ok: true, direct: direct, size: pv.size || 0, ct: pv.ct || '', route: 'inline' };
-    // Failed inline proof is not proof that the generation page has no usable alternative.
+  const inlineCands = mlsGdExtractAll(body);
+  if (inlineCands.length) {
+    const proved = (await Promise.all(inlineCands.slice(0, 4).map(async c => {
+      const pv = await mlsProve(c.u, 2400);
+      return (pv && pv.ok) ? { ok: true, direct: c.u, size: pv.size || 0, ct: pv.ct || '', srv: c.srv, route: 'inline-multi' } : null;
+    }))).filter(Boolean);
+    if (proved.length) return Object.assign({}, proved[0], { all: proved });
   }
   const id = mlsGdId(fileUrl);
-  // ★ v1.28.32: `/file/`-পেজ gdflix.com → … → **new7.gdflix.io**-তে রিডাইরেক্ট হয়; পোস্ট **শেষ-হোস্টেই**
-  //   করতে হবে (gdflix.com/cloud/…-এ POST করলে ৩০১ ⇒ curl GET-এ নামিয়ে দেয় ⇒ HTML ⇒ post-fail, প্রমাণিত)।
   const hostM = /https:\/\/((?:new\d+\.)?(?:ddff?lix|gdflix)\.[a-z.]+)\//i.exec(body);
   if (hostM) origin = 'https://' + hostM[1];
-  else if (/^https:\/\/gdflix\.com/i.test(origin)) origin = 'https://new7.gdflix.io';
+  else if (/^https:\/\/gdflix\.com/i.test(origin)) origin = 'https://new10.gdflix.io';
   let cloud = grab(body, /https?:\/\/[^"'\s<>]+\/cloud\/\d+\/[A-Za-z0-9]+/);
   cloud = cloud ? cloud.replace(/^https?:\/\/[^\/]+/i, origin) : (origin + '/cloud/' + String(Date.now()).slice(0, 10) + '/' + id);
   let cp = await (MLS_GD_CLOUD_FLIGHT.get(id) || mlsGet(cloud, { ms: Math.max(1800, Math.min(2600, ms - (Date.now() - T0))) }));
-  // A speculative page may be a challenge or belong to an invalid redirect.
-  // Do not let it suppress the file-page-derived cloud session.
   if (!cp || !require('./tools/mls-index-lab/gd_session').cloudUrl(cp.url, id)) {
     cp = await mlsGet(cloud, { ms: Math.max(1800, Math.min(2600, ms - (Date.now() - T0))) });
   }
   if (!cp || !require('./tools/mls-index-lab/gd_session').cloudUrl(cp.url, id)) return {ok:false,route:'invalid-cloud-session'};
-  // The speculative cloud GET can win on a different host/path than the
-  // file-page redirect. POST must use the exact same validated key session.
   const actualCloud = require('./tools/mls-index-lab/gd_session').cloudUrl(cp && cp.url, id);
   if (actualCloud) cloud = actualCloud;
-  // The cloud page may already contain a usable video worker. Do not start a
-  // fresh POST/poll job when the website has an existing Cloud Resume link.
-  // ZIP/unknown pages fall through to the original generation flow unchanged.
-  const resumeDirect = require('./tools/mls-index-lab/gd_resume').find(cp.body);
-  if (resumeDirect) {
-    const pv = await mlsProve(resumeDirect, 2400);
-    if (pv && pv.ok) return {ok:true,direct:resumeDirect,size:pv.size||0,ct:pv.ct||'',route:'cloud-resume'};
+  const cloudCands = mlsGdExtractAll(cp.body);
+  if (cloudCands.length) {
+    const proved = (await Promise.all(cloudCands.slice(0, 4).map(async c => {
+      const pv = await mlsProve(c.u, 2400);
+      return (pv && pv.ok) ? { ok: true, direct: c.u, size: pv.size || 0, ct: pv.ct || '', srv: c.srv, route: 'cloud-resume' } : null;
+    }))).filter(Boolean);
+    if (proved.length) return Object.assign({}, proved[0], { all: proved });
   }
   const key = (/formData\.append\("key",\s*"([a-f0-9]{20,})"\)/.exec(cp.body || '') || [])[1]
     || (/name="key"\s+value="([a-f0-9]+)"/.exec(cp.body || '') || [])[1];
@@ -4676,8 +4695,8 @@ async function mlsWatchSlow(link, ms, px) {
   const t = Math.max(3000, Math.min(7000, ms || 6000));
   const v = await mlsGet(link, { ms: Math.min(t, 5000), referer: 'https://savelinks.me/', proxy: px });
   let body = String(v.body || '');
-  if (body.length < 800) {          // ★ v1.28.16: মাপা — মাঝে মাঝে fetch ৩০২-স্টাব (১৭ বাইট) ফেরে;
-    const cu = await mlsCurl(link, { ms: Math.min(4000, t), referer: 'https://savelinks.me/' });   // curl -L পুরো পেজ আনে
+  if (body.length < 800) {
+    const cu = await mlsCurl(link, { ms: Math.min(4000, t), referer: 'https://savelinks.me/' });
     if (cu && cu.st >= 200 && cu.st < 400 && String(cu.body || '').length > body.length) body = String(cu.body);
   }
   if (DBG) console.error('[mlsw] ' + link.slice(-18) + ' st=' + v.st + ' len=' + body.length);
@@ -4685,51 +4704,109 @@ async function mlsWatchSlow(link, ms, px) {
   const base = v.url || link;
   const dec = u => mlsEnt(u);
   const cands = [];
-  const push = (u, tag) => { u = dec(String(u || '').trim()); if (u && cands.every(c => c.u !== u)) cands.push({ u: u, tag: tag }); };
-  // Prefer the actual player streamSrc; /dl/ is an HTML download page, not media.
-  const pl = mlsHrefs(body, base).find(u => /(^|\.)multicloudlinks\.com$/i.test(mlsHost(u)) && /player\.php/i.test(u));
+  const push = (u, tag) => { u = dec(String(u || '').trim()); if (u && cands.every(c => c.u !== u)) cands.push({ u, tag }); };
+  // 1) Direct Turbo Download (R2) directly on MultiCloud view page
+  for (const u of mlsHrefs(body, base)) {
+    try { const su = new URL(u); if (su.protocol === 'https:' && /(^|\.)multidownload\.[a-z]+$/i.test(su.hostname)) push(su.href, 'multicloud·r2'); } catch (_) {}
+  }
+  // 2) New /watch/?v=<id>, /watch/<id> or legacy player.php/?v=<id>
+  const pl = mlsHrefs(body, base).find(u => /(^|\.)multicloudlinks\.com$/i.test(mlsHost(u)) && /(?:\/watch(?:\/[a-z0-9]+|\b)|player\.php)/i.test(u));
   let meta = {};
   if (pl) {
     const pp = await mlsGet(pl, { ms: Math.min(4500, Math.max(2500, t - (Date.now() - T0))), referer: link, proxy: px });
-    const pb=String(pp.body || '');
-    const src = (/const\s+streamSrc\s*=\s*["']([^"']+)["']/.exec(pb) || [])[1];
-    if (src) {
-      try {const su=new URL(mlsEnt(src)); if (su.protocol==='https:' && /(^|\.)multidownload\.[a-z]+$/i.test(su.hostname)) push(su.href, 'multicloud·watch');} catch (_) {}
+    const pb = String(pp.body || '');
+    for (const sm of pb.matchAll(/(?:const|let|var)?\s*(?:streamSrc\d*|StreamSrc)\s*=\s*["']([^"']+)["']/gi)) {
+      try { const su = new URL(mlsEnt(sm[1])); if (su.protocol === 'https:' && /(^|\.)multidownload\.[a-z]+$/i.test(su.hostname)) push(su.href, 'multicloud·watch'); } catch (_) {}
     }
-    const title=mlsEnt((/<title[^>]*>([\s\S]*?)<\/title>/i.exec(pb)||[])[1]||'');
-    const qm=/(2160|1080|720|480)p\b/i.exec(title); const em=/\bS0*(\d{1,2})E0*(\d{1,4})(?!\d)(?:[-–]E?0*(\d{1,4}))?/i.exec(title);
-    meta={filename:title,q:qm?+qm[1]:(/\b4k\b/i.test(title)?2160:0),season:em?+em[1]:0,episode:em?+em[2]:0,episode_end:em?+(em[3]||em[2]):0};
+    const title = mlsEnt((/<title[^>]*>([\s\S]*?)<\/title>/i.exec(pb) || [])[1] || '');
+    const qm = /(2160|1080|720|480)p\b/i.exec(title); const em = /\bS0*(\d{1,2})E0*(\d{1,4})(?!\d)(?:[-–]E?0*(\d{1,4}))?/i.exec(title);
+    meta = { filename: title, q: qm ? +qm[1] : (/\b4k\b/i.test(title) ? 2160 : 0), season: em ? +em[1] : 0, episode: em ? +em[2] : 0, episode_end: em ? +(em[3] || em[2]) : 0 };
   }
   if (DBG) console.error('[mlsw] cands=' + cands.map(c => c.tag).join(','));
-  for (const c of cands.slice(0, 2)) {
+  const found = (await Promise.all(cands.slice(0, 3).map(async c => {
     const pr = await mlsProve(c.u, Math.max(2200, Math.min(4500, t - (Date.now() - T0))));
     if (DBG) console.error('[mlsw] probe ' + c.tag + ' st=' + (pr && pr.st) + ' ct=' + (pr && pr.ct) + ' ok=' + !!(pr && pr.ok));
-    if (pr && pr.ok) return Object.assign({ ok: true, direct: c.u, size: pr.size || 0, ct: pr.ct || '', srv: c.tag, unverified:true }, meta);
-  }
+    return (pr && pr.ok) ? Object.assign({ ok: true, direct: c.u, size: pr.size || 0, ct: pr.ct || '', srv: c.tag }, meta) : null;
+  }))).filter(Boolean);
+  if (found.length) return Object.assign({}, found[0], { all: found });
   return null;
 }
 
-// MultiCloud view IDs map to a stable player URL. Race that exact-ID path
-// with the existing discovery path; invalid or empty fast results cannot win.
 async function mlsWatchFast(link, ms, px) {
   let view; try { view = new URL(link); } catch (_) { return null; }
   if (view.protocol !== 'https:' || !/(^|\.)multicloudlinks\.com$/i.test(view.hostname)) return null;
   const match = /^\/view\/([a-z0-9]+)\/?$/i.exec(view.pathname); if (!match || view.search || view.hash) return null;
-  const player = 'https://new.multicloudlinks.com/player.php/?v=' + encodeURIComponent(match[1]);
+  const origin = view.origin;
   const t0 = Date.now(), budget = Math.max(3000, Math.min(7000, ms || 6000));
+  const tryPlayer = async (player) => {
+    try {
+      const p = await mlsGet(player, { ms: Math.min(4500, budget), referer: link, proxy: px });
+      const body = String(p && p.body || '');
+      const srcs = [];
+      for (const sm of body.matchAll(/(?:const|let|var)?\s*(?:streamSrc\d*|StreamSrc)\s*=\s*["']([^"']+)["']/gi)) {
+        try { const u = new URL(mlsEnt(sm[1])); if (u.protocol === 'https:' && /(^|\.)multidownload\.[a-z]+$/i.test(u.hostname)) srcs.push(u.href); } catch (_) {}
+      }
+      const title = mlsEnt((/<title[^>]*>([\s\S]*?)<\/title>/i.exec(body) || [])[1] || '');
+      const qm = /(2160|1080|720|480)p\b/i.exec(title); const em = /\bS0*(\d{1,2})E0*(\d{1,4})(?!\d)(?:[-–]E?0*(\d{1,4}))?/i.exec(title);
+      const q = qm ? +qm[1] : (/\b4k\b/i.test(title) ? 2160 : 0);
+      if (![720, 1080, 2160].includes(q) || !title || !srcs.length) return null;
+      for (const href of srcs.slice(0, 2)) {
+        const pr = await mlsProve(href, Math.max(1000, Math.min(4500, budget - (Date.now() - t0))));
+        if (pr && pr.ok) return { ok: true, direct: href, size: pr.size || 0, ct: pr.ct || '', srv: 'multicloud·watch', q, season: em ? +em[1] : 0, episode: em ? +em[2] : 0, episode_end: em ? +(em[3] || em[2]) : 0, filename: title, fastWatch: true };
+      }
+      return null;
+    } catch (_) { return null; }
+  };
+  return Promise.any([
+    tryPlayer(origin + '/watch/?v=' + encodeURIComponent(match[1])).then(v => v || Promise.reject(0)),
+    tryPlayer(origin + '/watch/' + encodeURIComponent(match[1])).then(v => v || Promise.reject(0)),
+    tryPlayer(origin + '/player.php/?v=' + encodeURIComponent(match[1])).then(v => v || Promise.reject(0)),
+  ]).catch(() => null);
+}
+
+async function mlsHubCloud(link, ms) {
+  const T0 = Date.now(), budget = Math.max(3500, Math.min(8000, ms || 7000));
   try {
-    const p = await mlsGet(player, {ms: Math.min(4500, budget), referer: link, proxy: px});
-    const body = String(p && p.body || '');
-    const src = (/const\s+streamSrc\s*=\s*["']([^"']+)["']/.exec(body) || [])[1];
-    const title = mlsEnt((/<title[^>]*>([\s\S]*?)<\/title>/i.exec(body) || [])[1] || '');
+    const p1 = await mlsGet(link, { ms: Math.min(3500, budget), referer: 'https://savelinks.me/' });
+    const b1 = String(p1 && p1.body || '');
+    const gen = mlsHrefs(b1, (p1 && p1.url) || link).find(u => /hubcloud\.php\?/i.test(u));
+    if (!gen) return null;
+    const p2 = await mlsGet(gen, { ms: Math.max(2000, Math.min(4000, budget - (Date.now() - T0))), referer: link });
+    const b2 = String(p2 && p2.body || '');
+    if (!b2) return null;
+    const title = mlsEnt((/<title[^>]*>([\s\S]*?)<\/title>/i.exec(b2) || [])[1] || '');
     const qm = /(2160|1080|720|480)p\b/i.exec(title); const em = /\bS0*(\d{1,2})E0*(\d{1,4})(?!\d)(?:[-–]E?0*(\d{1,4}))?/i.exec(title);
-    const q = qm ? +qm[1] : (/\b4k\b/i.test(title) ? 2160 : 0);
-    if (![720,1080,2160].includes(q) || !title || !src) return null;
-    const u = new URL(mlsEnt(src));
-    if (u.protocol !== 'https:' || !/(^|\.)multidownload\.[a-z]+$/i.test(u.hostname)) return null;
-    const pr = await mlsProve(u.href, Math.max(1000, Math.min(4500, budget - (Date.now() - t0))));
-    if (!pr || !pr.ok) return null;
-    return {ok:true,direct:u.href,size:pr.size||0,ct:pr.ct||'',srv:'multicloud·watch',unverified:true,q,season:em?+em[1]:0,episode:em?+em[2]:0,episode_end:em?+(em[3]||em[2]):0,filename:title,fastWatch:true};
+    const meta = { filename: title, q: qm ? +qm[1] : (/\b4k\b/i.test(title) ? 2160 : 0), season: em ? +em[1] : 0, episode: em ? +em[2] : 0, episode_end: em ? +(em[3] || em[2]) : 0 };
+    if (!meta.filename || ![720, 1080, 2160].includes(meta.q)) return null;
+    const cands = [], seen = new Set();
+    const push = (u, srv) => { const clean = mlsEnt(String(u || '').trim()); if (/^https:\/\//i.test(clean) && !seen.has(clean)) { seen.add(clean); cands.push({ u: clean, srv }); } };
+    const tasks = [];
+    for (const u of mlsHrefs(b2, gen)) {
+      const h = mlsHost(u);
+      if (/\.workers\.dev$/i.test(h)) tasks.push(Promise.resolve({ u, srv: 'hubcloud·worker' }));
+      else if (/^pub-[a-z0-9]+\.r2\.dev$/i.test(h)) tasks.push(Promise.resolve({ u, srv: 'hubcloud·r2' }));
+      else if (/pixeldrain\.(?:com|dev)$/i.test(h)) {
+        const pm = /\/([du])\/([A-Za-z0-9]+)/i.exec(u);
+        if (pm) tasks.push(Promise.resolve({ u: 'https://pixeldrain.com/api/' + (pm[1].toLowerCase() === 'd' ? 'filesystem' : 'file') + '/' + pm[2], srv: 'hubcloud·pixeldrain' }));
+      } else if (/^gpdl\d*\.hubcloud\./i.test(h)) {
+        tasks.push((async () => {
+          const l1 = await mlsRedirectLoc(u, gen, 2000);
+          const l2 = l1 ? await mlsRedirectLoc(l1, gen, 2000) : '';
+          const dlM = /[?&]link=(https?:\/\/[^&\s]+)/i.exec(l2 || l1 || '');
+          if (!dlM) return null;
+          try { return { u: decodeURIComponent(dlM[1]), srv: 'hubcloud·direct' }; } catch (_) { return null; }
+        })());
+      }
+    }
+    const resolved = (await Promise.all(tasks)).filter(Boolean);
+    for (const c of resolved) push(c.u, c.srv);
+    if (!cands.length) return null;
+    const found = (await Promise.all(cands.slice(0, 4).map(async c => {
+      const pv = await mlsProve(c.u, Math.max(1500, Math.min(2800, budget - (Date.now() - T0))));
+      return (pv && pv.ok) ? Object.assign({ ok: true, direct: c.u, size: pv.size || 0, ct: pv.ct || '', srv: c.srv }, meta) : null;
+    }))).filter(Boolean);
+    if (!found.length) return null;
+    return Object.assign({}, found[0], { all: found });
   } catch (_) { return null; }
 }
 async function mlsWatch(link, ms, px, accept) {
@@ -4773,7 +4850,7 @@ function mlsMakeCard(it, INFO, NAME, type, s, e) {
     const qq = it.q || mlsQ(it.title) || 0;
     const size = mlsMB(it.r.size || 0);
     const audio = mlsAudio(it.title);
-    const srv = it.kind === 'watch' ? ((it.r && it.r.srv) || 'multicloud') : (/r2\.dev/.test(u) ? 'gdflix' : /\.workers\.dev(?:\/|$)/i.test(u) ? 'gdflix·worker' : 'gdflix·direct');
+    const srv = (it.r && it.r.srv) || (it.kind === 'watch' ? 'multicloud' : (/r2\.dev/.test(u) ? 'gdflix·r2' : /\.workers\.dev(?:\/|$)/i.test(u) ? 'gdflix·worker' : 'gdflix·direct'));
     const I = INFO || {};
     const YR = (I.year || I.releaseInfo) ? (parseInt(String(I.year || I.releaseInfo), 10) || 0) : 0;
     const TTL = String(I.name || NAME || '').trim();
@@ -4817,13 +4894,16 @@ function mlsEnrich(ck, savMore, INFO, NAME, type, s, e) {
         try { x = await mlsSav(it.id, 6000); } catch (e2) { continue; }
         if (!x) continue;
         const jobs = [];
-        for (const u of (x.gdx || []).slice(0, 1)) jobs.push(require('./tools/mls-index-lab/gdx_watch').resolve(u, mlsGet, 7000).then(r => ({ kind: 'watch', r })).catch(() => null));
-        for (const u of (x.mcl || []).slice(0, 1)) jobs.push(mlsWatch(u, 9000).then(r => ({ kind: 'watch', r: r })).catch(() => null));
+        for (const u of (x.gdx || []).slice(0, 1)) jobs.push(require('./tools/mls-index-lab/gdx_watch').resolveAll(u, mlsGet, 7000, mlsRedirectLoc).then(arr => arr.map(r => ({ kind: 'watch', r }))).catch(() => []));
+        for (const u of (x.mcl || []).slice(0, 1)) jobs.push(mlsWatch(u, 9000).then(r => (r && Array.isArray(r.all) ? r.all : r ? [r] : []).map(x2 => ({ kind: 'watch', r: x2 }))).catch(() => []));
+        for (const u of (x.mcl || []).slice(0, 1)) jobs.push(require('./tools/mls-index-lab/multicloud_pixel').resolve(u, mlsGet, 7000).then(r => r ? [{ kind: 'watch', r }] : []).catch(() => []));
+        for (const u of (x.hub || []).slice(0, 1)) jobs.push(mlsHubCloud(u, 8000).then(r => (r && Array.isArray(r.all) ? r.all : r ? [r] : []).map(x2 => ({ kind: 'watch', r: x2 }))).catch(() => []));
         for (const u of (x.gd || []).slice(0, 1)) jobs.push(mlsGd(u, 9000).then(r => {
           if (r && !r.ok) MLS_GD_CTX.set(mlsGdId(u), { ck: ck, INFO: INFO, NAME: NAME, type: type, s: s, e: e, title: it.p ? it.p.title : '', q: it.q || 0 });
-          return { kind: 'gd', r: r };
-        }).catch(() => null));
-        const got = (await Promise.all(jobs)).filter(Boolean);
+          const arr = r && Array.isArray(r.all) ? r.all : (r && r.ok ? [r] : []);
+          return arr.map(x2 => ({ kind: 'gd', r: x2 }));
+        }).catch(() => []));
+        const got = (await Promise.all(jobs)).reduce((a, b) => a.concat(b), []).filter(Boolean);
         for (const g of got) {
           if (!g.r || !g.r.ok) continue;
           const card = mlsMakeCard({ kind: g.kind, r: g.r, title: it.p ? it.p.title : '', q: it.q || 0 }, INFO, NAME, type, s, e);
@@ -4873,7 +4953,7 @@ async function mlsTask(nameP, infoP, type, s, e, requestId) {
       const qq = it.q || mlsQ(it.title) || 0;
       const size = mlsMB(it.r.size || 0);
       const audio = mlsAudio(it.title);
-      const srv = it.kind === 'watch' ? ((it.r && it.r.srv) || 'multicloud') : (/r2\.dev/.test(u) ? 'gdflix' : /\.workers\.dev(?:\/|$)/i.test(u) ? 'gdflix·worker' : 'gdflix·direct');
+      const srv = (it.r && it.r.srv) || (it.kind === 'watch' ? 'multicloud' : (/r2\.dev/.test(u) ? 'gdflix·r2' : /\.workers\.dev(?:\/|$)/i.test(u) ? 'gdflix·worker' : 'gdflix·direct'));
       const I = INFO || {};
       const YR = (I.year || I.releaseInfo) ? (parseInt(String(I.year || I.releaseInfo), 10) || 0) : 0;
       const TTL = String(I.name || NAME || '').trim();
@@ -5055,14 +5135,25 @@ async function mlsTask(nameP, infoP, type, s, e, requestId) {
           const seasonOnly = type === 'series' && !Number(it.ep) && !/\bS\d{1,2}E\d/i.test(String(p.title||''));
           const verifiedMovieName = title => require('./tools/mls-index-lab/movie_watch_identity').valid(title,names,year || +(String(p.title||'').match(/\b(?:19|20)\d{2}\b/)||[])[0] || 0,mlsTitleOk);
           const consistent = r => !!r && (!r.fastWatch || names.some(n => mlsTitleOk(n, r.filename, year, type === 'series'))) && (q0 || type !== 'movie' || verifiedMovieName(r.filename)) && (type !== 'series' || (r.season === SE && r.episode === (range ? range.start : EP) && (r.episode_end||r.episode) === (range ? range.end : EP)));
-          for (const u of (x.gdx || []).slice(0, 1))
-            inner.push(MLS_PLAY_RESOLVE.get('gdx:'+u, () => require('./tools/mls-index-lab/gdx_watch').resolve(u, mlsGet, Math.max(3000, CAP - (Date.now() - T0) - 400))).then(r => {
+          for (const u of (x.gdx || []).slice(0, 1)) {
+            const gdxHandle = async r => {
               const postYear=+(String(p.title||'').match(/\b(?:19|20)\d{2}\b/)||[])[0]||0;
               const m=require('./tools/mls-index-lab/gdx_match').match(r,{type,names,year,postYear,season:SE,episode:EP,range,seasonOnly,q0,titleMatches:mlsTitleOk});
               if (!m || (!q0 && type === 'movie' && !verifiedMovieName(r.filename))) return null;
+              if (r.srv === 'gdx·pixeldrain') {
+                const pv = await mlsProve(r.direct, 2500);
+                if (!pv || !pv.ok) return null;
+                r.size = pv.size || r.size || 0; r.ct = pv.ct || r.ct || '';
+              }
               addCard({kind:'watch',r,title:ttlOf(p),q:r.q,range,seasonFile:m.seasonFile,seasonUnmarked:m.seasonUnmarked});
               return {kind:'watch',r,title:ttlOf(p),q:r.q};
+            };
+            inner.push(MLS_PLAY_RESOLVE.get('gdx-all:'+u, () => require('./tools/mls-index-lab/gdx_watch').resolveAll(u, mlsGet, Math.max(3500, CAP - (Date.now() - T0) - 400), mlsRedirectLoc, gdxHandle)).then(async arr => {
+              const out=[];
+              for (const r of (arr||[])) { const h = await gdxHandle(r); if (h) out.push(h); }
+              return out[0] || null;
             }).catch(() => null));
+          }
           // A season file can be one combined video; validate its filename and
           // label it as such rather than requiring an individual SxxExx marker.
           const multiMatch = r => {
@@ -5071,23 +5162,33 @@ async function mlsTask(nameP, infoP, type, s, e, requestId) {
             return seasonOnly ? require('./tools/mls-index-lab/season_file').matchMirror(r,SE,names,postYear,mlsTitleOk) : (consistent(r) ? {matched:true} : null);
           };
           const addMultiResult = r => {
-            const match=multiMatch(r); if (!match) return null;
-            addCard({kind:'watch',r,title:ttlOf(p),q:r.q,range,seasonFile:!!seasonOnly,seasonUnmarked:!!(seasonOnly && match.unmarked)});
-            return {kind:'watch',r,title:ttlOf(p),q:r.q};
+            const list = (r && Array.isArray(r.all) && r.all.length) ? r.all : (r ? [r] : []);
+            let first = null;
+            for (const one of list) {
+              const match = multiMatch(one); if (!match) continue;
+              addCard({kind:'watch',r:one,title:ttlOf(p),q:one.q,range,seasonFile:!!seasonOnly,seasonUnmarked:!!(seasonOnly && match.unmarked)});
+              if (!first) first = {kind:'watch',r:one,title:ttlOf(p),q:one.q};
+            }
+            return first;
           };
-          for (const u of x.mcl.slice(0, 1)) {
+          for (const u of (x.mcl || []).slice(0, 1)) {
             // Different requests can have different episode/quality/identity constraints.
             // Never coalesce or reuse a winner selected for a different task.
             const scope=JSON.stringify([type,SE,EP,year,names,q0,range,seasonOnly,String(p.title||'')]);
             inner.push(MLS_PLAY_RESOLVE.get('watch:'+u+':'+scope, () => mlsWatch(u, Math.max(3000, CAP - (Date.now() - T0) - 400), undefined, multiMatch)).then(addMultiResult).catch(() => null));
+            // Also run mlsWatchSlow directly if mlsWatchFast won first, so multicloud·r2 (Turbo Download) is emitted alongside multicloud·watch.
+            inner.push(MLS_PLAY_RESOLVE.get('mcl-slow:'+u+':'+scope, () => mlsWatchSlow(u, Math.max(3000, CAP - (Date.now() - T0) - 400)).then(r => (r && multiMatch(r)) ? r : null)).then(addMultiResult).catch(() => null));
           }
           // Pixeldrain is a distinct mirror, not a replacement for Watch Online.
-          for (const u of x.mcl.slice(0, 1))
+          for (const u of (x.mcl || []).slice(0, 1))
             inner.push(MLS_PLAY_RESOLVE.get('mcl-pixel:'+u, () => require('./tools/mls-index-lab/multicloud_pixel').resolve(u, mlsGet, Math.max(3000, CAP - (Date.now() - T0) - 400), reason => diag('mlspx', reason + ' @' + (Date.now()-T0) + 'ms'))).then(addMultiResult).catch(() => null));
+          // HubCloud (hubcloud.one/mov/dad -> gamerxyt.com/hubcloud.php -> workers.dev / gpdl / r2)
+          for (const u of (x.hub || []).slice(0, 1))
+            inner.push(MLS_PLAY_RESOLVE.get('hub:'+u, () => mlsHubCloud(u, Math.max(3500, CAP - (Date.now() - T0) - 400))).then(addMultiResult).catch(() => null));
           // ★ v1.28.22: গেট এখন **বাকি-সময়** দেখে (আগে T0<CAP*0.45 ⇒ সার্চ ৪-৫সে নিলে gdflix কখনোই
           //   চালু হতো না ⇒ সব কার্ড multicloud-এ সীমিত)। আংশিক-কার্ড থাকায় দেরিতে শেষ হলেও ক্ষতি নেই।
           if (CAP - (Date.now() - T0) > 2400)
-            for (const u of x.gd.slice(0, 1))
+            for (const u of (x.gd || []).slice(0, 1))
               inner.push((async () => {
                 let actualQ=q0;
                 let seasonUnmarked=false;
@@ -5106,7 +5207,8 @@ async function mlsTask(nameP, infoP, type, s, e, requestId) {
                 }
                 const r=await resolveP;
                 diag('mlsgd', (r && r.route || 'no-result') + ' q=' + actualQ + ' @' + (Date.now()-T0) + 'ms');
-                if (r && r.ok && r.direct) addCard({kind:'gd',r,title:ttlOf(p),q:actualQ,range,seasonFile:seasonOnly,seasonUnmarked});
+                const gdItems = (r && Array.isArray(r.all) && r.all.length) ? r.all : (r && r.ok && r.direct ? [r] : []);
+                for (const one of gdItems) addCard({kind:'gd',r:one,title:ttlOf(p),q:actualQ,range,seasonFile:seasonOnly,seasonUnmarked});
                 if (r && !r.ok && !range && !seasonOnly) MLS_GD_CTX.set(mlsGdId(u), { ck:RCK,INFO,NAME,type,s,e,title:ttlOf(p),q:actualQ });
                 return {kind:'gd',r,title:ttlOf(p),q:actualQ};
               })().catch(() => null));
