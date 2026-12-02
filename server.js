@@ -3940,9 +3940,6 @@ async function mlsGetRaw(u, opt) {
       }
       if (fast) { mlsRec(u, 200, fast.length, good.split(':')[0] + '·fast'); MLS_GOOD_TS.set(host0, Date.now()); return { st: 200, body: fast, url: u }; }
     }
-    // ★ v1.28.26: **প্রসেস-চাপই আসল শত্রু** (মাপা: -P 3 ম্যাস-টেস্টে একই টাইটেল কখনো ৪ কার্ড, কখনো ০)।
-    //   non-mls হোস্টে curl-ই ১.০–২.২সে-তে ২০০ দেয় ⇒ আগে **এক curl** (একই প্রসেস), ব্যর্থ হলে তবেই ২ প্রক্সি।
-    //   আগে প্রতি হপে ২ curl + ৩ প্রক্সি + রিডার = ৬ প্রসেস × ৪ sav-চেইন × ৩ টাইটেল ≈ ৭২ curl ⇒ সব ধীর।
     if (!isMlsHost && good.indexOf('px:') !== 0) {
       const t1 = Date.now();
       const cu = await mlsCurl(u, { ms: Math.min(3200, left()), json: !!opt.json, referer: opt.referer });
@@ -3955,18 +3952,15 @@ async function mlsGetRaw(u, opt) {
     }
     const race = [];
     const addRace = (tag, fn) => race.push(new Promise(res => fn().then(b => res(b ? (typeof b === 'string' ? { tag:tag, body:b, url:u } : { tag:tag, body:b.body, url:b.url || u }) : null)).catch(() => res(null))));
-    // ★ v1.28.25: savelinks/gdflix/multicloud-এ **সরাসরি curl-ই সবচেয়ে দ্রুত** (মাপা ১.০–২.২সে, ৫/৫ সফল),
-    //   কিন্তু আগে একবার প্রক্সি জিতলে (`good='px:…'`) বা `dead` সেট হলে curl রেস থেকেই বাদ পড়ত ⇒
-    //   sav-হপ ৪.০সে নিত আর বাজেট শেষে কার্ড হারাত। এখন সবসময় রেসে।
-    if (!isMlsHost) {
-      addRace('curl', async () => {
-        for (let i = 0; i < 2 && left() > 1200; i++) {
-          const cu = await mlsCurl(u, { ms: Math.min(4000, left()), json: !!opt.json, referer: opt.referer });
-          if (cu && cu.st >= 200 && cu.st < 400 && valid(cu.body)) return {body:cu.body,url:cu.eu || u};
-        }
-        return '';
-      });
-    }
+    // Direct curl with Chrome TLS passes mlsbd.co Cloudflare in <1s on many egresses; run in parallel with px & reader.
+    addRace('curl', async () => {
+      const tries = isMlsHost ? 1 : 2;
+      for (let i = 0; i < tries && left() > 1200; i++) {
+        const cu = await mlsCurl(u, { ms: Math.min(4000, left()), json: !!opt.json, referer: opt.referer });
+        if (cu && cu.st >= 200 && cu.st < 400 && valid(cu.body)) return {body:cu.body,url:cu.eu || u};
+      }
+      return '';
+    });
     const pxGood = good.indexOf('px:') === 0 ? [good.slice(3)].concat(pxs.filter(x => x !== good.slice(3))) : pxs;
     // ★ v1.28.45: savelinks/gdflix-এও **১টি BD নোড** রাখি — beamup-প্রোডের IP-তে CF থ্রটল হলে
     //   বাংলাদেশি ASN থেকে আলাদা কোটায় যাওয়ার সুযোগ (v1.28.38-এর BD-তালিকা, mlsbd.co-তে যাচাই করা)।
@@ -9086,7 +9080,7 @@ async function mlbdGet(u, opt) {
   // connection or the proxy circuit breaker cannot. Validate page semantics.
   const curlTry = async () => {
     let h='';try{h=new URL(u).hostname}catch(_){}
-    if(!/(^|\.)movielinkbd\.(?:com|at|app|cc)$/i.test(h))return null;
+    if(!/(^|\.)movielinkbd\.(?:com|at|app|cc|de|tv)$/i.test(h))return null;
     const left=BUD-(Date.now()-T0);if(left<900)return null;
     try {
       // ★ v1.34.278: ৩.২সে-ছাঁটাই ছিল সবচেয়ে ক্ষতিকর — curl-ই ৯০% সফল পথ (mlbdRuntime.net curlOk ৯৪/b>),
@@ -9393,7 +9387,7 @@ async function mlbdRng(u, ms) { try { const x = await hdProbe(u, Math.max(1500, 
 //   তাই পুরো-সার্ভারে ১২ সোর্স একসাথে চলার চাপে আমাদের প্রোব-টাইমআউট হলে কার্ড ফেলে দেওয়া হয় না
 //   (প্রোব-ব্যর্থতা ≠ Range-অনুপস্থিতি)। অচেনা হোস্টে প্রমাণ ছাড়া কার্ড **নেই**।
 // ★ v1.34.281: `fsl.movielink.tv` (২০৬-প্রমাণিত, Range-নেটিভ) ও movielink-এর নিজের FSL-হোস্ট família যোগ
-const MLBD_RANGE_TRUST = /^(?:[a-z0-9.-]*\.)?(?:fsldownload\.com|r2\.cloudflarestorage\.com|[a-z0-9.-]*\.workers\.dev|fsl\.movielink\.tv|fsl\.[a-z0-9.-]*movielink[a-z0-9.-]*)$/i;
+const MLBD_RANGE_TRUST = /^(?:[a-z0-9.-]*\.)?(?:fsldownload\.com|r2\.cloudflarestorage\.com|[a-z0-9.-]*\.workers\.dev|fsl\.movielink\.tv|fsl\.[a-z0-9.-]*movielink[a-z0-9.-]*|[a-z0-9.-]*\.fnckcdn\.com)$/i;
 function mlbdTrusted(u) { try { return MLBD_RANGE_TRUST.test(new URL(u).hostname); } catch (e) { return false; } }
 // ★★ v1.34.273 (প্রোড-ম্যাপ: `hop nest=1 hub=0 ic=0 got=0/0/0/0/0/0` — ফাইল-পেজ ঠিক, কিন্তু নেস্টেড
 //   পেজ থেকে শুধু **fsldownload আর r2** খোঁজা হত) — মিরর-পেজে ওই দুটো ছাড়াও pixeldrain /
@@ -9405,6 +9399,7 @@ const MLBD_LINK_PATS = [
   //   (`fsldownload.com` নয়)। প্রমাণ: `Range 0-1023 → 206, content-type video/x-matroska,
   //   content-range bytes 0-1023/1842103304` — অর্থাৎ সত্যিকারের সিকেবল স্ট্রিম, অথচ পুরোনো
   //   প্যাটার্নে কোনোদিন মিলত না ⇒ `got=0/0/0/1/0/0` (শুধু XCloud) ⇒ ১ কার্ড।
+  [/https?:\/\/[a-z0-9.-]+\.fnckcdn\.com\/d\/[A-Za-z0-9._-]+/gi, 'FSL'],
   [/https?:\/\/fsl\.[a-z0-9.-]+\/d\/[A-Za-z0-9._-]+/gi, 'FSL'],
   [/https?:\/\/[a-z0-9.-]*fsldownload\.[a-z.]+\/d\/[A-Za-z0-9._-]+/gi, 'FSL'],
   // সাইটের vikingfile / buzzheavier মিরর (আগে চেনাই যেত না ⇒ বাটন থাকলেও কার্ড হত না)
@@ -9630,7 +9625,7 @@ async function mlbdStreams(name, year, type, s, e, cap) {
   // ★★ v1.34.277 (মাপা): B=১৮সে ছিল, কিন্তু প্লেয়ার প্রতিটি সোর্স ৯.৫সে-তে settle করে ⇒ ১৮সে-র
   //   কাজের ৯সেকাংশ অর্থহীন (কার্ড এসে পৌঁছানোর আগেই উত্তর চলে যায়: প্রোডে mlb=০)। এখন বাজেট
   //   ৯সে — ভিতরের প্রতিটি হপ ঠিক একইভাবে চলে, শুধু উত্তর সময়মতো বেরোয় (ইউজার-শর্ত: MLSBD <১০সে)।
-  const T0 = Date.now(); const B = Number(process.env.MLBDB || 8600);   // ★ v1.34.422: <12s edge budget safe (SCUT=9400, SDL_MS=11400)
+  const T0 = Date.now(); const B = Number(process.env.MLBDB || 9000);   // ★ v1.34.422: <12s edge budget safe (SCUT=9300, SDL_MS=11400)
   const left = () => Math.max(400, B - (Date.now() - T0));
   const hard = new Promise(r => setTimeout(() => r(null), B + 250));
   const work = (async () => {
@@ -9906,8 +9901,8 @@ async function hdApiSearch(q, limit, ms) {
 // raise SCUT/SDL, or change any other provider's collection or playback path.
 function ddlForegroundWindow() {
   const outer = Number(process.env.SDL || 12000), requested = Number(process.env.DDL_WINDOW_MS);
-  const ceiling = Math.max(0, Math.min(10800, (Number.isFinite(outer) ? outer : 12000) - 1500));
-  return Math.min(ceiling, Number.isFinite(requested) && requested > 0 && requested <= 10800 ? requested : 10500);
+  const ceiling = Math.max(0, Math.min(9300, (Number.isFinite(outer) ? outer : 12000) - 2100));
+  return Math.min(ceiling, Number.isFinite(requested) && requested > 0 && requested <= 9300 ? requested : 9100);
 }
 function ddlOptions(requestStart, cfg) {
   return { deadline: cfg && (cfg.__bg || cfg.__slow) ? 0 : requestStart + ddlForegroundWindow() - 150 };
@@ -10347,7 +10342,7 @@ function hdCollector(deadline, maxh, season, episode) {
   const add = d => {
     if (!d || !d.hub || drives.has(d.hub) || Date.now() >= deadline) return;
     drives.add(d.hub);
-    tasks.push(ddlWait(hdDrive(d.hub, Math.max(1, Math.min(Number(process.env.HDDRVMS || 2600), deadline - Date.now()))), deadline, null).then(async r => {
+    tasks.push(ddlWait(hdDrive(d.hub, Math.max(1, Math.min(Number(process.env.HDDRVMS || 3400), deadline - Date.now()))), deadline, null).then(async r => {
       if (!r || Date.now() >= deadline || /\.(?:zip|rar)\b/i.test(String(r.fn || d.ttl || ''))) return;
       const info = hdFileOf(r.fn || d.ttl || '');
       if (season && !hdEpisodeConsistent(info.fn, season, episode)) return;
@@ -10375,13 +10370,47 @@ function hdCollector(deadline, maxh, season, episode) {
   };
   return { add, finish };
 }
+const HD_GM_CACHE = new Map();
+function hdDecodeGreenmotors(html) {
+  try {
+    const m = /s\(\s*['"]o['"]\s*,\s*['"]([A-Za-z0-9+/=_-]+)['"]/.exec(String(html || ''));
+    if (!m || !m[1]) return '';
+    const b64 = s => Buffer.from(String(s).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+    const rot13 = s => String(s).replace(/[a-zA-Z]/g, c => String.fromCharCode((c <= 'Z' ? 90 : 122) >= (c = c.charCodeAt(0) + 13) ? c : c - 26));
+    const step = JSON.parse(b64(rot13(b64(b64(m[1])))));
+    const out = step && step.o ? b64(step.o) : '';
+    return /^https?:\/\//i.test(out) ? out : '';
+  } catch (_) { return ''; }
+}
+async function hdUnwrapGreenmotorsHtml(html, ref, ms) {
+  const src = String(html || '');
+  const gms = [...new Set(src.match(/https?:\/\/greenmotors\.club\/\?id=[A-Za-z0-9+/=_%-]+/gi) || [])].slice(0, 32);
+  if (!gms.length) return src;
+  const rep = new Map();
+  const capMs = Math.max(900, Math.min(2400, ms || 2200));
+  await Promise.all(gms.map(async u => {
+    const c = HD_GM_CACHE.get(u);
+    if (c && Date.now() - c.ts < 6 * 3600e3) { if (c.u) rep.set(u, c.u); return; }
+    try {
+      const r = await hdTextFast(u, ref || HD_BASE + '/', capMs);
+      const dec = hdDecodeGreenmotors(r && r.t);
+      if (HD_GM_CACHE.size > 800) HD_GM_CACHE.clear();
+      HD_GM_CACHE.set(u, { ts: Date.now(), u: dec || '' });
+      if (dec) rep.set(u, dec);
+    } catch (_) {}
+  }));
+  if (!rep.size) return src;
+  return src.replace(/https?:\/\/greenmotors\.club\/\?id=[A-Za-z0-9+/=_%-]+/gi, m => rep.get(m) || m);
+}
 // Retry a failed/blank catalog page within the same request; never cache cards.
 // Only an actual episode map or pack wrapper is accepted as useful content.
 async function hdEpisodePage(url, ms) {
+  const T0 = Date.now();
   const useful = r => { const t=String((r && r.t)||''); return Object.keys(hdEpMap(t)).length>0 || hdPackWraps(t).length>0; };
-  const first = await hdText(url, HD_BASE + '/', ms).catch(() => ({st:0,t:''}));
+  const prep = async r => { if (r && r.t && /greenmotors\.club\/\?id=/i.test(r.t)) r.t = await hdUnwrapGreenmotorsHtml(r.t, url, Math.max(800, ms - (Date.now() - T0))); return r; };
+  const first = await prep(await hdText(url, HD_BASE + '/', ms).catch(() => ({st:0,t:''})));
   if (useful(first)) return first;
-  const retry = await hdText(url, HD_BASE + '/', Math.min(ms, 1800)).catch(() => ({st:0,t:''}));
+  const retry = await prep(await hdText(url, HD_BASE + '/', Math.min(ms, 1800)).catch(() => ({st:0,t:''})));
   return useful(retry) ? retry : first;
 }
 
@@ -10449,6 +10478,7 @@ async function hdSeries(imdb, title, s, e, origin, maxh, opts) {
       for (const a of alts.slice(0, 2)) {
         if (left() < 3000) break;
         const p2 = await hdText(a.url, HD_BASE + '/', Math.min(2400, left()));
+        if (p2 && p2.t && /greenmotors\.club\/\?id=/i.test(p2.t)) p2.t = await hdUnwrapGreenmotorsHtml(p2.t, a.url, Math.min(2200, left()));
         const m2 = hdEpMap(String(p2.t || ''));
         if (m2[EP]) {
           if (DBG) console.error('[hds] alt-post "' + String(a.title).slice(0, 46) + '" eps=' + Object.keys(m2).length);
@@ -10531,7 +10561,10 @@ async function hdSeries(imdb, title, s, e, origin, maxh, opts) {
     const packJob = async w => {
       const page = await hdText(w.u, HD_BASE + '/', Math.min(2400, left())).catch(() => ({ t: '' }));
       if (left() < 100) return;
-      await Promise.all(hdEpInPack(String(page.t || ''), EP).map(z => {
+      const pTxt = /greenmotors\.club\/\?id=/i.test(String(page.t || ''))
+        ? await hdUnwrapGreenmotorsHtml(page.t, w.u, Math.min(2200, left()))
+        : String(page.t || '');
+      await Promise.all(hdEpInPack(pTxt, EP).map(z => {
         if (/hubcloud\./i.test(z.u)) { add(z.u, z.lab, z.lab, w.lab); return; }
         // Keep the previous eight-middle-link pack bound, inside the shared 12.
         if (midsSeen.size >= 8) return;
@@ -10579,12 +10612,12 @@ async function hdStreams(imdb, title, type, s, e, origin, maxh, opts) {
   if (!left()) return [];
   const work = (async () => {
     if (!title && imdb) title = await ddlWait(hdImdbName(imdb, 'movie'), deadline, '');
-    if (!title || !left()) return [];
+    if ((!title && !imdb) || !left()) return [];
     const hit = await hdSearch(imdb, title, 0, Math.min(2200, left()));
     if (!hit || !left()) return [];
     const postUrl = (() => { try { const u = new URL(hit.url); return HD_BASE + u.pathname + (u.search || ''); } catch (_) { return hit.url; } })();
     const pg = await hdText(postUrl, HD_BASE + '/', Math.min(2600, left()));
-    const html = String(pg.t || '');
+    const html = await hdUnwrapGreenmotorsHtml(String(pg.t || ''), postUrl, Math.min(2400, left()));
     const wraps = [...new Set(html.match(/https:\/\/(?:hblinks\.lol\/archives|hubdrive\.(?:bar|blog)\/file)\/[A-Za-z0-9]+/g) || [])].slice(0, 7);
     const direct = [...new Set(html.match(/https:\/\/hubcloud\.[a-z]+\/drive\/[A-Za-z0-9_-]+/g) || [])].slice(0, 5);
     const collector = hdCollector(deadline - 80, maxh, 0, 0), seen = new Set();
@@ -16214,7 +16247,7 @@ const SRC_CAP_EX = new Set(String(process.env.SCEX || 'm4u').split(',').filter(B
 //   কাটা পড়ছে ⇒ কার্ডই আসছে না। এখন প্রতিটি সোর্স পূর্ণ ১২সে-ঘর পায়; দ্রুত-সোর্স আগেই সেটেল হয়ে
 //   উত্তর দ্রুতই ফেরে (VFLOOR), আর দেরিতে-আসা ফল ব্যাকগ্রাউন্ডে স্ট্যাশ/ক্যাশে জমে (BG fetch অটুট)।
 const SRC_CAP_SHRINK = Number(process.env.SCFAST || 0);   // 0 = শিঙ্ক-ক্যাপ বন্ধ
-const SRC_CAP_DEF = { ott: 12000, tw: 12000, rt: 12000, az: 12000, hm: 12000, hd: 12000, vsp: 12000, nx: 12000, m4u: 12000, sky: 12000, mm: 12000, mlb: 12000, mls: 12000, dt: 12000 };   // ★ v1.33.0: সব ১২সে   // v1.32.6: module-scope (/_srcstats-এও দরকার)
+const SRC_CAP_DEF = { ott: 12000, tw: 12000, rt: 12000, az: 12000, hm: 12000, hd: 12000, vsp: 12000, nx: 12000, m4u: 12000, sky: 12000, mm: 12000, mlb: 12000, mls: 12000, dt: 12000, nex: 12000, tx: 12000, cj: 12000 };   // ★ v1.33.0: সব ১২সে   // v1.32.6: module-scope (/_srcstats-এও দরকার)
 const srcCapFor = (k, base) => {
   const e = SRC_STATS.get(k);
   if (!e || SRC_CAP_EX.has(k)) return base;
@@ -16315,7 +16348,7 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
       if (cutFlag) return;
       const el2 = Date.now() - t0;
       const _hc = SLOWX ? Number(process.env.SCUTSLOW || 25000)
-        : (BGX ? Math.min(Number(process.env.SCUTBG || 11000), HARD_CAP_MS + Math.min(_LK.ms, 1500)) : Math.min(Number(process.env.SCUT || 9400), HARD_CAP_MS + Math.min(_LK.ms, 1500)));
+        : (BGX ? Math.min(Number(process.env.SCUTBG || 11000), HARD_CAP_MS + Math.min(_LK.ms, 1500)) : Math.min(Number(process.env.SCUT || 9300), HARD_CAP_MS + Math.min(_LK.ms, 1500)));
       if (el2 >= _hc) { cutFlag = true; timedCut = true; try { fireCut(true); } catch (e) { } } // ক্যাপ: যা এসেছে তাই
       if (cutFlag && DBG) console.error('[cut] el=' + el2 + ' lit=' + lit + ' settled=' + settled + '/' + live.length + ' reason=' + (el2 >= _hc ? 'hard' : (el2 >= EARLY_MS && lit >= EARLY_N ? 'early' : (el2 >= Number(process.env.VDIM || 9500) && settled >= Math.ceil(live.length * Number(process.env.VDIMR || 0.7)) ? 'dim' : 'other'))));
       else if (el2 >= MIN_WAIT_MS && settled >= live.length) { cutFlag = true; try { fireCut(true); } catch (e) { } } // সব সেটেল → আর অপেক্ষা নয়
@@ -16355,7 +16388,7 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
       try { const _e = SRC_STATS.get(x.key); if (process.env.SOURCE_DEADCAP === '1' && x.key !== 'mls' && x.key !== 'hd' && !(BGX || SLOWX) && _e && _e.calls >= 6 && !_e.cards && (_e.streak0 || 0) >= Number(process.env.DEADCAPN || 6)) { _base = Math.min(_base, Number(process.env.DEADCAP || 4500)); _deadKey = true; } } catch (eD) { }
       const base = srcCapFor(x.key, _base);
       const capP = new Promise(r => { _tm = setInterval(() => {
-        const lim = x.key === 'hm' && !LONGX ? hmForegroundWindow() : ((x.key === 'm4u' || x.key === 'hd') && !LONGX ? ddlForegroundWindow() : (_capSlow || Math.min(BGX ? Number(process.env.SCUTBG || 11000) : Number(process.env.SCUT || 9400), base + _LK.ms)));
+        const lim = x.key === 'hm' && !LONGX ? hmForegroundWindow() : ((x.key === 'm4u' || x.key === 'hd') && !LONGX ? ddlForegroundWindow() : (_capSlow || Math.min(BGX ? Number(process.env.SCUTBG || 11000) : Number(process.env.SCUT || 9300), base + _LK.ms)));
         if (Date.now() - t0 >= lim) { clearInterval(_tm);
           // ★★ v1.34.163: **মৃত-সোর্সের ক্যাপ ⇒ risultati partial নয়** — নাহলে প্রতিটি উত্তর
           //   `$partial` হতো (কারণ hd/hm/mlb/rt সবসময় ক্যাপ হয়) ⇒ ক্যাশ ১৮০সে + প্রতি ট্যাপে
