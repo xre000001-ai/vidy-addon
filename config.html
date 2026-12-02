@@ -3,264 +3,343 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>PHOENIX · Configuration</title>
+<title>Configuration</title>
 <style>
 :root{
-  --bg:#070a12; --bg2:#0b1020; --card:rgba(255,255,255,.033); --card2:rgba(255,255,255,.055);
-  --line:rgba(255,255,255,.075); --line2:rgba(255,255,255,.13);
-  --tx:#e8edf7; --mut:#8b95ad; --mut2:#5e6880;
-  --ac:#6ea8ff; --ac2:#39d0c4; --bad:#ff7a90; --ok:#4ade80;
-  --gra:linear-gradient(135deg,#6ea8ff,#39d0c4);
-  --r:16px; --rs:11px;
-  --spring:cubic-bezier(.34,1.35,.4,1); --ez:cubic-bezier(.22,.75,.25,1);
+  --bg:#0e0e12;
+  --bg2:#08080b;
+  --surface:#16161c;
+  --surface2:#1e1e26;
+  --card:#16161d;
+  --card2:#1c1c25;
+  --line:#2b2b36;
+  --line2:#3e3e4e;
+  --tx:#f5f5f8;
+  --tx-sub:#d2d2de;
+  --mut:#9494a6;
+  --mut2:#68687a;
+  --red:#e11d48;
+  --red2:#ef4444;
+  --red-soft:#fda4af;
+  --ac:#913fe2;
+  --ac-light:#a855f7;
+  --ac-soft:#c4b5fd;
+  --ok:#10b981;
+  --gold:#fbbf24;
+  --bad:#f43f5e;
+  --gra:linear-gradient(135deg,#e11d48 0%,#913fe2 100%);
+  --gra-red:linear-gradient(135deg,#ef4444 0%,#be123c 100%);
+  --r:13px;
+  --rs:10px;
+  --ez:cubic-bezier(.16,1,.3,1);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;padding:0}
+html,body{margin:0;padding:0;background:var(--bg2)}
 body{
-  min-height:100vh;background:
-    radial-gradient(1100px 500px at 85% -10%,rgba(110,168,255,.10),transparent 60%),
-    radial-gradient(900px 500px at -10% 110%,rgba(57,208,196,.075),transparent 60%),
-    linear-gradient(180deg,var(--bg),var(--bg2));
-  color:var(--tx);font:14px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-  background-attachment:fixed;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+  min-height:100vh;
+  background:
+    radial-gradient(950px 440px at 85% -8%,rgba(225,29,72,.13),transparent 60%),
+    radial-gradient(850px 440px at -5% 18%,rgba(145,63,226,.11),transparent 58%),
+    linear-gradient(180deg,var(--bg) 0%,var(--bg2) 100%);
+  background-color:var(--bg2);
+  color:var(--tx);
+  font:14px/1.55 "Inter","Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
 }
-::selection{background:rgba(110,168,255,.32);color:#f2f7ff}
-:focus-visible{outline:2px solid rgba(110,168,255,.55);outline-offset:2px}
-*{scrollbar-width:thin;scrollbar-color:rgba(150,168,205,.26) transparent}
-::-webkit-scrollbar{width:9px;height:9px}
-::-webkit-scrollbar-thumb{background:rgba(150,168,205,.24);border-radius:20px;border:2.5px solid transparent;background-clip:content-box}
-::-webkit-scrollbar-thumb:hover{background-color:rgba(150,168,205,.42)}
+::selection{background:rgba(225,29,72,.35);color:#fff}
+:focus-visible{outline:2px solid rgba(225,29,72,.75);outline-offset:2px}
+*{scrollbar-width:thin;scrollbar-color:rgba(148,148,166,.26) transparent}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:rgba(148,148,166,.26);border-radius:20px;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background-color:rgba(148,148,166,.46)}
 ::-webkit-scrollbar-track{background:transparent}
-a{color:var(--ac);text-decoration:none}
+a{color:var(--red-soft);text-decoration:none}
 button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 
-/* ── frame: sidebar + main (desktop anatomy on phone too) ── */
-.frame{display:flex;max-width:1060px;margin:0 auto;min-height:100vh}
+/* ── App shell ── */
+.frame{display:flex;max-width:1000px;margin:0 auto;min-height:100vh}
 .side{
-  width:224px;flex:0 0 224px;position:sticky;top:0;height:100vh;overflow-y:auto;
-  padding:22px 14px;display:flex;flex-direction:column;gap:6px;
+  width:214px;flex:0 0 214px;position:sticky;top:0;height:100vh;overflow-y:auto;
+  padding:20px 12px;display:flex;flex-direction:column;gap:8px;
   border-right:1px solid var(--line);
-  background:rgba(8,11,19,.66);backdrop-filter:blur(16px) saturate(1.35);-webkit-backdrop-filter:blur(16px) saturate(1.35);
+  background:rgba(14,14,18,.88);
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  scrollbar-width:none;
 }
-.main{flex:1;min-width:0;padding:22px 22px 96px}
-
-/* brand */
-.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 14px}
-.brand .lg{width:38px;height:38px;flex:0 0 38px}
-.brand .nm{font-size:18px;font-weight:850;letter-spacing:.4px}
-.brand .vr{font-size:11px;color:var(--mut);margin-top:1px}
+.side::-webkit-scrollbar{display:none}
+.main{flex:1;min-width:0;padding:22px 24px 64px}
 
 /* nav */
-.nav{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.nav{display:flex;flex-direction:column;gap:4px}
 .nv{
-  display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;
+  position:relative;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:11px;
   color:var(--mut);font-weight:650;font-size:13.5px;border:1px solid transparent;
-  transition:background .2s var(--ez),color .2s var(--ez),transform .2s var(--spring);text-align:left;width:100%;
+  transition:background .16s ease,color .16s ease,border-color .16s ease;
+  text-align:left;width:100%;
 }
-.nv svg{width:17px;height:17px;flex:0 0 17px;opacity:.85;transition:opacity .2s}
+.nv svg{width:17px;height:17px;flex:0 0 17px;opacity:.82;transition:opacity .16s ease}
 .nv:hover{background:rgba(255,255,255,.045);color:var(--tx)}
 .nv:hover svg{opacity:1}
-.nv:active{transform:scale(.975)}
-.nv.on{background:linear-gradient(135deg,rgba(110,168,255,.16),rgba(57,208,196,.10));color:var(--tx);border-color:rgba(110,168,255,.28)}
-.nv .bd{margin-left:auto;font-size:10.5px;font-weight:800;color:var(--mut);background:rgba(255,255,255,.07);border-radius:20px;padding:2px 7px;min-width:20px;text-align:center}
-.nv.on .bd{color:#cfe4ff;background:rgba(110,168,255,.18)}
-.sidefoot{margin-top:auto;padding:12px 8px 4px;font-size:11px;color:var(--mut2);line-height:1.7}
+.nv.on{
+  background:linear-gradient(90deg,rgba(225,29,72,.16) 0%,rgba(145,63,226,.10) 100%);
+  color:#fff;border-color:rgba(225,29,72,.34);
+}
+.nv.on svg{opacity:1;color:var(--red-soft)}
+.nv .bd{margin-left:auto;font-size:10.5px;font-weight:800;color:var(--mut);background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:20px;padding:2px 8px;min-width:22px;text-align:center}
+.nv.on .bd{color:#fff;background:rgba(225,29,72,.28);border-color:rgba(253,164,175,.30)}
+.sidefoot{margin-top:auto;padding:12px 8px 4px;font-size:11px;color:var(--mut2);line-height:1.65;border-top:1px solid var(--line)}
+.side-cta{
+  margin-top:10px;padding:10px;border-radius:12px;
+  background:rgba(255,255,255,.03);border:1px solid var(--line);
+  display:flex;flex-direction:column;gap:7px;
+}
+.side-cta .sc-stat{font-size:11px;color:var(--mut);line-height:1.35}
+.side-cta .sc-stat strong{color:var(--tx);font-weight:750}
+.side-cta .btn{padding:8px 10px;font-size:12px;border-radius:9px;width:100%}
 
-/* panels */
-.panel{display:none}
-.panel.on{display:block;animation:up .3s var(--ez)}
-@keyframes up{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
-#srcGrid .card{animation:up .42s var(--ez) backwards}
-#srcGrid .card:nth-child(2){animation-delay:.03s}#srcGrid .card:nth-child(3){animation-delay:.06s}
-#srcGrid .card:nth-child(4){animation-delay:.09s}#srcGrid .card:nth-child(5){animation-delay:.12s}
-#srcGrid .card:nth-child(6){animation-delay:.15s}#srcGrid .card:nth-child(7){animation-delay:.18s}
-#srcGrid .card:nth-child(8){animation-delay:.21s}#srcGrid .card:nth-child(9){animation-delay:.24s}
-#srcGrid .card:nth-child(10){animation-delay:.27s}#srcGrid .card:nth-child(11){animation-delay:.30s}
-.ptitle{font-size:21px;font-weight:850;letter-spacing:-.2px;margin:2px 0 4px}
-.psub{color:var(--mut);font-size:13px;margin:0 0 18px;max-width:640px}
-.seclab{font-size:11px;font-weight:800;letter-spacing:1.1px;color:var(--mut);text-transform:uppercase;margin:20px 0 8px}
+/* ── Compact action bar on Sources ── */
+.quickbar{
+  display:flex;align-items:center;gap:9px;flex-wrap:wrap;
+  margin-bottom:16px;
+}
+.quickbar .btn{padding:9px 16px;font-size:13px;border-radius:10px}
 
-/* cards */
-.card{position:relative;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:12px;transition:border-color .2s var(--ez),transform .2s var(--ez)}
-.card::after{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:0 14px 34px rgba(0,0,0,.32);opacity:0;transition:opacity .2s var(--ez);pointer-events:none} /* shadow-কম্পোজিটর-কৌশল — প্রতি-ফ্রেম-রিপেইন্ট-নয় */
-.card:hover{border-color:var(--line2);transform:translateY(-2px)}
-.card:hover::after{opacity:1}
-.tile{transition:filter .2s var(--ez)}
-.card:hover .tile{filter:brightness(1.14)}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+/* panels — bounded comfortable width so cards are never overly wide */
+.panel{display:none;max-width:740px}
+.panel.on{display:block;animation:fadeIn .16s ease}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+#tab-srv{max-width:640px}
+#tab-srv .card{padding:12px 14px;margin-bottom:10px}
+#tab-srv .src-hd{gap:8px}
+#tab-srv .s-name{font-size:14.5px}
+#tab-srv .srvgrid{gap:8px}
+#tab-srv .srv{padding:9px 11px}
+#tab-tune{max-width:780px}
+#tab-ins{max-width:660px}
+
+.phdr{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.ptitle{font-size:20px;font-weight:850;letter-spacing:-.25px;margin:0 0 3px}
+.psub{color:var(--mut);font-size:13px;margin:0;max-width:580px}
+
+/* source filter toolbar */
+.toolbar{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  padding:9px 11px;margin-bottom:13px;border-radius:12px;
+  background:var(--surface);border:1px solid var(--line);
+}
+.ssearch{
+  flex:1 1 190px;min-width:150px;display:flex;align-items:center;gap:8px;
+  background:#0e0e13;border:1px solid var(--line);border-radius:9px;padding:7px 10px;
+  transition:border-color .16s ease;
+}
+.ssearch:focus-within{border-color:var(--red)}
+.ssearch svg{width:15px;height:15px;color:var(--mut);flex:0 0 15px}
+.ssearch input{width:100%;background:none;border:none;outline:none;color:var(--tx);font:inherit;font-size:12.5px}
+.ssearch input::placeholder{color:var(--mut2)}
+.catpills{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.catp{
+  padding:5.5px 10.5px;border-radius:999px;font-size:11.5px;font-weight:700;
+  color:var(--mut);background:rgba(255,255,255,.04);border:1px solid var(--line);
+  transition:background .15s ease,color .15s ease,border-color .15s ease;
+}
+.catp:hover{color:var(--tx);border-color:var(--line2)}
+.catp.on{background:var(--gra-red);color:#fff;border-color:transparent;box-shadow:0 3px 12px rgba(225,29,72,.28)}
+.card.src-hidden,.card.tune-hidden{display:none}
+.fbtn.has-f{color:#f3e8ff;border-color:rgba(168,85,247,.50);background:rgba(145,63,226,.14)}
+.src-empty{
+  display:none;padding:24px 16px;text-align:center;border-radius:14px;
+  border:1px dashed var(--line2);background:var(--surface);color:var(--mut);font-size:13px;margin-top:8px;
+}
+.src-empty.on{display:block}
+
+/* cards — compact, rock-solid, zero hover jump */
+.card{
+  position:relative;min-width:0;max-width:100%;background:var(--card);border:1px solid var(--line);border-radius:var(--r);
+  padding:13px 15px;margin-bottom:10px;
+  transition:border-color .16s ease,background-color .16s ease;
+}
+.card:hover{border-color:var(--line2);background:var(--card2)}
+#srcGrid .card{padding:12px 15px}
+#srcGrid .card:not(.off){border-color:rgba(255,255,255,.10)}
+#srcGrid .card:not(.off):hover{border-color:rgba(225,29,72,.42)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}
 .grid2 .card{margin-bottom:0}
 
-/* source row */
-.src-hd{display:flex;align-items:center;gap:12px}
-.tile{
-  width:42px;height:42px;flex:0 0 42px;border-radius:12px;display:flex;align-items:center;justify-content:center;
-  font-weight:800;font-size:15px;letter-spacing:.5px;border:1px solid rgba(255,255,255,.09)
-}
+/* source / server / tune row */
+.src-hd{display:flex;align-items:center;gap:10px;min-width:0}
 .s-body{flex:1;min-width:0}
-.s-name{font-weight:800;font-size:14.5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.s-sub{color:var(--mut);font-size:12px;margin-top:2px}
-.badge{font-size:10px;font-weight:800;letter-spacing:.4px;padding:2.5px 7px;border-radius:20px;background:rgba(255,255,255,.07);color:var(--mut)}
-.badge.hot{background:rgba(110,168,255,.16);color:#a8c8ff}
-.badge.new{background:rgba(74,222,128,.14);color:#7ce8a2}
-.stune{flex:0 0 auto;font-size:11.5px;font-weight:700;color:var(--mut);padding:6px 9px;border-radius:9px;border:1px solid transparent;transition:.18s}
-.stune:hover{color:var(--ac);border-color:rgba(110,168,255,.25);background:rgba(110,168,255,.07)}
+.s-name{font-weight:800;font-size:14.5px;display:flex;align-items:center;gap:7px;flex-wrap:wrap;color:var(--tx)}
+.s-sub,.s-desc{color:var(--mut);font-size:12px;margin-top:2px;line-height:1.42}
+.stag{
+  font-size:10px;font-weight:750;letter-spacing:.2px;padding:1.5px 7px;border-radius:999px;
+  border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--mut);
+}
+.stag.ms{color:#fda4af;border-color:rgba(225,29,72,.28);background:rgba(225,29,72,.08)}
+.stag.an{color:#c4b5fd;border-color:rgba(168,85,247,.30);background:rgba(145,63,226,.10)}
+.stag.ddl{color:#6ee7b7;border-color:rgba(16,185,129,.28);background:rgba(16,185,129,.08)}
+.stune{
+  flex:0 0 auto;font-size:11.5px;font-weight:750;color:var(--ac-soft);
+  padding:5px 10px;border-radius:9px;border:1px solid rgba(168,85,247,.28);
+  background:rgba(145,63,226,.10);transition:all .15s ease;
+}
+.stune:hover{color:#fff;border-color:rgba(168,85,247,.62);background:rgba(145,63,226,.24)}
 
 /* switch */
-.sw{width:42px;height:23px;flex:0 0 42px;border-radius:20px;background:rgba(255,255,255,.10);position:relative;transition:background .2s;border:1px solid rgba(255,255,255,.08)}
-.sw::after{content:'';position:absolute;top:2px;left:2px;width:17px;height:17px;border-radius:50%;background:#cfd8e8;transition:transform .26s var(--spring),background .2s;box-shadow:0 1px 4px rgba(0,0,0,.4)}
-.sw.on{background:var(--gra)}
-.sw.on::after{transform:translateX(19px);background:#fff}
-.card.off .tile,.card.off .s-name,.card.off .s-sub{opacity:.38}
+.sw{
+  width:44px;height:24px;flex:0 0 44px;border-radius:20px;
+  background:rgba(255,255,255,.10);position:relative;cursor:pointer;
+  transition:background .18s ease,border-color .18s ease;
+  border:1px solid rgba(255,255,255,.10);
+}
+.sw::after{
+  content:'';position:absolute;top:2.5px;left:2.5px;width:17px;height:17px;border-radius:50%;
+  background:#cfd0dc;transition:transform .18s var(--ez),background .18s ease;box-shadow:0 1px 4px rgba(0,0,0,.45);
+}
+.sw.on{background:var(--gra);border-color:rgba(253,164,175,.38)}
+.sw.on::after{transform:translateX(20px);background:#fff}
+.card.off{border-color:rgba(255,255,255,.05);background:#121217}
+.card.off .s-name,.card.off .s-sub,.card.off .stune,.card.off .fbtn{opacity:.4}
 .card.off .fzone{display:none}
 
-/* chips — Linear/shadcn-ঘরানা: গ্রুপ+গণনা+সেগমেন্ট (রিসার্চ-ভিত্তিক) */
-.card .fzone{display:grid;grid-template-rows:0fr;opacity:0;transform:translateY(-4px);transition:grid-template-rows .34s var(--ez),opacity .26s var(--ez),transform .3s var(--ez)} /* ফিল্টার-লুকানো — মসৃণ-বিস্তার */
-.card.open .fzone{grid-template-rows:1fr;opacity:1;transform:none}
+/* chips & accordions */
+.card .fzone{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .2s ease,opacity .16s ease}
+.card.open .fzone{grid-template-rows:1fr;opacity:1}
 .card.off .fzone{display:none}
-.finner{min-height:0;overflow:hidden;padding-top:13px;margin-top:13px;border-top:1px dashed var(--line)}
-.fbtn{flex:0 0 auto;transition:color .18s var(--ez),border-color .18s var(--ez)}
-#tuneHost{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-#tuneHost .card{margin-bottom:0}
-.card.open .fbtn{color:var(--ac);border-color:rgba(110,168,255,.35)}
-.fgroup{background:rgba(255,255,255,.028);border:1px solid var(--line);border-radius:12px;padding:11px 12px 12px;margin-top:9px}
+.finner{min-height:0;overflow:hidden;padding-top:12px;margin-top:12px;border-top:1px dashed var(--line);transition:padding-top .18s ease,margin-top .18s ease,border-color .18s ease}
+.card:not(.open) .finner{padding-top:0;margin-top:0;border-top-color:transparent}
+.fbtn{flex:0 0 auto;transition:color .15s ease,border-color .15s ease,background .15s ease}
+#tuneHost{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;align-items:start}
+#tuneHost .card{margin-bottom:0;padding:10px 12px}
+#tuneHost .src-hd{gap:8px}
+#tuneHost .s-name{font-size:13.5px}
+#tuneHost .fbtn{padding:4.5px 9px;font-size:11px}
+@media (min-width:881px){#tuneHost .card.open{grid-column:span 2}}
+.card.open .fbtn{color:#fff;border-color:rgba(168,85,247,.52);background:rgba(145,63,226,.18)}
+.fgroup{background:#111116;border:1px solid var(--line);border-radius:11px;padding:10px 12px 11px;margin-top:9px}
 .finner .fgroup:first-child{margin-top:0}
 .fgroup .fh{display:flex;align-items:center;gap:8px;margin-bottom:9px}
 .flab{font-size:10.5px;font-weight:800;letter-spacing:.8px;color:var(--mut);text-transform:uppercase;margin-bottom:0}
 .flab em{font-style:normal;color:var(--mut2);letter-spacing:.2px;text-transform:none;font-weight:600}
-.fcnt{margin-left:auto;font-size:10px;font-weight:800;letter-spacing:.4px;color:var(--mut2);background:rgba(255,255,255,.06);border-radius:20px;padding:2.5px 9px;transition:background .18s,color .18s}
-.fgroup.filtered .fcnt{color:#cfe4ff;background:rgba(110,168,255,.16)}
-.fclr{font-size:10.5px;font-weight:750;color:var(--mut2);padding:3px 8px;border-radius:8px;opacity:0;transform:translateX(-3px);pointer-events:none;transition:opacity .2s var(--ez),transform .2s var(--ez),color .15s,background .15s}
-.fgroup.filtered .fclr{opacity:1;transform:none;pointer-events:auto}
-.fclr:hover{color:var(--bad);background:rgba(255,122,144,.08)}
+.fcnt{margin-left:auto;font-size:10px;font-weight:800;letter-spacing:.4px;color:var(--mut2);background:rgba(255,255,255,.06);border-radius:20px;padding:2.5px 9px}
+.fgroup.filtered .fcnt{color:#f3e8ff;background:rgba(145,63,226,.32);border:1px solid rgba(196,181,253,.30)}
+.fclr{font-size:10.5px;font-weight:750;color:var(--mut2);padding:3px 8px;border-radius:8px;opacity:0;pointer-events:none;transition:opacity .15s ease,color .15s ease,background .15s ease}
+.fgroup.filtered .fclr{opacity:1;pointer-events:auto}
+.fclr:hover{color:var(--red-soft);background:rgba(225,29,72,.16)}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip{display:inline-flex;align-items:center;gap:6px;padding:5.5px 11px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.035);color:var(--mut);font-size:11.5px;font-weight:700;cursor:pointer;user-select:none;transition:border-color .16s var(--ez),color .16s var(--ez),background .16s var(--ez),transform .2s var(--spring)}
-.chip::before{content:'';width:5px;height:5px;border-radius:50%;background:var(--ac2);transform:scale(0);transition:transform .22s var(--spring);flex:0 0 5px} /* ডট-জায়গা-সংরক্ষিত — কোনো-লেআউট-লাফ-নেই */
-.chip:hover{border-color:rgba(110,168,255,.45);color:var(--tx)}
-.chip:active{transform:scale(.94)}
-.chip.on{border-color:rgba(110,168,255,.55);background:linear-gradient(135deg,rgba(110,168,255,.19),rgba(57,208,196,.13));color:#dcebff}
-.chip.on::before{transform:scale(1);box-shadow:0 0 6px rgba(57,208,196,.9)}
-/* v1.15.93: ভাষা-ব্যাজ — পতাকার ওপরে সংক্ষিপ্ত-কোড (ইনলাইন-SVG, কোনো বাহ্যিক-ছবি নেই) */
+.chip{display:inline-flex;align-items:center;gap:6px;padding:5.5px 11px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--mut);font-size:11.5px;font-weight:700;cursor:pointer;user-select:none;transition:border-color .15s ease,color .15s ease,background .15s ease}
+.chip::before{content:'';width:5px;height:5px;border-radius:50%;background:var(--ac-light);opacity:0;flex:0 0 5px;transition:opacity .15s ease}
+.chip:hover{border-color:rgba(168,85,247,.50);color:var(--tx)}
+.chip.on{border-color:rgba(168,85,247,.62);background:rgba(145,63,226,.22);color:#f3e8ff}
+.chip.on::before{opacity:1}
 .lbadge{position:relative;display:inline-block;width:26px;height:18px;flex:0 0 26px;border-radius:4px;
   background-size:cover;background-position:center;background-repeat:no-repeat;
   box-shadow:inset 0 0 0 1px rgba(255,255,255,.18),0 1px 3px rgba(0,0,0,.45);overflow:hidden}
-.lbadge::after{content:'';position:absolute;inset:0;background:rgba(0,0,0,.30)} /* কোড-পাঠযোগ্যতা — পতাকার ওপরে হালকা ছায়া */
+.lbadge::after{content:'';position:absolute;inset:0;background:rgba(0,0,0,.30)}
 .lcode{position:absolute;inset:0;z-index:1;display:flex;align-items:center;justify-content:center;
   font-size:7.5px;font-weight:900;letter-spacing:.2px;color:#fff;
   text-shadow:0 1px 2px rgba(0,0,0,.95),0 0 3px rgba(0,0,0,.8)}
-.chip.hasbadge{gap:7px;padding-left:6px} /* ব্যাজ-সহ চিপে সামান্য বাড়তি-ফাঁক */
-.chip:not(.on) .lbadge{opacity:.62;filter:saturate(.75);transition:opacity .16s var(--ez),filter .16s var(--ez)}
-.chip.on .lbadge{opacity:1;filter:none}
-.chip:hover .lbadge{opacity:.9;filter:none}
-.chip.all.on{border-color:rgba(57,208,196,.55)}
-.chip.all.on::before{background:var(--ac)}
-/* segmented — ৩-৫-অপশনের-সঠিক-নিদর্শন (রিসার্চ: letsgroto/shadcn) */
-.chips.seg{display:inline-flex;flex-wrap:wrap;background:rgba(255,255,255,.045);border:1px solid var(--line);border-radius:12px;padding:3px;gap:2px}
-.seg .chip{border:none;background:transparent;border-radius:9px;padding:5px 12px}
+.chip.hasbadge{gap:7px;padding-left:6px}
+.chip:not(.on) .lbadge{opacity:.66;filter:saturate(.78)}
+.chip.on .lbadge,.chip:hover .lbadge{opacity:1;filter:none}
+.chip.all.on{border-color:rgba(225,29,72,.58);background:rgba(225,29,72,.18);color:#ffe4e6}
+.chip.all.on::before{background:var(--red2)}
+.chips.seg{display:inline-flex;flex-wrap:wrap;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:11px;padding:3px;gap:2px}
+.seg .chip{border:none;background:transparent;border-radius:8px;padding:5px 12px}
 .seg .chip::before{display:none}
-.seg .chip:hover{background:rgba(255,255,255,.055)}
-.seg .chip:active{transform:scale(.96)}
-.seg .chip.on{background:linear-gradient(135deg,rgba(110,168,255,.26),rgba(57,208,196,.18));color:#eef5ff;box-shadow:0 1px 8px rgba(90,160,255,.13)}
-.fhint{color:var(--mut2);font-size:11.5px;margin-top:8px}
+.seg .chip:hover{background:rgba(255,255,255,.06)}
+.seg .chip.on{background:var(--gra);color:#fff}
+.fhint{color:var(--mut2);font-size:11.5px;margin-top:9px}
 
 /* server tiles */
-.srvgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+.srvgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+#rtGrid,#cjGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .srv{
-  border:1px solid var(--line);border-radius:13px;padding:11px 12px;cursor:pointer;transition:border-color .18s var(--ez),transform .18s var(--spring),background .18s var(--ez);
-  background:var(--card);position:relative;overflow:hidden
+  border:1px solid var(--line);border-radius:11px;padding:10px 12px;cursor:pointer;
+  transition:border-color .15s ease,background .15s ease;
+  background:#111116;position:relative;overflow:hidden;
 }
-.srv:hover{border-color:var(--line2);transform:translateY(-2px)}
-.srv:active{transform:scale(.96)}
+.srv:hover{border-color:var(--line2)}
 .srv .n{font-weight:800;font-size:13.5px}
 .srv .d{color:var(--mut2);font-size:10.5px;margin-top:2px;line-height:1.4}
-.srv.on{border-color:rgba(110,168,255,.5);background:linear-gradient(135deg,rgba(110,168,255,.13),rgba(57,208,196,.07))}
-.srv.on::before{content:'';position:absolute;top:10px;right:10px;width:7px;height:7px;border-radius:50%;background:var(--ac2);box-shadow:0 0 8px rgba(57,208,196,.8)}
-.srvrow{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.mini{padding:7px 13px;border-radius:10px;border:1px solid var(--line2);font-size:12px;font-weight:750;color:var(--mut);transition:border-color .18s var(--ez),color .18s var(--ez),transform .18s var(--spring)}
-.mini:hover{color:var(--tx);border-color:rgba(110,168,255,.4);transform:translateY(-1px)}
-.mini:active{transform:scale(.95)}
-.mini:hover{color:var(--tx);border-color:rgba(110,168,255,.4)}
-
-/* preview */
-.pcard{
-  position:relative;display:flex;align-items:center;gap:11px;background:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,.018));
-  border:1px solid var(--line);border-radius:14px;padding:12px 13px;margin-bottom:0;transition:transform .22s var(--spring),border-color .2s var(--ez)
-}
-.pcard::after{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:0 12px 28px rgba(0,0,0,.30);opacity:0;transition:opacity .2s var(--ez);pointer-events:none}
-.pcard:hover::after{opacity:1}
-#pvHost{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.pcard:hover{transform:translateY(-2px);border-color:var(--line2)}
-.dot{width:9px;height:9px;border-radius:50%;flex:0 0 9px}
-.dot.v{background:var(--ac);box-shadow:0 0 9px rgba(110,168,255,.7)}
-.dot.n{background:var(--ac2);box-shadow:0 0 9px rgba(57,208,196,.6)}
-.pbody{flex:1;min-width:0}
-.pbody .hd{font-size:12px;font-weight:850;white-space:pre-line}
-.hd.v{color:#bcd4ff}
-.hd.n{color:#a5ecdf}
-.pbody .t{color:var(--mut);font-size:11.5px;white-space:pre-line;margin-top:3px;line-height:1.5}
-.pq{font-size:11px;font-weight:800;color:var(--mut);white-space:nowrap;max-width:46%;overflow:hidden;text-overflow:ellipsis}
-.anat{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
-.an{display:flex;gap:9px;align-items:flex-start;background:rgba(255,255,255,.03);border:1px dashed var(--line);border-radius:11px;padding:9px 11px}
-.an i{font-style:normal;flex:0 0 auto;font-size:13px}
-.an b{font-size:11.5px;display:block}
-.an span{color:var(--mut2);font-size:10.5px;line-height:1.45;display:block}
+.srv.on{border-color:rgba(225,29,72,.46);background:linear-gradient(135deg,rgba(225,29,72,.14),rgba(145,63,226,.10))}
+.srv.on::before{content:'';position:absolute;top:10px;right:10px;width:7px;height:7px;border-radius:50%;background:var(--red2);box-shadow:0 0 8px rgba(239,68,68,.85)}
+.srvrow{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:11px}
+.mini{padding:6px 12px;border-radius:9px;border:1px solid var(--line2);background:rgba(255,255,255,.03);font-size:12px;font-weight:750;color:var(--tx-sub);transition:all .15s ease}
+.mini:hover{color:#fff;border-color:rgba(225,29,72,.52);background:rgba(225,29,72,.12)}
 
 /* install */
 .url{
-  width:100%;background:#05070d;border:1px solid var(--line2);border-radius:12px;color:#cfe0ff;
-  font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;padding:12px 13px;resize:none;word-break:break-all;outline:none
+  width:100%;background:#0a0a0f;border:1px solid var(--line2);border-radius:11px;color:#f5d0fe;
+  font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;padding:12px 13px;resize:none;word-break:break-all;outline:none;
+  transition:border-color .16s ease;
 }
-.url:focus{border-color:rgba(110,168,255,.55);box-shadow:0 0 0 3px rgba(110,168,255,.12)}
+.url:focus{border-color:var(--red)}
 .btnrow{display:flex;gap:9px;margin-top:12px;flex-wrap:wrap}
-.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:12px;font-weight:800;font-size:13.5px;transition:all .18s;border:1px solid var(--line2)}
-.btn.pri{background:var(--gra);color:#06122b;border-color:transparent}
-.btn.pri:hover{transform:translateY(-1px);box-shadow:0 6px 22px rgba(57,160,200,.35)}
-.btn:active{transform:scale(.97)}
-.btn.gho:hover{border-color:rgba(110,168,255,.5);color:var(--tx)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:11px 18px;border-radius:11px;font-weight:800;font-size:13.5px;transition:all .16s ease;border:1px solid var(--line2)}
+.btn.pri{background:var(--gra-red);color:#fff;border-color:rgba(255,255,255,.16);box-shadow:0 6px 20px rgba(225,29,72,.30)}
+.btn.pri:hover{filter:brightness(1.08);box-shadow:0 8px 24px rgba(225,29,72,.42)}
+.btn.gho{background:rgba(255,255,255,.035);color:var(--tx-sub)}
+.btn.gho:hover{border-color:rgba(168,85,247,.52);color:#fff;background:rgba(145,63,226,.14)}
 .steps{margin-top:16px;display:grid;gap:8px}
 .step{display:flex;gap:10px;align-items:flex-start;color:var(--mut);font-size:12.5px}
-.step i{font-style:normal;flex:0 0 22px;height:22px;border-radius:8px;background:rgba(110,168,255,.13);color:#a8c8ff;font-weight:800;font-size:11.5px;display:flex;align-items:center;justify-content:center}
+.step i{font-style:normal;flex:0 0 22px;height:22px;border-radius:7px;background:rgba(225,29,72,.20);border:1px solid rgba(225,29,72,.35);color:#fecdd3;font-weight:800;font-size:11.5px;display:flex;align-items:center;justify-content:center}
 .summ{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
 .summ .chip{cursor:default;font-size:11px;padding:5px 10px}
 
-/* toast + mobbar */
-.toast{position:fixed;left:50%;bottom:88px;transform:translateX(-50%) translateY(16px) scale(.96);background:#10141c;border:1px solid rgba(110,168,255,.45);color:#c9e2ff;border-radius:12px;padding:9px 18px;font-size:13px;font-weight:700;opacity:0;pointer-events:none;transition:opacity .25s var(--ez),transform .32s var(--spring);z-index:9;box-shadow:0 12px 34px rgba(0,0,0,.45)}
-.toast.on{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}
-.mobbar{
-  position:fixed;left:0;right:0;bottom:0;z-index:8;display:none;
-  background:rgba(7,10,18,.86);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
-  border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom))
+/* Live TV & Sports tabs */
+#tab-ltv,#tab-spt{max-width:740px}
+.ltv-inp{
+  width:100%;height:38px;padding:0 12px;border-radius:10px;
+  border:1px solid var(--line);background:#0e0e13;color:var(--tx);
+  font:inherit;font-size:13px;outline:none;transition:border-color .16s ease;
 }
-.mobbar .in{max-width:1016px;margin:0 auto;display:flex;gap:10px;align-items:center}
-.mobbar .cnt{flex:1;font-size:12px;color:var(--mut);font-weight:650}
-.mobbar .btn{padding:10px 16px}
+.ltv-inp:focus{border-color:var(--red)}
+.ltv-inp::placeholder{color:var(--mut2)}
+.ltv-body{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:12px}
+.ltv-presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.info-note{
+  padding:10px 13px;margin-bottom:12px;border-radius:11px;
+  background:rgba(145,63,226,.08);border:1px solid rgba(168,85,247,.26);
+  color:var(--tx-sub);font-size:12px;line-height:1.48;
+}
+.info-note strong{color:#f3e8ff;font-weight:750}
 
-/* ── mobile: same PC anatomy, compact chrome ── */
+/* toast */
+.toast{
+  position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(10px);
+  background:#191922;border:1px solid rgba(225,29,72,.52);color:#fff;
+  border-radius:999px;padding:9px 20px;font-size:13px;font-weight:750;opacity:0;pointer-events:none;
+  transition:opacity .18s ease,transform .18s ease;z-index:20;box-shadow:0 12px 32px rgba(0,0,0,.55);
+}
+.toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* ── mobile: clean full tab header without logo clutter ── */
 @media (max-width:880px){
   .frame{display:block}
   .side{
-    width:auto;height:auto;position:sticky;top:0;z-index:7;flex-direction:row;align-items:center;gap:10px;
-    padding:10px 14px;overflow-x:auto;overflow-y:hidden;
-    background:rgba(7,10,18,.86);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
-    border-right:none;border-bottom:1px solid var(--line)
+    width:auto;height:auto;position:sticky;top:0;z-index:9;flex-direction:column;align-items:stretch;
+    padding:8px 10px;overflow:visible;
+    background:rgba(14,14,18,.92);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+    border-right:none;border-bottom:1px solid var(--line);
   }
-  .brand{padding:0}
-  .brand .lg{width:30px;height:30px;flex-basis:30px}
-  .brand .nm{font-size:15px}
-  .brand .vr{display:none}
-  .nav{flex-direction:row;margin:0;gap:6px}
-  .nv{padding:8px 12px;border-radius:11px;white-space:nowrap;gap:7px;font-size:12.5px}
-  .nv .bd{padding:1.5px 6px}
-  .sidefoot{display:none}
-  .main{padding:16px 14px 92px}
+  .sidefoot,.side-cta{display:none}
+  .nav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));margin:0;gap:5px}
+  .nv{justify-content:center;flex-direction:column;gap:3px;padding:7px 4px;border-radius:10px;font-size:11px;text-align:center}
+  .nv svg{width:15px;height:15px;flex-basis:15px}
+  .nv .bd{margin-left:0;font-size:9.5px;padding:1px 6px}
+  .main{padding:14px 12px 48px}
+  .panel,#tab-srv,#tab-tune,#tab-ltv,#tab-spt,#tab-ins{max-width:100%}
   .ptitle{font-size:18.5px}
-  .grid2{grid-template-columns:1fr}
-  #tuneHost{grid-template-columns:1fr}
-  .srvgrid{grid-template-columns:repeat(2,1fr)}
-  .anat{grid-template-columns:1fr}
-  #pvHost{grid-template-columns:1fr}
-  .mobbar{display:block}
+  .grid2{grid-template-columns:minmax(0,1fr)}
+  #tuneHost{grid-template-columns:minmax(0,1fr)}
+  .srvgrid,#rtGrid,#cjGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .card{padding:12px 13px}
+  .src-hd{gap:9px}
+  .stune{padding:5px 8px;font-size:11px}
+  .sw{width:40px;height:22px;flex-basis:40px}
+  .sw.on::after{transform:translateX(18px)}
 }
-@media (min-width:881px){.mobbar{display:none!important}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -268,41 +347,70 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 <div class="frame">
 
   <aside class="side">
-    <div class="brand">
-      <svg class="lg" viewBox="0 0 48 48" fill="none"><defs><linearGradient id="g1" x1="0" y1="0" x2="48" y2="48"><stop stop-color="#6ea8ff"/><stop offset="1" stop-color="#39d0c4"/></linearGradient></defs><rect x="3" y="3" width="42" height="42" rx="12" stroke="url(#g1)" stroke-width="2.5"/><path d="M13 31c4-9 8-14 11-14s4 3 7 3c2 0 3.5-1 4.5-2.5" stroke="url(#g1)" stroke-width="2.6" stroke-linecap="round"/><circle cx="31" cy="16" r="2.4" fill="#39d0c4"/></svg>
-      <div><div class="nm">PHOENIX</div><div class="vr" id="ver"></div></div>
-    </div>
     <nav class="nav" id="nav">
       <button class="nv on" data-t="src"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>Sources<span class="bd" id="bdSrc"></span></button>
       <button class="nv" data-t="srv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>Servers<span class="bd" id="bdSrv"></span></button>
       <button class="nv" data-t="tune"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h13M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Tune<span class="bd" id="bdTune"></span></button>
-      <button class="nv" data-t="pv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/></svg>Preview</button>
+      <button class="nv" data-t="ltv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="2" y="7" width="20" height="14" rx="2"/><polyline points="17 2 12 7 7 2"/></svg>Live TV<span class="bd" id="bdLtv"></span></button>
+      <button class="nv" data-t="spt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a14.5 14.5 0 0 0 0 18M3 12h18"/></svg>Sports<span class="bd" id="bdSpt"></span></button>
       <button class="nv" data-t="ins"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3v11m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>Install</button>
     </nav>
-    <div class="sidefoot">stream-only · direct play<br>@bread_eating_studio</div>
+    <div class="side-cta" id="sideCta">
+      <div class="sc-stat" id="sideStat"><strong>Ready</strong> · default setup</div>
+      <a class="btn pri" id="sideInst" href="#">Install Addon</a>
+      <button class="btn gho" id="sideCopy" type="button">Copy Manifest URL</button>
+    </div>
+    <div class="sidefoot"><span id="ver"></span><br>@bread_eating_studio</div>
   </aside>
 
   <main class="main">
 
     <!-- ═══ SOURCES ═══ -->
     <section class="panel on" id="tab-src">
-      <div class="ptitle">Sources</div>
-      <p class="psub">Every provider that answers on your first tap. Turn off what you don't want — the rest stay instant.</p>
+      <div class="quickbar">
+        <a class="btn pri" id="heroInst" href="#">Install Addon</a>
+        <button class="btn gho" id="heroCopy" type="button">Copy URL</button>
+        <button class="btn gho" id="heroGoIns" type="button">Manifest &amp; Summary →</button>
+      </div>
+
+      <div class="phdr">
+        <div>
+          <div class="ptitle">Sources</div>
+          <p class="psub">Toggle which providers run when you open a title. Active sources resolve in parallel.</p>
+        </div>
+      </div>
+      <div class="toolbar">
+        <label class="ssearch" aria-label="Filter sources">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="srcSearch" type="search" placeholder="Search sources, HLS, MKV, anime..." autocomplete="off">
+        </label>
+        <div class="catpills" id="srcCats">
+          <button class="catp on" type="button" data-cat="all">All</button>
+          <button class="catp" type="button" data-cat="ms">Movies &amp; Series</button>
+          <button class="catp" type="button" data-cat="an">Anime &amp; Toons</button>
+          <button class="catp" type="button" data-cat="ddl">Direct MKV / DDL</button>
+        </div>
+        <button class="mini" id="srcAllOn" type="button">Enable all</button>
+      </div>
       <div class="grid2" id="srcGrid"></div>
+      <div class="src-empty" id="srcEmpty">No sources match your search. <button class="mini" id="srcClrFilter" type="button" style="margin-left:8px">Show all</button></div>
     </section>
 
     <!-- ═══ SERVERS ═══ -->
     <section class="panel" id="tab-srv">
-      <div class="ptitle">Servers</div>
-      <p class="psub">Vidy's relay fleet — the slot you tap inside Stremio. The best server is picked per title at runtime; quality &amp; subtitles live in Tune. Future sources with their own servers appear here as separate groups.</p>
+      <div class="phdr">
+        <div>
+          <div class="ptitle">Servers</div>
+          <p class="psub">Select which servers each multi-server source uses. Turning a server off excludes it from that source.</p>
+        </div>
+      </div>
       <div class="card" id="srvCard">
         <div class="src-hd">
-          <div class="tile" style="background:linear-gradient(135deg,#152744,#0f1c33);color:#9ec1ff">V</div>
           <div class="s-body">
-            <div class="s-name">Vidy <span class="badge hot">Relay fleet</span></div>
-            <div class="s-sub" id="srvSum2">18 servers — hidden; expand to pick</div>
+            <div class="s-name">Vidy <span class="stag" id="srvCntTag">9 / 9</span></div>
+            <div class="s-sub">Primary streaming servers — toggle individual regions or use Primaries</div>
           </div>
-          <button class="mini" id="srvTgl" style="margin-left:auto">Show \u25be</button>
+          <button class="mini" id="srvTgl" style="margin-left:auto">Show &#x25be;</button>
         </div>
         <div class="fzone"><div class="finner">
           <div class="srvrow">
@@ -315,71 +423,190 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
       </div>
       <div class="card" id="rtCard">
         <div class="src-hd">
-          <div class="tile" style="background:linear-gradient(135deg,#26122b,#1a0d1e);color:#e2a3f2">RT</div>
           <div class="s-body">
-            <div class="s-name">RareToons <span class="badge">Servers</span></div>
-            <div class="s-sub" id="rtSum2">2 servers — hidden; expand to pick</div>
+            <div class="s-name">RareToons <span class="stag" id="rtCntTag">2 / 2</span></div>
+            <div class="s-sub">Choose MQ HLS or Pixeldrain direct MKV servers</div>
           </div>
-          <button class="mini" id="rtTgl" style="margin-left:auto">Show \u25be</button>
+          <button class="mini" id="rtTgl" style="margin-left:auto">Show &#x25be;</button>
         </div>
         <div class="fzone"><div class="finner">
           <div class="srvgrid" id="rtGrid"></div>
-          <div class="fhint">WN (pixeldrain) titles only where the site still hosts them; MQ covers the rest.</div>
         </div></div>
       </div>
       <div class="card" id="cjCard">
         <div class="src-hd">
-          <div class="tile" style="background:linear-gradient(135deg,#12302b,#0d1e23);color:#8ce7d0">CJ</div>
-          <div class="s-body"><div class="s-name">CineJoy <span class="badge">4 servers</span></div><div class="s-sub" id="cjSum">Light · Nebula · Sirius · Polaris</div></div>
-          <button class="mini" id="cjTgl" style="margin-left:auto">Show ▾</button>
+          <div class="s-body">
+            <div class="s-name">CineJoy <span class="stag" id="cjCntTag">4 / 4</span></div>
+            <div class="s-sub">Adaptive HLS CDN servers</div>
+          </div>
+          <button class="mini" id="cjTgl" style="margin-left:auto">Show &#x25be;</button>
         </div>
         <div class="fzone"><div class="finner">
           <div class="srvrow"><button class="mini" id="cjAll">All</button><button class="mini" id="cjNone">None</button></div>
           <div class="srvgrid" id="cjGrid"></div>
-          <div class="fhint">CineJoy has its own verified extraction-proxy pool. Video, audio, init segments and keys go directly to the CDN — never through the addon or a free proxy.</div>
         </div></div>
       </div>
     </section>
 
     <!-- ═══ TUNE ═══ -->
     <section class="panel" id="tab-tune">
-      <div class="ptitle">Tune</div>
-      <p class="psub">Per-source precision filters — tucked away; tap <b>Filters</b> on a card. A source with a filter only returns streams matching it; "All" means everything. Every source carries the full 4K→480 ladder and the full language sheet.</p>
+      <div class="phdr">
+        <div>
+          <div class="ptitle">Tune</div>
+          <p class="psub">Optional per-source quality and audio language filters. Tap <b>Filters</b> on any source to narrow its results; "All" keeps everything enabled.</p>
+        </div>
+        <div class="catpills">
+          <button class="mini" id="tuneExpand" type="button">Expand all</button>
+          <button class="mini" id="tuneCollapse" type="button">Collapse all</button>
+        </div>
+      </div>
+      <div class="toolbar">
+        <label class="ssearch" aria-label="Search tune sources">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="tuneSearch" type="search" placeholder="Find a source to filter (e.g. MovieBox, 4kHdHub, BingeBang)..." autocomplete="off">
+        </label>
+        <div class="catpills">
+          <button class="catp" id="tuneOnlyFiltered" type="button">Only filtered</button>
+        </div>
+      </div>
       <div id="tuneHost"></div>
+      <div class="src-empty" id="tuneEmpty">No sources match your Tune filter. <button class="mini" id="tuneClrSearch" type="button" style="margin-left:8px">Show all</button></div>
     </section>
 
-    <!-- ═══ PREVIEW ═══ -->
-    <section class="panel" id="tab-pv">
-      <div class="ptitle">Preview</div>
-      <p class="psub">How stream cards land in your app — live from your settings above.</p>
-      <div id="pvHost">
-        <div class="pcard" id="pvV"><div class="dot v"></div><div class="pbody"><div class="hd v" id="pvVh"></div><div class="t" id="pvVt"></div></div><div class="q pq" id="pvVq"></div></div>
-        <div class="pcard" id="pvN"><div class="dot n"></div><div class="pbody"><div class="hd n" id="pvNh"></div><div class="t" id="pvNt"></div></div><div class="q pq" id="pvNq"></div></div>
-        <div class="pcard" id="pvR"><div class="dot n"></div><div class="pbody"><div class="hd n" id="pvRh"></div><div class="t" id="pvRt"></div></div><div class="q pq" id="pvRq"></div></div>
-        <div class="pcard" id="pvT"><div class="dot n"></div><div class="pbody"><div class="hd n" id="pvTh"></div><div class="t" id="pvTt"></div></div><div class="q pq" id="pvTq"></div></div>
-        <div class="pcard" id="pvM"><div class="dot n"></div><div class="pbody"><div class="hd n" id="pvMh"></div><div class="t" id="pvMt"></div></div><div class="q pq" id="pvMq"></div></div>
-        <div class="pcard" id="pv4"><div class="dot n"></div><div class="pbody"><div class="hd n" id="pv4h"></div><div class="t" id="pv4t"></div></div><div class="q pq" id="pv4q"></div></div>
-        <div class="pcard" id="pvS"><div class="dot n"></div><div class="pbody"><div class="hd n" id="pvSh"></div><div class="t" id="pvSt"></div></div><div class="q pq" id="pvSq"></div></div>
-        <div class="pcard" id="pvO"><div class="dot n"></div><div class="pbody"><div class="hd n" id="pvOh"></div><div class="t" id="pvOt"></div></div><div class="q pq" id="pvOq"></div></div>
-        <div class="pcard" id="pvA"><div class="dot n"></div><div class="pbody"><div class="hd n" id="pvAh"></div><div class="t" id="pvAt"></div></div><div class="q pq" id="pvAq"></div></div>
-        <div class="pcard" id="pvP"><div class="dot n"></div><div class="pbody"><div class="hd n" id="pvPh"></div><div class="t" id="pvPt"></div></div><div class="q pq" id="pvPq"></div></div>
-        <div class="pcard" id="pvH"><div class="dot n"></div><div class="pbody"><div class="hd n" id="pvHh"></div><div class="t" id="pvHt"></div></div><div class="q pq" id="pvHq"></div></div>
-        <div class="pcard" id="pvL"><div class="dot n"></div><div class="pbody"><div class="hd n" id="pvLh"></div><div class="t" id="pvLt"></div></div><div class="q pq" id="pvLq"></div></div>
-        <div class="pcard" id="pvY"><div class="dot n"></div><div class="pbody"><div class="hd n" id="pvYh"></div><div class="t" id="pvYt"></div></div><div class="q pq" id="pvYq"></div></div>
-        <div class="pcard" id="pvCJ"><div class="dot n"></div><div class="pbody"><div class="hd n" id="pvCJh"></div><div class="t" id="pvCJt"></div></div><div class="q pq" id="pvCJq"></div></div>
+    <!-- ═══ LIVE TV ═══ -->
+    <section class="panel" id="tab-ltv">
+      <div class="phdr">
+        <div>
+          <div class="ptitle">Live TV</div>
+          <p class="psub">Customize ClownTV (28,000+ channels across 37 categories including 18+) &amp; JioTV+ (India), pick categories or separate Home rows.</p>
+        </div>
       </div>
-      <div class="anat">
-        <div class="an"><i>▥</i><div><b>Resolution badge</b><span>Measured from the real manifest — never guessed.</span></div></div>
-        <div class="an"><i>⧉</i><div><b>Title line</b><span>What you tapped, with year.</span></div></div>
-        <div class="an"><i>⏣</i><div><b>Episode line</b><span>Season · episode of this link (movies have none).</span></div></div>
-        <div class="an"><i>⌘</i><div><b>Source + audio</b><span>1 audio = its language · 2 = Dual Audio · 3+ = Multi Audio · then • server.</span></div></div>
+
+      <div class="card" id="ltvCard">
+        <div class="src-hd">
+          <div class="s-body">
+            <div class="s-name">ClownTV</div>
+            <div class="s-desc">28,000+ live channels across 37 categories (incl. 18+) with search &amp; Phoenix stream cards</div>
+          </div>
+          <div class="sw on" id="sw-ltv"></div>
+        </div>
+        <div class="ltv-body" id="ltvCatalogBody">
+          <div class="fgroup">
+            <div class="fh"><div class="flab">Catalog Name <em>· shown in Stremio Home / Discover</em></div></div>
+            <input class="ltv-inp" id="ltvName" type="text" maxlength="40" placeholder="ClownTV" autocomplete="off" spellcheck="false">
+          </div>
+          <div id="ltvLayoutHost"></div>
+        </div>
+      </div>
+
+      <div class="card" id="ltvCatsCard">
+        <div class="src-hd" style="margin-bottom:8px">
+          <div class="s-body">
+            <div class="s-name">Categories</div>
+            <div class="s-desc">Limit which channel groups appear in ClownTV (All = all 37 categories incl. 18+)</div>
+          </div>
+        </div>
+        <div class="ltv-presets">
+          <button class="mini" id="ltvCatAll">All (37)</button>
+          <button class="mini" id="ltvCatSafe">Family (no 18+)</button>
+          <button class="mini" id="ltvCatBd">BD + Sports</button>
+          <button class="mini" id="ltvCatSa">South Asia</button>
+          <button class="mini" id="ltvCatEn">English + Sports</button>
+        </div>
+        <div id="ltvCatHost"></div>
+      </div>
+
+      <div class="card off" id="jtvCard">
+        <div class="src-hd">
+          <div class="s-body">
+            <div class="s-name">JioTV+ (India)</div>
+            <div class="s-desc">2,070+ Indian live channels across 13 categories with search &amp; Phoenix stream cards</div>
+          </div>
+          <div class="sw" id="sw-jtv"></div>
+        </div>
+        <div class="ltv-body" id="jtvBody">
+          <div class="fgroup">
+            <div class="fh"><div class="flab">Catalog Name <em>· shown in Stremio Home / Discover</em></div></div>
+            <input class="ltv-inp" id="jtvName" type="text" maxlength="40" placeholder="JioTV+" autocomplete="off" spellcheck="false">
+          </div>
+          <div id="jtvLayoutHost"></div>
+        </div>
+      </div>
+
+      <div class="card off" id="jtvCatsCard">
+        <div class="src-hd" style="margin-bottom:8px">
+          <div class="s-body">
+            <div class="s-name">JioTV+ Categories</div>
+            <div class="s-desc">Limit which channel groups appear in JioTV+ (All = all 13 categories)</div>
+          </div>
+        </div>
+        <div class="ltv-presets">
+          <button class="mini" id="jtvCatAll">All (13)</button>
+          <button class="mini" id="jtvCatSn">Sports + News</button>
+          <button class="mini" id="jtvCatEnt">Entertainment + Movies</button>
+          <button class="mini" id="jtvCatReg">Regional + Kids</button>
+        </div>
+        <div id="jtvCatHost"></div>
+      </div>
+    </section>
+
+    <!-- ═══ SPORTS ═══ -->
+    <section class="panel" id="tab-spt">
+      <div class="phdr">
+        <div>
+          <div class="ptitle">Live Sports</div>
+          <p class="psub">Unified sport-based catalogs for Football, Cricket, F1 &amp; Motorsport, Basketball, Tennis, Combat Sports, Hockey, Highlights &amp; 24/7 Channels.</p>
+        </div>
+      </div>
+      <div class="info-note">
+        <strong>Unified Sport Catalogs:</strong> Every match automatically merges all working streams across sources — organized cleanly by sport so you never have to hunt across separate feeds.
+      </div>
+
+      <div class="card" id="sptCard">
+        <div class="src-hd">
+          <div class="s-body">
+            <div class="s-name">Live Sports &amp; Highlights</div>
+            <div class="s-desc">Football, Cricket, F1 &amp; Motorsport, Basketball, Tennis, Combat, Hockey, Highlights &amp; 24/7 Channels</div>
+          </div>
+          <div class="sw on" id="sw-spt"></div>
+        </div>
+        <div class="ltv-body" id="sptBody">
+          <div class="fgroup">
+            <div class="fh"><div class="flab">Catalog Prefix <em>· shown in Stremio Home / Discover</em></div></div>
+            <input class="ltv-inp" id="sptName" type="text" maxlength="40" placeholder="Sports" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="fgroup">
+            <div class="fh"><div class="flab">Display Timezone <em>· match kick-off &amp; poster times</em></div><button class="mini" id="sptTzAuto" type="button" style="margin-left:auto;flex-shrink:0">Use Device</button></div>
+            <select class="ltv-inp" id="sptTz"></select>
+          </div>
+          <div id="sptLayoutHost"></div>
+        </div>
+      </div>
+
+      <div class="card" id="sptCatsCard">
+        <div class="src-hd" style="margin-bottom:8px">
+          <div class="s-body">
+            <div class="s-name">Sport Catalogs</div>
+            <div class="s-desc">Choose which sport rows appear in Stremio (All = all 10 unified sport catalogs)</div>
+          </div>
+        </div>
+        <div class="ltv-presets">
+          <button class="mini" id="sptCatAll">All (10)</button>
+          <button class="mini" id="sptCatCore">Core (All + FB + Cricket + F1)</button>
+          <button class="mini" id="sptCatLive">Live Sports Only</button>
+        </div>
+        <div id="sptCatHost"></div>
       </div>
     </section>
 
     <!-- ═══ INSTALL ═══ -->
     <section class="panel" id="tab-ins">
-      <div class="ptitle">Install</div>
-      <p class="psub">Your manifest carries every choice. Copy it, or one-tap into Stremio / Nuvio.</p>
+      <div class="phdr">
+        <div>
+          <div class="ptitle">Install</div>
+          <p class="psub">Your manifest URL stores every selection. Copy it or install directly into Stremio / Nuvio.</p>
+        </div>
+      </div>
       <div class="card">
         <div class="urlrow"><textarea class="url" id="url" readonly rows="3" spellcheck="false"></textarea></div>
         <div class="btnrow">
@@ -389,9 +616,9 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
         </div>
         <div class="summ" id="summ"></div>
         <div class="steps">
-          <div class="step"><i>1</i><span>App → Add-ons → paste this URL</span></div>
-          <div class="step"><i>2</i><span>Search any title — all active sources race on the first tap</span></div>
-          <div class="step"><i>3</i><span>Play any card — direct stream, no middleman</span></div>
+          <div class="step"><i>1</i><span>App → Add-ons → paste this manifest URL</span></div>
+          <div class="step"><i>2</i><span>Open any title — enabled sources run in parallel</span></div>
+          <div class="step"><i>3</i><span>Pick any stream card to start playback</span></div>
         </div>
       </div>
     </section>
@@ -399,22 +626,27 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
   </main>
 </div>
 
-<div class="mobbar"><div class="in"><div class="cnt" id="mobCnt"></div><button class="btn pri" id="mobIns">Install</button></div></div>
 <div class="toast" id="toast">Copied</div>
 
 <script>
 (function(){
   'use strict';
   /* ─────────── catalog ─────────── */
-  var RES=[[2160,'4K'],[1080,'1080p'],[720,'720p'],[480,'480p']]; /* সর্বজনীন-সিঁড়ি — সব-উৎসে-একই */
-  var SRVS=[['miami','Miami','Primary · always-on workhorse'],['boise','Boise','Primary · up to 4K'],['atlanta','Atlanta','Primary · official subtitles'],['phoenix','Phoenix','Extra · 1080p mirror'],['dallas','Dallas','Extra · Auto-HLS feed'],['austin','Austin','Extra · audio variants (Hindi/English)'],['nashville','Nashville','Extra · Original audio'],['chicago','Chicago','Extra · Original audio'],['seattle','Seattle','Backup · Auto-HLS feed'],['delhi','Delhi','Extra · multi-audio (Hindi/English)'],['munich','Munich','Extra · 1080p (EU)'],['paris','Paris','Extra · always-on single feed'],['orlando','Orlando','Extra · 1080p feed'],['reno','Reno','Extra · Auto-HLS feed'],['oakland','Oakland','Extra · Auto-HLS feed'],['portland','Portland','Extra · HLS feed'],['vegas','Vegas','Extra · Vidara feed'],['cancun','Cancun','Extra · Vimeos feed'],['tampa','Tampa','Extra · Auto-HLS feed']];
-  /* ─────────── v1.15.93: ভাষা-ব্যাজ (দেশের পতাকা + ওপরে সংক্ষিপ্ত-কোড) ───────────
-     ইউজার-নির্দেশ: "country er flag tar upore short name"; "Indiar Hindi, Tamil, telugu,
-     malayam joto language ase India er flag er upore short code alada alada";
-     "Bangladesh er Bangla obossoi attach korba"।
-     বাহ্যিক ছবি নেই (ইনলাইন SVG) — তাই স্যান্ডবক্স-প্রিভিউতেও দেখা যাবে এবং নেটওয়ার্ক লাগে না।
-     প্রতিটি পতাকা 30×20 viewBox-এ আঁকা; একাধিক ভাষা একই দেশের পতাকা ভাগ করে (ভারত/বাংলাদেশ),
-     কিন্তু ওপরের সংক্ষিপ্ত-কোড আলাদা — ঠিক যেমনটা চাওয়া হয়েছে। */
+  var RES=[[2160,'4K'],[1080,'1080p'],[720,'720p'],[480,'480p']];
+  /* Active Vidy servers matching server.js SRV_KEEP / SERVERS_ON (9 servers) */
+  var SRVS=[
+    ['miami','Miami','Primary · always-on'],
+    ['boise','Boise','Primary · up to 4K'],
+    ['atlanta','Atlanta','Primary · subtitles'],
+    ['munich','Munich','1080p (EU)'],
+    ['chicago','Chicago','Original audio'],
+    ['vegas','Vegas','Vidara feed'],
+    ['oakland','Oakland','Auto-HLS feed'],
+    ['portland','Portland','HLS feed'],
+    ['reno','Reno','Auto-HLS feed']
+  ];
+
+  /* ─────────── inline SVG country flag badges ─────────── */
   var FLAGS={
     in:'<rect width="30" height="20" fill="#fff"/><rect width="30" height="6.67" fill="#FF9933"/><rect y="13.33" width="30" height="6.67" fill="#138808"/><g fill="none" stroke="#000080"><circle cx="15" cy="10" r="2.7" stroke-width=".7"/><path stroke-width=".4" d="M15 7.3v5.4M12.3 10h5.4M13.1 8.1l3.8 3.8M16.9 8.1l-3.8 3.8"/></g>',
     bd:'<rect width="30" height="20" fill="#006A4E"/><circle cx="13.2" cy="10" r="5.2" fill="#F42A41"/>',
@@ -450,90 +682,165 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     ro:'<rect width="10" height="20" fill="#002B7F"/><rect x="10" width="10" height="20" fill="#FCD116"/><rect x="20" width="10" height="20" fill="#CE1126"/>',
     ir:'<rect width="30" height="6.67" fill="#239F40"/><rect y="6.67" width="30" height="6.67" fill="#fff"/><rect y="13.34" width="30" height="6.67" fill="#DA0000"/>',
     my:'<defs><pattern id="myx" width="30" height="3.08" patternUnits="userSpaceOnUse"><rect width="30" height="1.54" fill="#CC0001"/></pattern></defs><rect width="30" height="20" fill="#fff"/><rect width="30" height="20" fill="url(#myx)"/><rect width="13" height="10.8" fill="#010066"/><path d="M8.6 5.2l.6 1.4 1.5.1-1.2 1 .4 1.5-1.3-.9-1.3.9.4-1.5-1.2-1 1.5-.1z" fill="#FFCC00"/>',
-    /* বহু-দেশীয় ভাষার জন্য নিরপেক্ষ ব্যাজ (পতাকা নেই) */
-    _multi:'<defs><linearGradient id="mg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#39d0c4"/><stop offset=".5" stop-color="#6ea8ff"/><stop offset="1" stop-color="#b16eff"/></linearGradient></defs><rect width="30" height="20" fill="url(#mg)"/>',
-    _org:'<defs><linearGradient id="og" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b6b8c"/><stop offset="1" stop-color="#8fa3c8"/></linearGradient></defs><rect width="30" height="20" fill="url(#og)"/>',
+    _multi:'<defs><linearGradient id="mg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e11d48"/><stop offset=".5" stop-color="#913fe2"/><stop offset="1" stop-color="#3b82f6"/></linearGradient></defs><rect width="30" height="20" fill="url(#mg)"/>',
+    _org:'<defs><linearGradient id="og" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#525263"/><stop offset="1" stop-color="#7c7c94"/></linearGradient></defs><rect width="30" height="20" fill="url(#og)"/>',
     _ar:'<defs><linearGradient id="ag" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0f7a5a"/><stop offset=".5" stop-color="#14876a"/><stop offset="1" stop-color="#0f7a5a"/></linearGradient></defs><rect width="30" height="20" fill="url(#ag)"/><path d="M17.4 7l.7 1.7 1.8.1-1.4 1.2.4 1.8-1.5-1-1.5 1 .4-1.8-1.4-1.2 1.8-.1z" fill="#fff"/>'
   };
-  function flagURL(cc){ /* পতাকা → ডেটা-ইউআরআই (কোনো নেটওয়ার্ক-নির্ভরতা নেই) */
+  function flagURL(cc){
     var b=FLAGS[cc]; if(!b) return '';
     return 'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 20">'+b+'</svg>');
   }
-  function langBadge(cc,code){ /* পতাকা + ওপরে সংক্ষিপ্ত-কোড */
+  function langBadge(cc,code){
     var w=document.createElement('span'); w.className='lbadge';
     var u=flagURL(cc); if(u) w.style.backgroundImage='url("'+u+'")';
     var t=document.createElement('span'); t.className='lcode'; t.textContent=code||'';
     w.appendChild(t); return w;
   }
 
-  /* v1.15.93: [key, label, পতাকা-দেশ, সংক্ষিপ্ত-কোড] — একই দেশের একাধিক ভাষা একই পতাকা ভাগ করে, কোড আলাদা
-     (ইউজার: "Indiar Hindi, Tamil, telugu, malayam … India er flag er upore short code alada alada";
-      "Bangladesh er Bangla obossoi attach korba")। কী-গুলো সার্ভারের MM_LNAME-এর সাথে মেলে। */
   var LANGS=[
     ['original','Original','_org','ORG'],['multi','Multi','_multi','MUL'],
-    /* ভারত — এক পতাকা, ভিন্ন ভিন্ন কোড */
     ['hindi','Hindi','in','HIN'],['tamil','Tamil','in','TAM'],['telugu','Telugu','in','TEL'],
     ['malayalam','Malayalam','in','MAL'],['kannada','Kannada','in','KAN'],['marathi','Marathi','in','MAR'],
-    /* বাংলাদেশ */
     ['bengali','Bangla (Bengali)','bd','BAN'],
-    /* ইউরোপ */
     ['english','English','gb','ENG'],['french','French','fr','FRE'],['german','German','de','GER'],
     ['italian','Italian','it','ITA'],['spanish','Spanish','es','SPA'],['portuguese','Portuguese (BR)','br','POR'],
     ['russian','Russian','ru','RUS'],['polish','Polish','pl','POL'],['ukrainian','Ukrainian','ua','UKR'],
     ['czech','Czech','cz','CZE'],['greek','Greek','gr','GRE'],['hungarian','Hungarian','hu','HUN'],
     ['dutch','Dutch','nl','NLD'],['swedish','Swedish','se','SWE'],['norwegian','Norwegian','no','NOR'],
     ['danish','Danish','da','DAN'],['finnish','Finnish','fi','FIN'],['romanian','Romanian','ro','ROM'],
-    /* এশিয়া */
     ['japanese','Japanese','jp','JPN'],['korean','Korean','kr','KOR'],['chinese','Chinese','cn','CHI'],
     ['tagalog','Tagalog','ph','TAG'],['thai','Thai','th','THA'],['vietnamese','Vietnamese','vn','VIE'],
     ['indonesian','Indonesian','id','IND'],['malay','Malay','my','MAY'],['urdu','Urdu','pk','URD'],
     ['persian','Persian (Farsi)','ir','FAS'],['turkish','Turkish','tr','TUR'],
-    /* বহু-দেশীয় */
     ['arabic','Arabic','_ar','ARA']
   ];
-  // ★ v1.28.0: CAPS দুইবার ডিক্লেয়ার ছিল (প্রথমটা মৃত) — একটাই রাখলাম। cap = "≤X" অর্থে।
   var CAPS=[[0,'All'],[480,'≤480p'],[720,'≤720p'],[1080,'≤1080p']];
   var SUBS=[[1,'On'],[0,'No subs']];
 
   /* ─────────── state (server-contract keys) ─────────── */
-  var st={v:1,q:[],sub:1,srv:SRVS.map(function(x){return x[0];}),nx:1,nxq:[],nxl:[],rt:1,rtl:[],rtq:[],tw:1,twq:[],twl:[],mm:1,mmr:0,mmq:[],mml:[],m4u:1,m4ur:0,m4uq:[],m4ul:[],sky:1,skyr:0,hm:1,hmr:0,skyq:[],hmq:[],skyl:[],hml:[],hd:1,hdr:0,hdq:[],hdl:[],vsp:1,vspq:[],vspl:[],ott:1,ottq:[],ottl:[],az:1,azq:[],azl:[],mlb:1,mlbr:0,mls:1,mlsr:0,dt:1,nex:1,nexq:[],rtsrv:[]}; /* rtsrv: খালি=MQ+Pixeldrain-দুটোই (সার্ভার-চুক্তি: খালি=সব) */
+  var LTV_CATS=[
+    ['Bangladesh','Bangladesh'],['India','India'],['Pakistan','Pakistan'],['Sri Lanka','Sri Lanka'],
+    ['Sports & PPV','Sports & PPV'],['24/7','24/7'],
+    ['Movies & Drama','Movies & Drama'],['News','News'],['Kids','Kids'],['Music','Music'],
+    ['United States','United States'],['United Kingdom','United Kingdom'],
+    ['Canada','Canada'],['Australia & NZ','Australia & NZ'],['Latin America','Latin America'],
+    ['Arabic','Arabic'],['Turkey','Turkey'],['Iran & Afghanistan','Iran & Afghanistan'],
+    ['Israel','Israel'],['Africa','Africa'],
+    ['France','France'],['Germany','Germany'],['Spain','Spain'],['Italy','Italy'],['Portugal','Portugal'],
+    ['Netherlands & Belgium','Netherlands & Belgium'],['Nordic','Nordic'],['Albania','Albania'],
+    ['Ex-Yugoslavia','Ex-Yugoslavia'],['Greece','Greece'],['Poland','Poland'],['Romania','Romania'],
+    ['Russia & Ukraine','Russia & Ukraine'],['Europe','Europe'],['Asia & Middle East','Asia & Middle East'],
+    ['Other','Other'],['Adult (18+)','Adult (18+)']
+  ];
+  var JTV_CATS=[
+    ['News','News'],['Sports','Sports'],['Entertainment','Entertainment'],
+    ['Movies','Movies'],['Music','Music'],['Kids','Kids'],
+    ['Devotional','Devotional'],['Infotainment','Infotainment'],['Comedy','Comedy'],
+    ['Lifestyle','Lifestyle'],['Business','Business'],['Educational','Educational'],
+    ['Regional','Regional']
+  ];
+  var SPT_CATS=[
+    ['sports-all','All Sports'],['sports-football','Football'],
+    ['sports-cricket','Cricket'],['sports-f1','F1 & Motorsport'],
+    ['sports-basketball','Basketball'],['sports-tennis','Tennis'],
+    ['sports-combat','Combat Sports'],['sports-hockey','Hockey'],
+    ['sports-highlights','Highlights'],['sports-channels','24/7 Channels']
+  ];
+  var LTV_LAYOUT=[[0,'Single catalog'],[1,'Separate Home rows per category']];
+  var SPT_LAYOUT=[[0,'Unified sport rows (Football, Cricket, F1, ...)'],[2,'Single combined catalog (Sports · All)']];
+  var SPT_TZS=[
+    ['Asia/Dhaka','Bangladesh — Dhaka (BDT, UTC+6)'],
+    ['Asia/Kolkata','India — Kolkata (IST, UTC+5:30)'],
+    ['Asia/Karachi','Pakistan — Karachi (PKT, UTC+5)'],
+    ['Asia/Dubai','UAE — Dubai (GST, UTC+4)'],
+    ['Asia/Riyadh','Saudi Arabia — Riyadh (AST, UTC+3)'],
+    ['Asia/Singapore','Singapore / Malaysia (SGT, UTC+8)'],
+    ['Asia/Tokyo','Japan — Tokyo (JST, UTC+9)'],
+    ['Australia/Sydney','Australia — Sydney (AEST/AEDT)'],
+    ['Europe/London','UK — London (GMT/BST)'],
+    ['Europe/Paris','Central Europe — Paris / Berlin (CET/CEST)'],
+    ['America/New_York','US Eastern — New York (EST/EDT)'],
+    ['America/Chicago','US Central — Chicago (CST/CDT)'],
+    ['America/Denver','US Mountain — Denver (MST/MDT)'],
+    ['America/Los_Angeles','US Pacific — Los Angeles (PST/PDT)'],
+    ['UTC','UTC (Coordinated Universal Time)']
+  ];
+  function normSptTz(tz){
+    var raw=String(tz||'').trim().slice(0,64);
+    if(!raw||/[\s<>]/.test(raw))return '';
+    if(raw==='Asia/Dacca')raw='Asia/Dhaka';
+    else if(raw==='Asia/Calcutta')raw='Asia/Kolkata';
+    try{new Intl.DateTimeFormat('en-US',{timeZone:raw}).format(new Date(0));return raw;}catch(e){return '';}
+  }
+  var LTV_CLEAN=[[0,'Keep region prefixes'],[1,'Clean names (hide prefixes)']];
+  var JTV_CLEAN=[[0,'Keep channel tags'],[1,'Clean names (hide tags)']];
+  function sortBySerial(list,SET){
+    var s=new Set(list||[]);
+    return SET.map(function(x){return x[0];}).filter(function(k){return s.has(k);});
+  }
 
-  st.cj=1;st.cjq=[];st.cjsrv=[]; /* CineJoy only; excluded servers, empty = all four. */
+  var st={v:1,q:[],sub:1,srv:SRVS.map(function(x){return x[0];}),nx:1,nxq:[],nxl:[],rt:1,rtl:[],rtq:[],tw:1,twq:[],twl:[],mm:1,mmr:0,mmq:[],mml:[],m4u:1,m4ur:0,m4uq:[],m4ul:[],sky:1,skyr:0,hm:1,hmr:0,skyq:[],hmq:[],skyl:[],hml:[],hd:1,hdr:0,hdq:[],hdl:[],vsp:1,vspq:[],vspl:[],ott:1,ottq:[],ottl:[],az:1,azq:[],azl:[],mlb:1,mlbr:0,mls:1,mlsr:0,dt:1,dtq:[],dtl:[],ltv:1,ltvc:[],ltvn:'',ltvcl:0,ltvs:0,jtv:0,jtvc:[],jtvn:'',jtvcl:0,jtvs:0,spt:1,sptc:[],sptn:'',spts:0,sptz:'',rtsrv:[]};
+  st.cj=1;st.cjq=[];st.cjsrv=[];
   var CJSRV=[['light','Light','Adaptive HLS · direct CDN'],['nebula','Nebula','Adaptive HLS · direct CDN'],['sirius','Sirius','Adaptive HLS · direct CDN'],['polaris','Polaris','HLS · direct CDN']];
 
-  /* source definitions: [key, tile, tileBg, tileFg, name, badge, badgeCls, blurb, hasTune] */
-  var SRC=[
-    ['v','V','linear-gradient(135deg,#152744,#0f1c33)','#9ec1ff','Vidy','Primary','hot','16-server fleet · direct HLS',1],
-    ['nx','MV','linear-gradient(135deg,#332514,#241a0e)','#ffd18a','MovieBox','HLS · huge catalog','', 'Multi-audio · subtitles baked in',1],
-    ['rt','RT','linear-gradient(135deg,#26122b,#1a0d1e)','#e2a3f2','RareToons','Toons · Hindi','', 'Regional dubs · auto-res',1],
-    ['tw','TW','linear-gradient(135deg,#132b26,#0d1e1b)','#7fe0cc','ToonWorld','Toons · Multi','', 'Multi-audio animation',1],
-    ['mm','MM','linear-gradient(135deg,#23172b,#181020)','#d3a3f0','Multimovies','MM-HLS','', 'Bengali/English · fast HLS',1],
-    ['m4u','M4U','linear-gradient(135deg,#252012,#19150c)','#e8d48a','Movies4u','MKV · 4K · HDR','', 'HDR10+/DV · Atmos · direct MKV',1],
-    ['sky','SM','linear-gradient(135deg,#0f2436,#0a1826)','#7fd4ff','Sky Movies','SMHD','', 'SkymoviesHD · GDFlix/HubCloud · direct MKV',1],
-    ['hm','HM','linear-gradient(135deg,#2b1a12,#1d120c)','#ffb98a','HindMovie','Hindi · Direct MKV','new', 'Live search · dual-audio · seekable MKV',1],
-    ['hd','HD','linear-gradient(135deg,#1b2a1a,#12200f)','#a8f0a0','HDHub4u','Hindi · HubCloud','new', 'IMDb-index search → hubcloud → Range-proven MKV',1],
-    ['vsp','VS','linear-gradient(135deg,#1b2337,#121826)','#a9b8e8','Vidsrc','HLS · Eng','', 'Own relay pool · wide catalog',1],
-    ['ott','AT','linear-gradient(135deg,#102a26,#0b1d1a)','#7fe0cc','AsianTV','HLS · K/C/J/Thai','', 'Dramas & movies · embedded subs',1],
-    ['az','AZ','linear-gradient(135deg,#221a33,#171122)','#c9b8ff','AniZone','HLS · Anime','new','Anime series & movies · multi-language subs',1],
-    ['mlb','MLB','linear-gradient(135deg,#0e1d2b,#0a1520)','#8fd6ff','MovieLinkBD','MKV · FSL/HubCloud','','Bilingual DDL · all Range-proven mirrors · every seekable server',1],
-    ['mls','MLS','linear-gradient(135deg,#2b1220,#1a0b13)','#ff9fb8','MLSBD','MKV · gdflix/Watch','new','mlsbd.co → savelinks → gdflix + Watch-Online · Range-206 proof only',1],
-    ['dt','DT','linear-gradient(135deg,#12202b,#0b131a)','#9fd0ff','Deadtoons','HLS · anime/cartoon','new','api.deadbase.host → watch server → EarnVids embed unpack → master.m3u8 (m3u8-200 proof)',0],
-    /* ★ v1.34.322: nexa.mov — মুভি/সিরিজ ৫ সার্ভার + অ্যানিমে ৪ সার্ভার (wasm-সিল প্রোটোকল) */
-    ['nex','NEX','linear-gradient(135deg,#2b1a33,#180f22)','#d8b8ff','nexa','HLS · 5+4 servers','new','nexa.mov · Nova/Onyx/Orion/Flux/Sylver + Kyoto/Tokyo/Hokkaido/Fuji · real-URL proof only',1],
-    ['cj','CJ','linear-gradient(135deg,#12302b,#0d1e23)','#8ce7d0','CineJoy','HLS · 4 servers','new','cinejoy.pk · Light / Nebula / Sirius / Polaris · video direct from CDN',1],
+  /* Remote nexa addon sources: [key, name, searchTags, category, hasTune, legacyKey?]
+   * Each entry gets its own card, switch, and Tune filters (Resolutions + Audio languages),
+   * and maps directly to a dedicated filter function on the server (NEXA_REMOTE_SOURCES).
+   * To add another source X from the separate nexa addon later, append its row here and in server.js. */
+  var NEXA_SRCS=[
+    ['p4u','Play4u','play4u hls movies series multi audio','ms',1,'nex'],
+    ['nm','NetMirror','netmirror soryn mp4 movies series dub multi audio','ms',1],
+    ['vn','VidNest','vidnest hls mp4 movies series multi audio','ms',1],
+    ['ap','Ani.Pm','anipm ani.pm anime hls settlar beta megaplay multi audio','an',1],
+    ['ra','Re:ANIME','reanime anime hls mkv flixcloud dual audio','an',1],
+    ['ak','Anikoto','anikoto anime hls megaplay vidplay dual audio','an',1]
   ];
+  NEXA_SRCS.forEach(function(rs){ st[rs[0]]=1; st[rs[0]+'q']=[]; st[rs[0]+'l']=[]; });
+  var TEXA_SRCS=[
+    ['bb','BingeBang','bingebang hls mp4 4k multi audio subtitles sirius wezen','ms',1],
+    ['kh','4kHdHub','4khdhub ddl mkv 4k hdr workers pixeldrain fsl','ddl',1],
+    ['as','AnimeSalt','animesalt anime cartoons hls multi audio subtitles ravok megaplay','an',1],
+    ['mr','Miruro','miruro anime ssub sub dub hls keeply sun bee hop knob','an',1]
+  ];
+  TEXA_SRCS.forEach(function(rs){ st[rs[0]]=1; st[rs[0]+'q']=[]; st[rs[0]+'l']=[]; });
+
+  /* source definitions: [key, name, searchTags, hasTune] */
+  var SRC=[
+    ['v','Vidy','vidy hls servers primary movies series',1],
+    ['nx','MovieBox','moviebox mp4 hls multi audio subtitles',1],
+    ['rt','RareToons','raretoons anime cartoons hindi dubs toons',1],
+    ['tw','ToonWorld','toonworld anime cartoons multi audio',1],
+    ['mm','Multimovies','multimovies hls bengali english hindi',1],
+    ['m4u','Movies4u','movies4u mkv ddl 4k hdr',1],
+    ['sky','Sky Movies','skymovieshd ddl mkv gdflix hubcloud',1],
+    ['hm','HindMovie','hindmovie ddl mkv hindi dual audio',1],
+    ['hd','HDHub4u','hdhub4u ddl mkv hindi hubcloud',1],
+    ['vsp','Vidsrc','vidsrc hls english movies series',1],
+    ['ott','AsianTV','asiantv korean chinese japanese thai dramas hls',1],
+    ['az','AniZone','anizone anime hls subtitles',1],
+    ['mlb','MovieLinkBD','movielinkbd ddl mkv fsl hubcloud bengali',1],
+    ['mls','MLSBD','mlsbd ddl mkv gdflix watch bengali',1],
+    ['dt','Deadtoons','deadtoons anime cartoons hls hindi',1]
+  ].concat(NEXA_SRCS.map(function(rs){ return [rs[0], rs[1], rs[2], rs[4]]; }))
+   .concat(TEXA_SRCS.map(function(rs){ return [rs[0], rs[1], rs[2], rs[4]]; }))
+   .concat([
+    ['cj','CineJoy','cinejoy hls movies series light nebula sirius polaris',1]
+  ]);
+  var SRC_CAT={v:'ms',nx:'ms',rt:'an',tw:'an',mm:'ms',m4u:'ddl',sky:'ddl',hm:'ddl',hd:'ddl',vsp:'ms',ott:'ms',az:'an',mlb:'ddl',mls:'ddl',dt:'an',cj:'ms'};
+  NEXA_SRCS.forEach(function(rs){ SRC_CAT[rs[0]]=rs[3]||'ms'; });
+  TEXA_SRCS.forEach(function(rs){ SRC_CAT[rs[0]]=rs[3]||'ms'; });
 
   /* ─────────── utils ─────────── */
   function $(id){return document.getElementById(id);}
   function el(t,c,txt){var e=document.createElement(t);if(c)e.className=c;if(txt!=null)e.textContent=txt;return e;}
   function b64u(o){return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
   function b64d(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return decodeURIComponent(escape(atob(s)));}
-  function base(){var o=(location&&location.origin)||'';return /^https?:\/\//.test(o)?o:'https://3404d3c5dc63-vidy.baby-beamup.club';}
-  function qsel(l){return l.length?l.slice().sort(function(a,b){return b-a;}).join(', '):'All';}
+  function base(){var o=(location&&location.origin)||'';return /^https?:\/\//.test(o)?o:'https://293c2a7d7dd6-phoenix.baby-beamup.club';}
   var toastT=null;
   function toast(m){var t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(function(){t.classList.remove('on');},1400);}
 
-  /* ─────────── hydrate from /cfg/<blob>/ (existing install → same page) ─────────── */
+  /* ─────────── hydrate from /cfg/<blob>/ ─────────── */
+  var hasSavedSptz=false;
   (function hydrate(){
     var m=(location.pathname||'').match(/\/cfg\/([A-Za-z0-9_-]+)\//);
     if(!m)return;
@@ -546,14 +853,14 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
       if(o.sub===0)st.sub=0;
       if(Array.isArray(o.srv)){var s2=strL(o.srv,SRVS.map(function(x){return x[0];}));if(s2.length)st.srv=s2;}
       var LK=LANGS.map(function(x){return x[0];});
-      var LK2=LK.concat(['telugu','malayalam','bengali']).filter(function(v,i,a){return a.indexOf(v)===i;}); /* v1.15.81: নকল-মান-বাদ (আগে LK-তেই-থাকা ভাষা দ্বিগুণ হতো) */
+      var LK2=LK.concat(['telugu','malayalam','bengali']).filter(function(v,i,a){return a.indexOf(v)===i;});
       if(o.nx===0)st.nx=0;
       if(o.nxq)st.nxq=numL(o.nxq,[2160,1080,720,480,360]);
       if(o.nxl)st.nxl=strL(o.nxl,LK);
       if(o.rt===0)st.rt=0;
       if(o.rtl)st.rtl=strL(o.rtl,LK2);
       if(o.rtq)st.rtq=numL(o.rtq,[2160,1080,720,480]);
-      if(Array.isArray(o.rtsrv)){var rs2=strL(o.rtsrv,['mq','pd']).slice(0,2);if(rs2.length)st.rtsrv=rs2;} /* v1.15.81: দুটোই-বাদ-সম্মানিত (সার্ভার-ও-এখন-মানে) */
+      if(Array.isArray(o.rtsrv)){var rs2=strL(o.rtsrv,['mq','pd']).slice(0,2);if(rs2.length)st.rtsrv=rs2;}
       if(o.tw===0)st.tw=0;
       if(o.twq)st.twq=numL(o.twq,[2160,1080,720,480,360]);
       if(o.twl)st.twl=strL(o.twl,LK);
@@ -576,9 +883,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
       if(o.hd===0)st.hd=0;
       if(o.hdr)st.hdr=({2160:2160,1080:1080,720:720,480:480})[o.hdr]||0;
       if(o.hdq)st.hdq=numL(o.hdq,[2160,1080,720,480]);
-      if(o.hdl)st.hdl=strL(o.hdl,LK);   /* v1.34.63: hm/hd hydrate was missing (reopen silently dropped their filters) */
-      /* v1.17.48: BollyFlix (bf) বাদ — পুরোনো কনফিগে bf-কী থাকলেও উপেক্ষা হবে (পুরোনো-লিংক-ভাঙে-না) */
-
+      if(o.hdl)st.hdl=strL(o.hdl,LK);
       if(o.vsp===0)st.vsp=0;
       if(o.vspq)st.vspq=numL(o.vspq,[2160,1080,720,480,360]);
       if(o.vspl)st.vspl=strL(o.vspl,LK);
@@ -589,9 +894,44 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
       if([0,480,720,1080,2160].indexOf(o.mlbr)>=0)st.mlbr=o.mlbr;
       if(o.mls===1)st.mls=1; else if(o.mls===0)st.mls=0;
       if(o.dt===0)st.dt=0;
-      if(o.nex===0)st.nex=0;                                /* v1.34.322: nexa */
-      if(o.nexq)st.nexq=numL(o.nexq,[2160,1080,720,480,360]);
+      if(o.dtq)st.dtq=numL(o.dtq,[2160,1080,720,480]);
+      if(o.dtl)st.dtl=strL(o.dtl,LK);
+      NEXA_SRCS.forEach(function(rs){
+        var rk=rs[0], leg=rs[5];
+        if(o[rk]===0)st[rk]=0;
+        else if(o[rk]===1)st[rk]=1;
+        else if((leg&&o[leg]===0)||o.nex===0)st[rk]=0;
+        var rq=o[rk+'q']||(leg?o[leg+'q']:null);
+        if(rq)st[rk+'q']=numL(rq,[2160,1080,720,480,360]);
+        var rl=o[rk+'l']||(leg?o[leg+'l']:null);
+        if(rl)st[rk+'l']=strL(rl,LK);
+      });
+      TEXA_SRCS.forEach(function(rs){
+        var rk=rs[0];
+        if(o[rk]===0)st[rk]=0;
+        else if(o[rk]===1)st[rk]=1;
+        else if(o.tx===0)st[rk]=0;
+        var rq=o[rk+'q'];
+        if(rq)st[rk+'q']=numL(rq,[2160,1080,720,480,360]);
+        var rl=o[rk+'l'];
+        if(rl)st[rk+'l']=strL(rl,LK);
+      });
       if(o.cj===0)st.cj=0;
+      if(o.ltv===0)st.ltv=0; else if(o.ltv===1)st.ltv=1;
+      if(o.ltvc)st.ltvc=sortBySerial(strL(o.ltvc,LTV_CATS.map(function(x){return x[0];})),LTV_CATS);
+      if(typeof o.ltvn==='string')st.ltvn=o.ltvn.replace(/[\r\n<>]+/g,' ').trim().slice(0,40);
+      if(o.ltvcl===1||o.ltvcl==='1')st.ltvcl=1;
+      if(o.ltvs===1||o.ltvs==='1')st.ltvs=1;
+      if(o.jtv===1||o.jtv==='1')st.jtv=1;
+      if(o.jtvc)st.jtvc=sortBySerial(strL(o.jtvc,JTV_CATS.map(function(x){return x[0];})),JTV_CATS);
+      if(typeof o.jtvn==='string')st.jtvn=o.jtvn.replace(/[\r\n<>]+/g,' ').trim().slice(0,40);
+      if(o.jtvcl===1||o.jtvcl==='1')st.jtvcl=1;
+      if(o.jtvs===1||o.jtvs==='1')st.jtvs=1;
+      if(o.spt===0||o.spt==='0')st.spt=0; else if(o.spt===1||o.spt==='1')st.spt=1;
+      if(o.sptc)st.sptc=sortBySerial(strL(o.sptc,SPT_CATS.map(function(x){return x[0];})),SPT_CATS);
+      if(typeof o.sptn==='string')st.sptn=o.sptn.replace(/[\r\n<>]+/g,' ').trim().slice(0,40);
+      if(o.spts===2||o.spts==='2')st.spts=2; else if(o.spts===1||o.spts==='1')st.spts=0;
+      if(typeof o.sptz==='string'){var stz=normSptTz(o.sptz);if(stz){st.sptz=stz==='Asia/Dhaka'?'':stz;hasSavedSptz=true;}}
       if(o.cjq)st.cjq=numL(o.cjq,[2160,1080,720,480]);
       if(Array.isArray(o.cjsrv))st.cjsrv=strL(o.cjsrv.map(function(x){return String(x).toLowerCase();}),CJSRV.map(function(x){return x[0];})).filter(function(x,i,a){return a.indexOf(x)===i;});
       if([0,480,720,1080,2160].indexOf(o.mlsr)>=0)st.mlsr=o.mlsr;
@@ -609,7 +949,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     else{
       if(st.q.length)c.q=st.q.slice().sort(function(a,b){return a-b;});
       if(st.sub===0)c.sub=0;
-      if(st.srv.length&&st.srv.length!==SRVS.length)c.srv=st.srv.slice(); /* খালি/সব → বাদ (সার্ভারে-উভয়ই-সব-মানে) */
+      if(st.srv.length&&st.srv.length!==SRVS.length)c.srv=st.srv.slice();
     }
     if(st.nx===0)c.nx=0;
     else{
@@ -620,17 +960,17 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     else{
       if(st.rtl.length)c.rtl=st.rtl.slice();
       if(st.rtq.length)c.rtq=st.rtq.slice().sort(function(a,b){return b-a;});
-      if(st.rtsrv.length)c.rtsrv=st.rtsrv.slice(0,2); /* v1.15.81: খালি=সব; ১ বা ২-বাদ-দুটোই-বৈধ */
+      if(st.rtsrv.length)c.rtsrv=st.rtsrv.slice(0,2);
     }
     if(st.tw===0)c.tw=0;
     else{
       if(st.twq.length)c.twq=st.twq.slice();
       if(st.twl.length)c.twl=st.twl.slice();
-    } /* v-revise: ToonWorld-ফিল্টার-MM-cap-থেকে-স্বাধীন (server-দুটোই-স্বাধীনভাবে-নেয়; আগে-mmr-খালি-হলেই-যেত) */
+    }
     if(st.mm===0)c.mm=0;
     else{
-      if(st.mmq.length)c.mmq=st.mmq.slice().sort(function(a,b){return b-a;}); /* নতুন-চিপ — পুরনো-cap-প্রতিস্থাপন */
-      else if(st.mmr)c.mmr=st.mmr; /* পুরনো-URL-এর-legacy-cap-অক্ষত */
+      if(st.mmq.length)c.mmq=st.mmq.slice().sort(function(a,b){return b-a;});
+      else if(st.mmr)c.mmr=st.mmr;
       if(st.mml.length)c.mml=st.mml.slice();
     }
     if(st.m4u===0)c.m4u=0;
@@ -645,15 +985,12 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
       else if(st.skyr)c.skyr=st.skyr;
       if(st.skyl.length)c.skyl=st.skyl.slice();
     }
-
-    // ★ v1.17.49: HDHub4u
     if(st.hd===0)c.hd=0;
     else{
       if(st.hdq.length)c.hdq=st.hdq.slice().sort(function(a,b){return b-a;});
       else if(st.hdr)c.hdr=st.hdr;
       if(st.hdl.length)c.hdl=st.hdl.slice();
     }
-    // ★ v1.17.48: HindMovie-ব্লক ছিল না ⇒ UI-তে বন্ধ করলেও সার্ভারে hm চালু-ই থাকত, আর hmq/hml ফিল্টারও পাঠাত না
     if(st.hm===0)c.hm=0;
     else{
       if(st.hmq.length)c.hmq=st.hmq.slice().sort(function(a,b){return b-a;});
@@ -675,47 +1012,99 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
       if(st.azq.length)c.azq=st.azq.slice();
       if(st.azl.length)c.azl=st.azl.slice();
     }
-    // ★ v1.27.16: MovieLinkBD এখন **অন্য সোর্সের মতোই ডিফল্ট চালু** — বন্ধ করলেই কেবল mlb:0 পাঠাই
     if(st.mlb===0)c.mlb=0;
     else if(st.mlbr)c.mlbr=st.mlbr;
-    // ★ v1.28.5: MLSBD — আলাদা সোর্স (MovieLinkBD নয়)
     if(st.mls===0)c.mls=0;
     else if(st.mlsr)c.mlsr=st.mlsr;
-    if(st.dt===0)c.dt=0;   // v1.34.63: Deadtoons master (was never emitted)
-    /* ★ v1.34.322: nexa — নিজস্ব সুইচ + রেজো-ছাঁকনি */
-    if(st.nex===0)c.nex=0;
-    else if(st.nexq.length)c.nexq=st.nexq.slice();
+    if(st.dt===0)c.dt=0;
+    else{
+      if(st.dtq.length)c.dtq=st.dtq.slice().sort(function(a,b){return b-a;});
+      if(st.dtl.length)c.dtl=st.dtl.slice();
+    }
+    NEXA_SRCS.forEach(function(rs){
+      var rk=rs[0];
+      if(st[rk]===0)c[rk]=0;
+      else{
+        if(st[rk+'q'].length)c[rk+'q']=st[rk+'q'].slice().sort(function(a,b){return b-a;});
+        if(st[rk+'l'].length)c[rk+'l']=st[rk+'l'].slice();
+      }
+    });
+    TEXA_SRCS.forEach(function(rs){
+      var rk=rs[0];
+      if(st[rk]===0)c[rk]=0;
+      else{
+        if(st[rk+'q'].length)c[rk+'q']=st[rk+'q'].slice().sort(function(a,b){return b-a;});
+        if(st[rk+'l'].length)c[rk+'l']=st[rk+'l'].slice();
+      }
+    });
     if(st.cj===0)c.cj=0;
     else{if(st.cjq.length)c.cjq=st.cjq.slice().sort(function(a,b){return b-a;});if(st.cjsrv.length)c.cjsrv=st.cjsrv.slice();}
-    var u=base()+(Object.keys(c).length?'/cfg/'+b64u(c):'')+'/manifest.json';
+    if(st.ltv===0)c.ltv=0;
+    else{
+      if(st.ltvc.length&&st.ltvc.length<LTV_CATS.length)c.ltvc=sortBySerial(st.ltvc,LTV_CATS);
+      if(st.ltvn&&st.ltvn!=='ClownTV'&&st.ltvn!=='Live TV')c.ltvn=st.ltvn;
+      if(st.ltvcl===1)c.ltvcl=1;
+      if(st.ltvs===1)c.ltvs=1;
+    }
+    if(st.jtv===1){
+      c.jtv=1;
+      if(st.jtvc.length&&st.jtvc.length<JTV_CATS.length)c.jtvc=sortBySerial(st.jtvc,JTV_CATS);
+      if(st.jtvn&&st.jtvn!=='JioTV+')c.jtvn=st.jtvn;
+      if(st.jtvcl===1)c.jtvcl=1;
+      if(st.jtvs===1)c.jtvs=1;
+    }
+    if(st.spt===0)c.spt=0;
+    else{
+      if(st.sptc.length&&st.sptc.length<SPT_CATS.length)c.sptc=sortBySerial(st.sptc,SPT_CATS);
+      if(st.sptn&&st.sptn!=='Sports'&&st.sptn!=='Sports Live & Highlights')c.sptn=st.sptn;
+      if(st.spts===2)c.spts=2;
+      if(st.sptz&&st.sptz!=='Asia/Dhaka')c.sptz=st.sptz;
+    }
+    var hasCfg=Object.keys(c).length>0;
+    var u=base()+(hasCfg?'/cfg/'+b64u(c):'')+'/manifest.json';
+    var stremioHref='stremio://'+u.replace(/^https?:\/\//,'');
     $('url').value=u;
-    $('inst').href='stremio://'+u.replace(/^https?:\/\//,'');
-    preview();counts();summary();
+    $('inst').href=stremioHref;
+    var hi=$('heroInst');if(hi)hi.href=stremioHref;
+    var si=$('sideInst');if(si)si.href=stremioHref;
+    counts(hasCfg,Object.keys(c).length);summary();
+  }
+
+  function copyManifestUrl(){
+    var u=$('url').value;
+    function done(){toast('Manifest URL copied');}
+    if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(u).then(done,function(){legacy();});
+    else legacy();
+    function legacy(){$('url').select();try{document.execCommand('copy');done();}catch(e){toast('Select & copy manually');}}
   }
 
   /* ─────────── tabs ─────────── */
-  var tabs=['src','srv','tune','pv','ins'];
+  var tabs=['src','srv','tune','ltv','spt','ins'];
   function go(t){
     tabs.forEach(function(x){
       var p=$('tab-'+x);if(p)p.classList.toggle('on',x===t);
     });
     [].forEach.call(document.querySelectorAll('.nv'),function(b){b.classList.toggle('on',b.getAttribute('data-t')===t);});
-    window.scrollTo({top:0,behavior:'smooth'});
+    if(window.scrollTo)window.scrollTo({top:0,behavior:'auto'});
   }
   [].forEach.call(document.querySelectorAll('.nv'),function(b){b.onclick=function(){go(b.getAttribute('data-t'));};});
-  /* v1.15.81: টগল+লেবেল-সিঙ্ক (আগে সবসময় জোরে-খুলত আর "Filters ▾" লেবেল-পুরনো-থাকত) */
-  function jump(tuneId){go('tune');setTimeout(function(){
-    var e=$(tuneId);if(!e)return;
-    var open=!e.classList.contains('open');
-    e.classList.toggle('open',open);
-    var fb=e.querySelector('.fbtn');if(fb)fb.textContent=open?'Filters \u25b4':'Filters \u25be';
-    if(open)e.scrollIntoView({behavior:'smooth',block:'center'});
-  },240);}
+  if($('heroGoIns'))$('heroGoIns').onclick=function(){go('ins');};
+  if($('heroCopy'))$('heroCopy').onclick=copyManifestUrl;
+  if($('sideCopy'))$('sideCopy').onclick=copyManifestUrl;
+  function jump(tuneId){
+    go('tune');
+    setTimeout(function(){
+      var e=$(tuneId);if(!e)return;
+      e.classList.remove('tune-hidden');
+      e.classList.add('open');
+      var fb=e.querySelector('.fbtn');if(fb)fb.textContent=fb.textContent.replace('\u25be','\u25b4');
+      if(e.scrollIntoView)e.scrollIntoView({behavior:'smooth',block:'center'});
+    },80);
+  }
 
-  /* ─────────── switches + source cards ─────────── */
-  var swOf={};
+  /* ─────────── switches + source cards + filter bar ─────────── */
   function bindSwitch(key,swEl,cardEl,guard){
-    if(!swEl)return; /* v1.17.48: উপাদান-না-থাকলে চুপচাপ-বাদ (পেজ ভাঙবে না) */
+    if(!swEl)return;
     swEl.classList.toggle('on',!!st[key]);
     if(cardEl)cardEl.classList.toggle('off',!st[key]);
     swEl.onclick=function(){
@@ -723,27 +1112,34 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
       st[key]=st[key]?0:1;
       swEl.classList.toggle('on',!!st[key]);
       if(cardEl)cardEl.classList.toggle('off',!st[key]);
+      var tc=$('tune-'+key);
+      if(tc){
+        tc.classList.toggle('off',!st[key]);
+        if(!st[key]){tc.classList.remove('open');var fb=tc.querySelector('.fbtn');if(fb)fb.textContent=fb.textContent.replace('\u25b4','\u25be');}
+      }
       rebuild();
-      if(st[key]===0&&!srcOnAny())toast('All sources off — turn on at least one to get streams'); /* v1.16.3: ব্লক-নয়, শুধু-সৎ-সতর্কতা */
+      if(st[key]===0&&!srcOnAny())toast('All sources off — turn on at least one to get streams');
     };
   }
-  function srcOnAny(exceptKey){ /* v1.16.3: সত্যিই-কোনো-উৎস-অন-আছে-কি (আগের-guardV শুধু-nx-দেখত → MovieBox-বন্ধ-থাকলে-Vidy কখনোই-বন্ধ-হত না) */
+  function srcOnAny(exceptKey){
     return SRC.some(function(s){return s[0]!==exceptKey&&st[s[0]]===1;});
   }
-  function guardV(){return false;} /* v1.16.3: Vidy এখন সবসময়-বন্ধ-করা-যায় (ইউজার-অভিযোগ: \"can't deselect vidy source at all\") */
+  function guardV(){return false;}
 
+  var CAT_TAG={ms:'Movies & Series',an:'Anime & Toons',ddl:'DDL / MKV'};
   function srcCard(s){
-    var key=s[0],card=el('div','card');card.id='card-'+key;
+    var key=s[0],cat=SRC_CAT[key]||'ms',card=el('div','card');card.id='card-'+key;
+    card.dataset.cat=cat;
+    card.dataset.hay=(s[1]+' '+s[2]+' '+key).toLowerCase();
     var hd=el('div','src-hd');
-    hd.appendChild(el('div','tile',s[1])).style.cssText='background:'+s[2]+';color:'+s[3];
     var body=el('div','s-body');
-    var nm=el('div','s-name');nm.appendChild(el('span',null,s[4]));
-    if(s[5])nm.appendChild(el('span','badge'+(s[6]?' '+s[6]:''),s[5]));
+    var nm=el('div','s-name');
+    nm.appendChild(el('span',null,s[1]));
+    nm.appendChild(el('span','stag '+cat,CAT_TAG[cat]||cat));
     body.appendChild(nm);
-    body.appendChild(el('div','s-sub',s[7]));
     hd.appendChild(body);
-    if(s[8])hd.appendChild((function(){var b=el('button','stune','Tune');b.onclick=function(){
-      if(st[key]!==1){toast('Turn '+s[4]+' on first');return;} /* v1.15.81: বন্ধ-উৎসে-লুকানো-ফিল্টারে-ঝাঁপ-বন্ধ */
+    if(s[3])hd.appendChild((function(){var b=el('button','stune','Tune');b.onclick=function(){
+      if(st[key]!==1){toast('Turn '+s[1]+' on first');return;}
       jump('tune-'+key);
     };return b;})());
     var sw=el('div','sw');sw.id='sw-'+key;hd.appendChild(sw);
@@ -751,23 +1147,48 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     return {card:card,sw:sw};
   }
 
+  var resetSrcFilter=function(){};
   (function buildSources(){
     var g=$('srcGrid');
     SRC.forEach(function(s){ g.appendChild(srcCard(s).card); });
-    // ★ v1.17.48: **সোর্স-তালিকা থেকেই বাইন্ড** — যে উৎস SRC-তে নেই তার সুইচ নেই;
-    //   আগে bf সরানোর পরেও bindSwitch('bf', …) চলত ⇒ null.classList-এ পেজের বাকি অংশ
-    //   (servers, tune-cards, save, preview) রেন্ডারই হতো না ⇒ **কনফিগ-পেজ ভাঙা**।
     SRC.forEach(function(s2){ bindSwitch(s2[0], $('sw-'+s2[0]), $('card-'+s2[0]), s2[0]==='v'?guardV:null); });
+
+    var activeCat='all';
+    function applySrcFilter(){
+      var q=(($('srcSearch')&&$('srcSearch').value)||'').trim().toLowerCase();
+      var shown=0;
+      [].forEach.call(g.querySelectorAll('.card'),function(c){
+        var catOk=(activeCat==='all')||(c.dataset.cat===activeCat);
+        var txtOk=!q||(c.dataset.hay||'').indexOf(q)>=0;
+        var ok=catOk&&txtOk;
+        c.classList.toggle('src-hidden',!ok);
+        if(ok)shown++;
+      });
+      if($('srcEmpty'))$('srcEmpty').classList.toggle('on',shown===0);
+    }
+    resetSrcFilter=function(){
+      activeCat='all';
+      if($('srcSearch'))$('srcSearch').value='';
+      [].forEach.call(document.querySelectorAll('#srcCats .catp'),function(b){b.classList.toggle('on',b.getAttribute('data-cat')==='all');});
+      applySrcFilter();
+    };
+    if($('srcSearch'))$('srcSearch').oninput=applySrcFilter;
+    [].forEach.call(document.querySelectorAll('#srcCats .catp'),function(btn){
+      btn.onclick=function(){
+        activeCat=btn.getAttribute('data-cat')||'all';
+        [].forEach.call(document.querySelectorAll('#srcCats .catp'),function(b){b.classList.toggle('on',b===btn);});
+        applySrcFilter();
+      };
+    });
+    if($('srcClrFilter'))$('srcClrFilter').onclick=resetSrcFilter;
+    if($('srcAllOn'))$('srcAllOn').onclick=function(){
+      SRC.forEach(function(s){st[s[0]]=1;});
+      syncAll(false);rebuild();toast('All '+SRC.length+' sources enabled');
+    };
   })();
 
   /* ─────────── servers ─────────── */
   var srvDraws=[];
-  function rtSrvText(){ /* v1.15.81: সঠিক-গণনা (আগে rtsrv.length=2-তেও "1 of 2" দেখাত) */
-    var on=2-st.rtsrv.length;
-    if(on>=2)return '2 of 2 servers on — MQ + Pixeldrain';
-    if(on===1)return '1 of 2 servers on — '+(st.rtsrv.indexOf('mq')>=0?'Pixeldrain (WN) only':'MQ only');
-    return '0 of 2 servers on — RareToons will return no streams';
-  }
   (function buildServers(){
     var g=$('srvGrid');
     SRVS.forEach(function(sv){
@@ -776,7 +1197,17 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
       t.appendChild(el('div','d',sv[2]));
       t.onclick=function(){
         var i=st.srv.indexOf(sv[0]);
-        if(i>=0)st.srv.splice(i,1);else st.srv.push(sv[0]);
+        if(i>=0){
+          st.srv.splice(i,1);
+          if(st.srv.length===0){
+            st.v=0;
+            st.srv=SRVS.map(function(x){return x[0];});
+            syncAll(false);
+            rebuild();
+            toast(srcOnAny()?'Vidy off — re-enable in Sources':'Vidy off — turn on another source to get streams');
+            return;
+          }
+        }else st.srv.push(sv[0]);
         drawSrv();rebuild();
       };
       t.dataset.k=sv[0];
@@ -785,8 +1216,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     function drawSrv(){[].forEach.call(g.querySelectorAll('.srv'),function(t){t.classList.toggle('on',st.srv.indexOf(t.dataset.k)>=0);});}
     srvDraws.push(drawSrv);
     $('srvTgl').onclick=function(){var c=$('srvCard');c.classList.toggle('open');$('srvTgl').textContent=c.classList.contains('open')?'Hide \u25be':'Show \u25be';};
-    /* RareToons — নিজস্ব-দুই-সার্ভার (MQ + Pixeldrain/WN) */
-    var RTSRV=[['mq','MQ','Multi-quality HLS · 360/1080'],['pd','Pixeldrain (WN)','Direct MKV · seek-friendly']];
+    var RTSRV=[['mq','MQ','Multi-quality HLS'],['pd','Pixeldrain (WN)','Direct MKV']];
     var rg=$('rtGrid');
     RTSRV.forEach(function(sv){
       var t=el('div','srv');
@@ -800,16 +1230,15 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
       t.dataset.k=sv[0];
       rg.appendChild(t);
     });
-    function drawRt(){[].forEach.call(rg.querySelectorAll('.srv'),function(t){t.classList.toggle('on',st.rtsrv.indexOf(t.dataset.k)<0);});var ss=$('rtSum2');if(ss)ss.textContent=rtSrvText();}
+    function drawRt(){[].forEach.call(rg.querySelectorAll('.srv'),function(t){t.classList.toggle('on',st.rtsrv.indexOf(t.dataset.k)<0);});}
     srvDraws.push(drawRt);
     $('rtTgl').onclick=function(){var c=$('rtCard');c.classList.toggle('open');$('rtTgl').textContent=c.classList.contains('open')?'Hide \u25be':'Show \u25be';};
-    $('srvAll').onclick=function(){st.srv=SRVS.map(function(x){return x[0];});drawSrv();rebuild();};
-    $('srvPri').onclick=function(){st.srv=SRVS.slice(0,3).map(function(x){return x[0];});drawSrv();rebuild();};
-    /* v1.15.81: "None" আগে st.srv=[] দিত — সার্ভার-চুক্তিতে খালি=সব-১৬ (None আসলে All ছিল)। এখন সত্যিই ফ্লিট-বন্ধ (st.v=0)। */
+    $('srvAll').onclick=function(){st.srv=SRVS.map(function(x){return x[0];});st.v=1;syncAll(false);rebuild();};
+    $('srvPri').onclick=function(){st.srv=SRVS.slice(0,3).map(function(x){return x[0];});st.v=1;syncAll(false);rebuild();};
     $('srvNone').onclick=function(){
-      if(st.v===0){toast('Fleet already off');return;}
-      st.v=0;syncAll();rebuild();
-      toast(srcOnAny()?'Vidy fleet off — re-enable in Sources':'Vidy fleet off — turn on another source to get streams');
+      if(st.v===0){toast('Vidy already off');return;}
+      st.v=0;syncAll(false);rebuild();
+      toast(srcOnAny()?'Vidy off — re-enable in Sources':'Vidy off — turn on another source to get streams');
     };
   })();
   (function buildCineJoyServers(){
@@ -820,23 +1249,23 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     });
     function draw(){[].forEach.call(grid.querySelectorAll('.srv'),function(t){t.classList.toggle('on',st.cjsrv.indexOf(t.dataset.k)<0);});}
     srvDraws.push(draw);
-    $('cjTgl').onclick=function(){var card=$('cjCard');card.classList.toggle('open');$('cjTgl').textContent=card.classList.contains('open')?'Hide ▾':'Show ▾';};
+    $('cjTgl').onclick=function(){var card=$('cjCard');card.classList.toggle('open');$('cjTgl').textContent=card.classList.contains('open')?'Hide \u25be':'Show \u25be';};
     $('cjAll').onclick=function(){st.cjsrv.length=0;draw();rebuild();};
     $('cjNone').onclick=function(){st.cjsrv.length=0;CJSRV.forEach(function(s){st.cjsrv.push(s[0]);});draw();rebuild();};
   })();
   function drawSrv(){srvDraws.forEach(function(f){f();});}
 
-  /* ─────────── chip factory (type-safe: draw SET-মানে-ম্যাপ — সংখ্যা/স্ট্রিং-কী-দুটোই) ─────────── */
+  /* ─────────── chip factory ─────────── */
   function chipRow(host,list,SET,onch){
     var all=el('div','chip all','All');
     all.onclick=function(){list.length=0;draw();onch();};
     host.appendChild(all);
     SET.forEach(function(r){
-      var c=el('div','chip'); /* v1.15.93: ৪-ক্ষেত্রের ভাষা-রেকর্ডে পতাকা-ব্যাজ + নাম */
+      var c=el('div','chip');
       if(r.length>=4&&r[2]){c.className+=' hasbadge';c.appendChild(langBadge(r[2],r[3]));}
       c.appendChild(document.createTextNode(r[1]));
-      c.setAttribute('data-label',r[1]); /* v1.15.93: ব্যাজের কোড textContent-এ যোগ হয় — নাম-মিল data-label-এ */
-      c.title=r[1]; /* টুলটিপ — সংক্ষিপ্ত-কোড ছাড়াও পুরো-নাম দেখা যায় */
+      c.setAttribute('data-label',r[1]);
+      c.title=r[1];
       c.onclick=function(){
         var i=list.indexOf(r[0]);
         if(i>=0)list.splice(i,1);else list.push(r[0]);
@@ -848,7 +1277,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     function draw(){
       all.classList.toggle('on',list.length===0);
       [].forEach.call(host.querySelectorAll('.chip'),function(c,idx){
-        if(idx===0)return; /* ১ম = All */
+        if(idx===0)return;
         var v=SET[idx-1]&&SET[idx-1][0];
         c.classList.toggle('on',v!==undefined&&list.indexOf(v)>=0);
       });
@@ -858,26 +1287,26 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
   }
 
   /* ─────────── tune sections ─────────── */
-  function tuneCard(id,srcKey,title,hint){
-    var s=SRC.filter(function(x){return x[0]===srcKey;})[0]||[0,0,'transparent','#fff',title];
+  function tuneCard(id,srcKey,title){
     var card=el('div','card');card.id=id;
+    card.dataset.hay=(title+' '+(srcKey||'')).toLowerCase();
     if(srcKey&&!st[srcKey])card.classList.add('off');
     var hd=el('div','src-hd');
-    hd.appendChild(el('div','tile',s[1])).style.cssText='background:'+s[2]+';color:'+s[3];
-    var b=el('div','s-body');b.appendChild(el('div','s-name',title));b.appendChild(el('div','s-sub',hint));hd.appendChild(b);
+    var b=el('div','s-body');b.appendChild(el('div','s-name',title));hd.appendChild(b);
     var fb=el('button','mini fbtn','Filters \u25be');fb.style.marginLeft='auto';
     fb.onclick=function(){
-      if(srcKey&&!st[srcKey]){toast('Turn '+title+' on first');return;} /* v1.15.81: বন্ধ-উৎসের-লুকানো-জোনে-খোলা-বন্ধ */
-      card.classList.toggle('open');fb.textContent=card.classList.contains('open')?'Filters \u25b4':'Filters \u25be';
+      if(srcKey&&!st[srcKey]){toast('Turn '+title+' on first');return;}
+      card.classList.toggle('open');
+      fb.textContent=card.classList.contains('open')?fb.textContent.replace('\u25be','\u25b4'):fb.textContent.replace('\u25b4','\u25be');
     };
     hd.appendChild(fb);
     card.appendChild(hd);
     var z=el('div','fzone'),zi=el('div','finner');z.appendChild(zi);card.appendChild(z);
     return {card:card,zone:zi};
   }
-  function chipsInto(z,lab,list,SET,onch,emTxt,seg){ /* গ্রুপ-কন্টেইনার+গণনা+এক-ট্যাপ-ক্লিয়ার (ফিল্টার-UX-নিদর্শন) */
+  function chipsInto(z,lab,list,SET,onch,emTxt,seg){
     var g=el('div','fgroup'),fh=el('div','fh');
-    var fl=el('div','flab');fl.innerHTML=lab+(emTxt?' <em>· '+emTxt+'</em>':''); /* v1.15.81: innerHTML — আগে textContent-এ "<em>" আক্ষরিক-দেখাত */
+    var fl=el('div','flab');fl.innerHTML=lab+(emTxt?' <em>· '+emTxt+'</em>':'');
     fh.appendChild(fl);
     var cnt=el('span','fcnt','All'),clr=el('button','fclr','Clear');
     fh.appendChild(cnt);fh.appendChild(clr);g.appendChild(fh);
@@ -887,10 +1316,10 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     var draw=chipRow(cs,list,SET,function(){upd();onch();});
     clr.onclick=function(){list.length=0;draw();upd();onch();};
     upd();
-    chipDraws.push(function(){draw();upd();}); /* v1.15.81: Reset-এ চিপ+গণনা+.filtered-সহ সম্পূর্ণ-রিড্র */
+    chipDraws.push(function(){draw();upd();});
     return draw;
   }
-  var chipDraws=[]; /* v1.15.81: সব-চিপ-সারির-redraw-নিবন্ধন (Reset/হাইড্রেট-পরে-দৃশ্য-সিঙ্ক) */
+  var chipDraws=[];
   function singleInto(z,lab,key,SET,onch){
     var g=el('div','fgroup'),fh=el('div','fh');
     fh.appendChild(el('div','flab',lab));
@@ -900,206 +1329,354 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     z.appendChild(g);
     function cur(){for(var i=0;i<SET.length;i++)if(SET[i][0]===st[key])return SET[i][1];return '';}
     function draw(){cs.innerHTML='';cnt.textContent=cur();SET.forEach(function(l,i){
-      var c=el('div','chip'+(st[key]===l[0]?' on':'')+(i===0?' all':''),l[1]); /* v1.15.81: 'all'-অ্যাক্সেন্ট = প্রথম/ডিফল্ট-বিকল্প (আগে "No subs"-ও teal-হত) */
+      var c=el('div','chip'+(st[key]===l[0]?' on':'')+(i===0?' all':''),l[1]);
+      c.setAttribute('data-label',l[1]);
       c.onclick=function(){st[key]=l[0];draw();onch();};
       cs.appendChild(c);
     });}
     draw();
-    chipDraws.push(draw); /* v1.15.81 */
+    chipDraws.push(draw);
     return draw;
   }
 
   (function buildTune(){
     var h=$('tuneHost'),o;
-    /* Vidy — fleet-wide cap + subtitle gate */
-    o=tuneCard('tune-v','v','Vidy — global','Quality cap and subtitle gate for the whole 16-server fleet');h.appendChild(o.card);
-    chipsInto(o.zone,'Resolutions',st.q,RES,rebuild,'empty = all',1); // ★ v1.34.25: cap নয় — শুধু-টিক-দেওয়া-রেজোই আসবে (সব-সোর্সে এক নিয়ম)
+    o=tuneCard('tune-v','v','Vidy — global');h.appendChild(o.card);
+    chipsInto(o.zone,'Resolutions',st.q,RES,rebuild,'empty = all',1);
     singleInto(o.zone,'Subtitles','sub',SUBS,rebuild);
-    /* MovieBox */
-    o=tuneCard('tune-nx','nx','MovieBox','HLS · huge catalog — own chips below');h.appendChild(o.card);
+    o=tuneCard('tune-nx','nx','MovieBox');h.appendChild(o.card);
     chipsInto(o.zone,'Resolutions',st.nxq,RES,rebuild,'',1);
     chipsInto(o.zone,'Audio languages',st.nxl,LANGS,rebuild);
-    /* RareToons */
-    o=tuneCard('tune-rt','rt','RareToons','Toons · regional dubs');h.appendChild(o.card);
+    o=tuneCard('tune-rt','rt','RareToons');h.appendChild(o.card);
     chipsInto(o.zone,'Resolutions',st.rtq,RES,rebuild,'',1);
     chipsInto(o.zone,'Languages',st.rtl,LANGS,rebuild);
-    /* ToonWorld */
-    o=tuneCard('tune-tw','tw','ToonWorld','Multi-audio animation');h.appendChild(o.card);
+    o=tuneCard('tune-tw','tw','ToonWorld');h.appendChild(o.card);
     chipsInto(o.zone,'Resolutions',st.twq,RES,rebuild,'',1);
     chipsInto(o.zone,'Audio languages',st.twl,LANGS,rebuild);
-    /* Multimovies */
-    o=tuneCard('tune-mm','mm','Multimovies','Bengali/English · fast HLS');h.appendChild(o.card);
+    o=tuneCard('tune-mm','mm','Multimovies');h.appendChild(o.card);
     chipsInto(o.zone,'Resolutions',st.mmq,RES,rebuild,'',1);
     chipsInto(o.zone,'Audio languages',st.mml,LANGS,rebuild);
-    /* Movies4u */
-    o=tuneCard('tune-m4u','m4u','Movies4u','HDR10+/DV · Atmos · direct MKV');h.appendChild(o.card);
+    o=tuneCard('tune-m4u','m4u','Movies4u');h.appendChild(o.card);
     chipsInto(o.zone,'Resolutions',st.m4uq,RES,rebuild,'',1);
     chipsInto(o.zone,'Audio languages',st.m4ul,LANGS,rebuild);
-    /* Sky Movies (Arctic family) */
-    /* Sky Movies — v1.15.86: Pengu থেকে আলাদা নিজস্ব সোর্স (নিজস্ব সুইচ/রেজো/কোয়ালিটি/ভাষা) */
-    o=tuneCard('tune-sky','sky','Sky Movies','SkymoviesHD · GDFlix/HubCloud · direct MKV · auto domain');h.appendChild(o.card);
+    o=tuneCard('tune-sky','sky','Sky Movies');h.appendChild(o.card);
     chipsInto(o.zone,'Resolutions',st.skyq,RES,rebuild,'',1);
     chipsInto(o.zone,'Audio languages',st.skyl,LANGS,rebuild);
-    /* HindMovie — v1.17.46: live search → mvlink → hshare → workers.dev direct MKV (সিক-যোগ্য) */
-    o=tuneCard('tune-hm','hm','HindMovie','Dub/dual-audio · direct MKV · live search');h.appendChild(o.card);
+    o=tuneCard('tune-hm','hm','HindMovie');h.appendChild(o.card);
     chipsInto(o.zone,'Resolutions',st.hmq,RES,rebuild,'',1);
     chipsInto(o.zone,'Audio languages',st.hml,LANGS,rebuild);
-    /* HDHub4u — v1.17.49: search.php (imdb_id ইনডেক্স) → hubcloud → Range-প্রমাণিত MKV */
-    o=tuneCard('tune-hd','hd','HDHub4u','Hindi/Hindi-dubbed · hubcloud · pixeldrain/S3 proven');
-    h.appendChild(o.card);
+    o=tuneCard('tune-hd','hd','HDHub4u');h.appendChild(o.card);
     chipsInto(o.zone,'Resolutions',st.hdq,RES,rebuild,'',1);
     chipsInto(o.zone,'Audio languages',st.hdl,LANGS,rebuild);
-    /* BollyFlix — v1.17.44: সোর্স বাদ (zip+relay ⇒ seek/play সমস্যা); v1.17.48: বাকি-পড়া চিপ-কোডও সরানো */
-    /* v1.17.9: আলাদা ⚡(libmpv) কার্ড বন্ধ — প্রতি কোয়ালিটিতে একটাই সরাসরি কার্ড।
-       টগলটা রাখা হলো শুধু পুরোনো কনফিগ-লিংক ভাঙা না লাগার জন্য (এখন কোনো প্রভাব নেই)। */
-    /* Vidsrc */
-    o=tuneCard('tune-vsp','vsp','Vidsrc','Own relay pool · wide catalog');h.appendChild(o.card);
+    o=tuneCard('tune-vsp','vsp','Vidsrc');h.appendChild(o.card);
     chipsInto(o.zone,'Resolutions',st.vspq,RES,rebuild,'',1);
     chipsInto(o.zone,'Audio languages',st.vspl,LANGS,rebuild);
-    /* AsianTV */
-    o=tuneCard('tune-ott','ott','AsianTV','Dramas & movies · embedded subs');h.appendChild(o.card);
+    o=tuneCard('tune-ott','ott','AsianTV');h.appendChild(o.card);
     chipsInto(o.zone,'Resolutions',st.ottq,RES,rebuild,'',1);
     chipsInto(o.zone,'Audio languages',st.ottl,LANGS,rebuild);
-    /* AniZone */
-    o=tuneCard('tune-az','az','AniZone','Anime series & movies · multi-language subs');h.appendChild(o.card);
+    o=tuneCard('tune-az','az','AniZone');h.appendChild(o.card);
     chipsInto(o.zone,'Resolutions',st.azq,RES,rebuild,'',1);
     chipsInto(o.zone,'Audio languages',st.azl,LANGS,rebuild);
-    /* MovieLinkBD — v1.27.16: নিজস্ব রেজোলিউশন-ক্যাপ (server: cfg.mlbr) */
-    o=tuneCard('tune-mlb','mlb','MovieLinkBD','Bilingual DDL · every Range-proven server as its own card');h.appendChild(o.card);
+    o=tuneCard('tune-mlb','mlb','MovieLinkBD');h.appendChild(o.card);
     singleInto(o.zone,'Resolution cap','mlbr',CAPS,rebuild);
-    /* MLSBD — আলাদা সোর্স: gdflix + Watch-Online (Range-206 প্রমাণিত) */
-    o=tuneCard('tune-mls','mls','MLSBD','mlsbd.co → savelinks → gdflix ▼ + Watch-Online · only Range-206-proven files');h.appendChild(o.card);
+    o=tuneCard('tune-mls','mls','MLSBD');h.appendChild(o.card);
     singleInto(o.zone,'Resolution cap','mlsr',CAPS,rebuild);
-    /* ★ v1.34.322: nexa — wasm-সিল প্রোটোকল, ৫ মুভি/সিরিজ + ৪ অ্যানিমে সার্ভার */
-    o=tuneCard('tune-nex','nex','nexa','nexa.mov · 5 movie/series servers (Nova/Onyx/Orion/Flux/Sylver) + 4 anime (Kyoto/Tokyo/Hokkaido/Fuji)');h.appendChild(o.card);
-    chipsInto(o.zone,'Resolutions',st.nexq,RES,rebuild,'',1);
-    o=tuneCard('tune-cj','cj','CineJoy','Light / Nebula / Sirius / Polaris · independent extraction pool · direct CDN video');h.appendChild(o.card);
-    chipsInto(o.zone,'Resolutions',st.cjq,RES,rebuild,'all available renditions; servers in the Servers tab',1);
+    o=tuneCard('tune-dt','dt','Deadtoons');h.appendChild(o.card);
+    chipsInto(o.zone,'Resolutions',st.dtq,RES,rebuild,'',1);
+    chipsInto(o.zone,'Audio languages',st.dtl,LANGS,rebuild);
+    NEXA_SRCS.forEach(function(rs){
+      if(!rs[4])return;
+      o=tuneCard('tune-'+rs[0],rs[0],rs[1]);h.appendChild(o.card);
+      chipsInto(o.zone,'Resolutions',st[rs[0]+'q'],RES,rebuild,'',1);
+      chipsInto(o.zone,'Audio languages',st[rs[0]+'l'],LANGS,rebuild);
+    });
+    TEXA_SRCS.forEach(function(rs){
+      if(!rs[4])return;
+      o=tuneCard('tune-'+rs[0],rs[0],rs[1]);h.appendChild(o.card);
+      chipsInto(o.zone,'Resolutions',st[rs[0]+'q'],RES,rebuild,'',1);
+      chipsInto(o.zone,'Audio languages',st[rs[0]+'l'],LANGS,rebuild);
+    });
+    o=tuneCard('tune-cj','cj','CineJoy');h.appendChild(o.card);
+    chipsInto(o.zone,'Resolutions',st.cjq,RES,rebuild,'servers in Servers tab',1);
+
+    if($('tuneExpand'))$('tuneExpand').onclick=function(){
+      [].forEach.call(h.querySelectorAll('.card:not(.off):not(.tune-hidden)'),function(c){c.classList.add('open');var fb=c.querySelector('.fbtn');if(fb)fb.textContent=fb.textContent.replace('\u25be','\u25b4');});
+    };
+    if($('tuneCollapse'))$('tuneCollapse').onclick=function(){
+      [].forEach.call(h.querySelectorAll('.card'),function(c){c.classList.remove('open');var fb=c.querySelector('.fbtn');if(fb)fb.textContent=fb.textContent.replace('\u25b4','\u25be');});
+    };
+    var onlyFiltered=false;
+    function applyTuneFilter(){
+      var q=(($('tuneSearch')&&$('tuneSearch').value)||'').trim().toLowerCase();
+      var shown=0;
+      [].forEach.call(h.querySelectorAll('.card'),function(c){
+        var txtOk=!q||(c.dataset.hay||'').indexOf(q)>=0;
+        var fOk=!onlyFiltered||!!c.querySelector('.fgroup.filtered')||(c.id==='tune-v'&&(st.sub===0||(st.srv.length&&st.srv.length!==SRVS.length)))||((c.id==='tune-mlb'&&st.mlbr>0)||(c.id==='tune-mls'&&st.mlsr>0));
+        var ok=txtOk&&fOk;
+        c.classList.toggle('tune-hidden',!ok);
+        if(ok)shown++;
+      });
+      if($('tuneEmpty'))$('tuneEmpty').classList.toggle('on',shown===0);
+    }
+    if($('tuneSearch'))$('tuneSearch').oninput=applyTuneFilter;
+    if($('tuneOnlyFiltered'))$('tuneOnlyFiltered').onclick=function(){
+      onlyFiltered=!onlyFiltered;
+      this.classList.toggle('on',onlyFiltered);
+      applyTuneFilter();
+    };
+    if($('tuneClrSearch'))$('tuneClrSearch').onclick=function(){
+      onlyFiltered=false;
+      if($('tuneSearch'))$('tuneSearch').value='';
+      if($('tuneOnlyFiltered'))$('tuneOnlyFiltered').classList.remove('on');
+      applyTuneFilter();
+    };
   })();
-  /* ─────────── preview — আসল কার্ড-ছাঁচেই (v1.27.16) ─────────── */
-  function pvCard(id, on, q, opts){ /* opts={title,ep,src,audio,srv,note} */
-    var c=$(id);if(!c)return;c.style.display=on?'':'none';
-    if(!on)return;
-    var t=$(id+'h'),d=$(id+'t'),qq=$(id+'q');
-    if(t)t.textContent='\u25a5 '+(q||'Auto')+' \u25a5';
-    var lines=['\u29c9 '+opts.title];
-    if(opts.ep)lines.push(' \u23e3 '+opts.ep);                                  /* মুভিতে এপিসোড-লাইন নেই */
-    lines.push(' \u2318 '+opts.src+(opts.audio?' \u2317 '+opts.audio:'')+(opts.srv?' \u2022 '+opts.srv:''));
-    if(d)d.textContent=lines.join('\n');
-    if(qq)qq.textContent=opts.note||'';
+
+  function syncLtv(forceInputs){
+    var on=st.ltv===1;
+    if($('sw-ltv'))$('sw-ltv').classList.toggle('on',on);
+    ['ltvCard','ltvCatsCard'].forEach(function(id){var e=$(id);if(e)e.classList.toggle('off',!on);});
+    var ne=$('ltvName');if(ne&&(forceInputs||document.activeElement!==ne))ne.value=st.ltvn||'';
+    var jon=st.jtv===1;
+    if($('sw-jtv'))$('sw-jtv').classList.toggle('on',jon);
+    ['jtvCard','jtvCatsCard'].forEach(function(id){var e=$(id);if(e)e.classList.toggle('off',!jon);});
+    var jne=$('jtvName');if(jne&&(forceInputs||document.activeElement!==jne))jne.value=st.jtvn||'';
+    var son=st.spt===1;
+    if($('sw-spt'))$('sw-spt').classList.toggle('on',son);
+    ['sptCard','sptCatsCard'].forEach(function(id){var e=$(id);if(e)e.classList.toggle('off',!son);});
+    var sne=$('sptName');if(sne&&(forceInputs||document.activeElement!==sne))sne.value=st.sptn||'';
+    syncSptTzSelect();
   }
-  function audioLabel(list){ /* ১ ⇒ ভাষা · ২ ⇒ Dual Audio · ৩+ ⇒ Multi Audio */
-    var a=(list||[]).filter(Boolean);
-    if(a.length===1)return cap1(a[0]);
-    if(a.length===2)return 'Dual Audio';
-    if(a.length>=3)return 'Multi Audio';
-    return '';
+  function syncSptTzSelect(){
+    var sel=$('sptTz');if(!sel)return;
+    var cur=normSptTz(st.sptz)||'Asia/Dhaka';
+    var hasCur=false;
+    if(!sel.options.length){
+      SPT_TZS.forEach(function(item){
+        var op=document.createElement('option');op.value=item[0];op.textContent=item[1];sel.appendChild(op);
+      });
+    }
+    for(var i=0;i<sel.options.length;i++){if(sel.options[i].value===cur){hasCur=true;break;}}
+    if(!hasCur){var cop=document.createElement('option');cop.value=cur;cop.textContent=cur;sel.appendChild(cop);}
+    sel.value=cur;
   }
-  function cap1(x){x=String(x||'');return x?x.charAt(0).toUpperCase()+x.slice(1):'';}
-  function preview(){
-    var vOn=st.v===1, top=st.q.length?Math.max.apply(null,st.q):2160;
-    pvCard('pvV',vOn,top,{title:'Queen of Tears | 2024 |',ep:'S1E1 \u2022 Episode Title',src:vOn?cap1(st.srv[0]||'Miami'):'Miami',audio:st.sub===1?'Korean':'Korean',note:qsel(st.q)});
-    var nq=st.nxq.length?Math.max.apply(null,st.nxq):1080;
-    pvCard('pvN',!!st.nx,nq,{title:'Demon Slayer | 2019 |',ep:'S1E5 \u2022 Episode Title',src:'MovieBox',audio:audioLabel(st.nxl)||'All audio',note:qsel(st.nxq)});
-    pvCard('pvR',!!(st.rt&&st.rtsrv.length<2),1080,{title:'Demon Slayer | 2019 |',ep:'S1E5 \u2022 Episode Title',src:'RareToons',audio:st.rtl.length?audioLabel(st.rtl):'All dubs',srv:'Pixeldrain',note:st.rtl.length?(cap1(st.rtl[0])+(st.rtl.length>1?' +'+(st.rtl.length-1):'')):(st.rtq.length?('\u2264'+Math.max.apply(null,st.rtq)+'p'):'All')});   /* v1.34.63: RT preview badge = language summary (Tamil +2), resolution when no language picked */
-    pvCard('pvT',!!st.tw,st.twq.length?Math.max.apply(null,st.twq):1080,{title:'Scarlet | 2025 |',src:'ToonWorld',audio:audioLabel(st.twl)||'Multi Audio',note:qsel(st.twq)});
-    pvCard('pvM',!!st.mm,1080,{title:'Scarlet | 2025 |',src:'Multimovies',audio:audioLabel(st.mml)||'Bengali',note:st.mmq.length?('\u2264'+Math.max.apply(null,st.mmq)+'p'):(st.mmr?('cap '+st.mmr+'p'):'All')});
-    pvCard('pv4',!!st.m4u,(st.m4uq.length?Math.max.apply(null,st.m4uq):(st.m4ur||2160)),{title:'Deadpool & Wolverine | 2024 |',src:'Movies4u',audio:audioLabel(st.m4ul)||'Multi Audio',srv:'FSL',note:st.m4uq.length?('\u2264'+Math.max.apply(null,st.m4uq)+'p'):(st.m4ur?('cap '+st.m4ur+'p'):'All')});
-    pvCard('pvS',!!st.vsp,st.vspq.length?Math.max.apply(null,st.vspq):1080,{title:'The Dark Knight | 2008 |',src:'Vidsrc',audio:audioLabel(st.vspl)||'English',note:qsel(st.vspq)});
-    pvCard('pvO',!!st.ott,st.ottq.length?Math.max.apply(null,st.ottq):1080,{title:'Vincenzo | 2021 |',ep:'S1E5 \u2022 Episode Title',src:'AsianTV',audio:audioLabel(st.ottl)||'Korean',note:qsel(st.ottq)});
-    pvCard('pvA',!!st.az,st.azq.length?Math.max.apply(null,st.azq):1080,{title:'Frieren | 2023 |',ep:'S1E1 \u2022 Episode Title',src:'AniZone',audio:audioLabel(st.azl)||'Subbed',note:qsel(st.azq)});
-    pvCard('pvP',!!st.sky,st.skyq.length?Math.max.apply(null,st.skyq):2160,{title:'Deadpool & Wolverine | 2024 |',src:'Sky Movies',audio:audioLabel(st.skyl)||'Multi Audio',srv:'HubCloud',note:st.skyq.length?('\u2264'+Math.max.apply(null,st.skyq)+'p'):'All'});
-    pvCard('pvH',!!st.hm,st.hmq.length?Math.max.apply(null,st.hmq):1080,{title:'Inception | 2010 |',src:'HindMovie',audio:audioLabel(st.hml)||'Dual Audio',srv:'HubCloud',note:st.hmq.length?('\u2264'+Math.max.apply(null,st.hmq)+'p'):(st.hmr?('cap '+st.hmr+'p'):'All')});
-    var cjOn=CJSRV.filter(function(s){return st.cjsrv.indexOf(s[0])<0;});
-    pvCard('pvCJ',!!(st.cj&&cjOn.length),st.cjq.length?Math.max.apply(null,st.cjq):1080,{title:'Inception | 2010 |',src:'CineJoy',audio:'Original Audio',srv:cjOn.length?cjOn[0][1]:'',note:qsel(st.cjq)});
-    pvCard('pvL',!!st.mlb,st.mlbr||1080,{title:'The Dark Knight | 2008 |',src:'MovieLinkBD',audio:'Dual Audio',srv:'FSL \u00b7 HubCloud',note:st.mlbr?('cap '+st.mlbr+'p'):'All'});
+  function useDeviceSptTz(showToast,skipRebuild){
+    var d='';
+    try{d=normSptTz(Intl.DateTimeFormat().resolvedOptions().timeZone);}catch(e){}
+    if(!d)d='Asia/Dhaka';
+    st.sptz=(d==='Asia/Dhaka')?'':d;
+    syncSptTzSelect();
+    if(!skipRebuild)rebuild();
+    if(showToast)toast('Timezone: '+d);
   }
+  (function buildLiveTv(){
+    if($('sw-ltv'))$('sw-ltv').onclick=function(){
+      st.ltv=st.ltv?0:1;
+      syncLtv();
+      rebuild();
+    };
+    if($('sw-jtv'))$('sw-jtv').onclick=function(){
+      st.jtv=st.jtv?0:1;
+      syncLtv();
+      rebuild();
+    };
+    if($('sw-spt'))$('sw-spt').onclick=function(){
+      st.spt=st.spt?0:1;
+      syncLtv();
+      rebuild();
+    };
+    if($('ltvLayoutHost')){
+      singleInto($('ltvLayoutHost'),'Catalog Layout','ltvs',LTV_LAYOUT,rebuild);
+      singleInto($('ltvLayoutHost'),'Channel Naming','ltvcl',LTV_CLEAN,rebuild);
+    }
+    if($('ltvCatHost'))chipsInto($('ltvCatHost'),'Channel Categories',st.ltvc,LTV_CATS,rebuild,'empty = all 37 categories');
+    function setCatPreset(cats){
+      st.ltvc.length=0;
+      cats.forEach(function(x){if(st.ltvc.indexOf(x)<0)st.ltvc.push(x);});
+      chipDraws.forEach(function(f){try{f();}catch(e){}});
+      rebuild();
+    }
+    if($('ltvCatAll'))$('ltvCatAll').onclick=function(){setCatPreset([]);};
+    if($('ltvCatSafe'))$('ltvCatSafe').onclick=function(){setCatPreset(LTV_CATS.map(function(x){return x[0];}).filter(function(c){return c!=='Adult (18+)';}));};
+    if($('ltvCatBd'))$('ltvCatBd').onclick=function(){setCatPreset(['Bangladesh','Sports & PPV','News','24/7']);};
+    if($('ltvCatSa'))$('ltvCatSa').onclick=function(){setCatPreset(['Bangladesh','India','Pakistan','Sri Lanka','Sports & PPV','Movies & Drama','News','Music']);};
+    if($('ltvCatEn'))$('ltvCatEn').onclick=function(){setCatPreset(['United States','United Kingdom','Canada','Australia & NZ','Sports & PPV','Movies & Drama','News']);};
+    if($('ltvName'))$('ltvName').addEventListener('input',function(){
+      st.ltvn=String(this.value||'').replace(/[\r\n<>]+/g,' ').trim().slice(0,40);
+      rebuild();
+    });
+    if($('jtvLayoutHost')){
+      singleInto($('jtvLayoutHost'),'Catalog Layout','jtvs',LTV_LAYOUT,rebuild);
+      singleInto($('jtvLayoutHost'),'Channel Naming','jtvcl',JTV_CLEAN,rebuild);
+    }
+    if($('jtvCatHost'))chipsInto($('jtvCatHost'),'Channel Categories',st.jtvc,JTV_CATS,rebuild,'empty = all 13 categories');
+    function setJtvCatPreset(cats){
+      st.jtvc.length=0;
+      cats.forEach(function(x){if(st.jtvc.indexOf(x)<0)st.jtvc.push(x);});
+      chipDraws.forEach(function(f){try{f();}catch(e){}});
+      rebuild();
+    }
+    if($('jtvCatAll'))$('jtvCatAll').onclick=function(){setJtvCatPreset([]);};
+    if($('jtvCatSn'))$('jtvCatSn').onclick=function(){setJtvCatPreset(['Sports','News','Business']);};
+    if($('jtvCatEnt'))$('jtvCatEnt').onclick=function(){setJtvCatPreset(['Entertainment','Movies','Comedy','Music']);};
+    if($('jtvCatReg'))$('jtvCatReg').onclick=function(){setJtvCatPreset(['Regional','Kids','Infotainment','Devotional']);};
+    if($('jtvName'))$('jtvName').addEventListener('input',function(){
+      st.jtvn=String(this.value||'').replace(/[\r\n<>]+/g,' ').trim().slice(0,40);
+      rebuild();
+    });
+    if($('sptLayoutHost'))singleInto($('sptLayoutHost'),'Catalog Layout','spts',SPT_LAYOUT,rebuild);
+    if($('sptCatHost'))chipsInto($('sptCatHost'),'Sport Catalogs',st.sptc,SPT_CATS,rebuild,'empty = all 10 sport catalogs');
+    function setSptPreset(cats){
+      st.sptc.length=0;
+      cats.forEach(function(x){if(st.sptc.indexOf(x)<0)st.sptc.push(x);});
+      chipDraws.forEach(function(f){try{f();}catch(e){}});
+      rebuild();
+    }
+    if($('sptCatAll'))$('sptCatAll').onclick=function(){setSptPreset([]);};
+    if($('sptCatCore'))$('sptCatCore').onclick=function(){setSptPreset(['sports-all','sports-football','sports-cricket','sports-f1']);};
+    if($('sptCatLive'))$('sptCatLive').onclick=function(){setSptPreset(['sports-all','sports-football','sports-cricket','sports-f1','sports-basketball','sports-tennis','sports-combat','sports-hockey']);};
+    if($('sptName'))$('sptName').addEventListener('input',function(){
+      st.sptn=String(this.value||'').replace(/[\r\n<>]+/g,' ').trim().slice(0,40);
+      rebuild();
+    });
+    if($('sptTz'))$('sptTz').addEventListener('change',function(){
+      var v=normSptTz(this.value);
+      st.sptz=(v&&v!=='Asia/Dhaka')?v:'';
+      rebuild();
+    });
+    if($('sptTzAuto'))$('sptTzAuto').onclick=function(){useDeviceSptTz(true);};
+    if(!hasSavedSptz)useDeviceSptTz(false,true);
+    syncLtv();
+  })();
 
   /* ─────────── counts + summary ─────────── */
-  function counts(){
+  function counts(hasCfg,cfgCount){
     var on=SRC.filter(function(s){return st[s[0]]===1;}).length;
     $('bdSrc').textContent=on+'/'+SRC.length;
-    var sn=st.srv.length?st.srv.length:SRVS.length; /* v1.15.81: খালি=সব-১৬ (সার্ভার-চুক্তি) — আগে "0/16" দেখাত */
-    $('bdSrv').textContent=st.v===1?(sn+'/'+SRVS.length):'off';
-    var ss=$('srvSum2');if(ss)ss.textContent=st.v===1?(sn+'/'+SRVS.length+' servers on — best picked per title'):'fleet off';
+    var sn=st.srv.length?st.srv.length:SRVS.length;
+    var vOn=st.v===1?sn:0;
+    var rtOn=st.rt===1?(2-st.rtsrv.length):0;
+    var cjOn=st.cj===1?(4-st.cjsrv.length):0;
+    var totSrv=vOn+rtOn+cjOn, maxSrv=SRVS.length+2+4;
+    $('bdSrv').textContent=totSrv>0?(totSrv+'/'+maxSrv):'off';
+    if($('srvCntTag'))$('srvCntTag').textContent=st.v===1?(sn+' / '+SRVS.length):'off';
+    if($('rtCntTag'))$('rtCntTag').textContent=st.rt===1?(rtOn+' / 2'):'off';
+    if($('cjCntTag'))$('cjCntTag').textContent=st.cj===1?(cjOn+' / 4'):'off';
+    $('srvCard').classList.toggle('off',!st.v);
+    $('rtCard').classList.toggle('off',!st.rt);
     var f=0;
-    if(st.v===1&&(st.q.length||st.sub===0||(st.srv.length&&st.srv.length!==SRVS.length)))f++; /* v1.15.81: সার্ভার-সাবসেট-ও-টিউন */
-    if(st.rt===1&&st.rtsrv.length)f++; /* v1.15.81: RT-সার্ভার-পছন্দ-টিউনে-গণনা */
+    if(st.v===1&&(st.q.length||st.sub===0||(st.srv.length&&st.srv.length!==SRVS.length)))f++;
+    if(st.rt===1&&(st.rtsrv.length||st.rtq.length||st.rtl.length))f++;
     if(st.nx===1&&(st.nxq.length||st.nxl.length))f++;
-    if(st.rt===1&&(st.rtq.length||st.rtl.length))f++;
     if(st.tw===1&&(st.twq.length||st.twl.length))f++;
     if(st.mm===1&&(st.mmq.length||st.mml.length||st.mmr))f++;
     if(st.m4u===1&&(st.m4uq.length||st.m4ul.length||st.m4ur))f++;
-    if(st.sky===1&&(st.skyq.length||st.skyl.length))f++;
+    if(st.sky===1&&(st.skyq.length||st.skyl.length||st.skyr))f++;
     if(st.hm===1&&(st.hmq.length||st.hml.length||st.hmr))f++;
     if(st.hd===1&&(st.hdq.length||st.hdl.length||st.hdr))f++;
-    if(st.mlb===1&&(st.mlbr))f++;
+    if(st.mlb===1&&st.mlbr)f++;
     if(st.mls===1&&st.mlsr)f++;
-    /* v1.17.48: bf (BollyFlix) বাদ — গণনা থেকে-ও সরানো */
     if(st.vsp===1&&(st.vspq.length||st.vspl.length))f++;
     if(st.ott===1&&(st.ottq.length||st.ottl.length))f++;
     if(st.az===1&&(st.azq.length||st.azl.length))f++;
+    if(st.dt===1&&(st.dtq.length||st.dtl.length))f++;
+    NEXA_SRCS.forEach(function(rs){ var rk=rs[0]; if(st[rk]===1&&(st[rk+'q'].length||st[rk+'l'].length))f++; });
+    TEXA_SRCS.forEach(function(rs){ var rk=rs[0]; if(st[rk]===1&&(st[rk+'q'].length||st[rk+'l'].length))f++; });
     if(st.cj===1&&(st.cjq.length||st.cjsrv.length))f++;
     $('cjCard').classList.toggle('off',!st.cj);
-    $('cjSum').textContent=st.cj?(4-st.cjsrv.length)+' of 4 servers on — video direct from CDN':'CineJoy off — enable in Sources';
     $('bdTune').textContent=f;
-    $('mobCnt').textContent=on+' source'+(on===1?'':'s')+(st.v===1?' · '+(st.srv.length||SRVS.length)+' servers':'')+' armed'; /* v1.16.3: খালি=সব-১৬ (আগে \"0 servers armed\" দেখাত) */
+    [].forEach.call(document.querySelectorAll('#tuneHost .card'),function(c){
+      var fb=c.querySelector('.fbtn');if(!fb)return;
+      var n=c.querySelectorAll('.fgroup.filtered').length;
+      if(c.id==='tune-v'&&st.sub===0)n++;
+      if(c.id==='tune-mlb'&&st.mlbr>0)n++;
+      if(c.id==='tune-mls'&&st.mlsr>0)n++;
+      fb.classList.toggle('has-f',n>0);
+      var arr=c.classList.contains('open')?'\u25b4':'\u25be';
+      fb.textContent=(n>0?('Filters ('+n+') '):'Filters ')+arr;
+    });
+    if($('bdLtv')){
+      $('bdLtv').textContent=(st.ltv===0&&st.jtv===0)?'off':(st.ltv===0?'JioTV+':(st.ltvc.length?st.ltvc.length+'/'+LTV_CATS.length:(st.ltvn||st.ltvs||st.ltvcl?'custom':LTV_CATS.length+'/'+LTV_CATS.length)));
+    }
+    if($('bdSpt')){
+      $('bdSpt').textContent=st.spt===0?'off':(st.spts===2?'1/1':(st.sptc.length?st.sptc.length+'/'+SPT_CATS.length:((st.sptn||st.sptz)?'custom':SPT_CATS.length+'/'+SPT_CATS.length)));
+    }
+    if($('sideStat')){
+      var parts=[on+'/'+SRC.length+' sources'];
+      if(st.ltv||st.jtv)parts.push('Live TV');
+      if(st.spt)parts.push('Sports');
+      $('sideStat').innerHTML='<strong>'+(hasCfg?(cfgCount+' custom'):'Default setup')+'</strong> · '+parts.join(' · ');
+    }
+    syncLtv();
   }
   function summary(){
     var s=$('summ');s.innerHTML='';
-    var QK={cj:'cjq',v:'q',nx:'nxq',rt:'rtq',tw:'twq',mm:'mmq',m4u:'m4uq',sky:'skyq',hm:'hmq',hd:'hdq',mlb:'mlbr',mls:'mlsr',nex:'nexq',vsp:'vspq',ott:'ottq',az:'azq'};   // ★ v1.28.0: mlbq/mlbl অস্তিত্বহীন কী ছিল
-    var LKK={nx:'nxl',rt:'rtl',tw:'twl',mm:'mml',m4u:'m4ul',sky:'skyl',hm:'hml',hd:'hdl',vsp:'vspl',ott:'ottl',az:'azl'};
+    var QK={cj:'cjq',v:'q',nx:'nxq',rt:'rtq',tw:'twq',mm:'mmq',m4u:'m4uq',sky:'skyq',hm:'hmq',hd:'hdq',mlb:'mlbr',mls:'mlsr',vsp:'vspq',ott:'ottq',az:'azq',dt:'dtq'};
+    var LKK={nx:'nxl',rt:'rtl',tw:'twl',mm:'mml',m4u:'m4ul',sky:'skyl',hm:'hml',hd:'hdl',vsp:'vspl',ott:'ottl',az:'azl',dt:'dtl'};
+    NEXA_SRCS.forEach(function(rs){ QK[rs[0]]=rs[0]+'q'; LKK[rs[0]]=rs[0]+'l'; });
+    TEXA_SRCS.forEach(function(rs){ QK[rs[0]]=rs[0]+'q'; LKK[rs[0]]=rs[0]+'l'; });
     SRC.forEach(function(x){
       if(st[x[0]]!==1)return;
-      s.appendChild(el('div','chip on',x[4]));
-      var ql=st[QK[x[0]]]||[],ll=st[LKK[x[0]]]||[];
+      s.appendChild(el('div','chip on',x[1]));
+      var rawQ=st[QK[x[0]]],ql=Array.isArray(rawQ)?rawQ:(rawQ?[rawQ]:[]),ll=st[LKK[x[0]]]||[];
       if(x[0]==='mm'&&!ql.length&&st.mmr)ql=[st.mmr];
       if(x[0]==='m4u'&&!ql.length&&st.m4ur)ql=[st.m4ur];
       if(x[0]==='sky'&&!ql.length&&st.skyr)ql=[st.skyr];
       if(x[0]==='hm'&&!ql.length&&st.hmr)ql=[st.hmr];
-      if(x[0]==='mlb'&&!ql.length&&st.mlbr)ql=[st.mlbr];   // .mlbr = MovieLinkBD-cap
-      if(ql.length){var _isCap=!((st[QK[x[0]]]||[]).length);s.appendChild(el('div','chip',x[4]+' '+(_isCap?'≤'+ql[0]+'p':ql.slice().sort(function(a,b){return b-a;}).join('/')+'p only')));} // ★ v1.34.25: exact-set হলে 'only', একক-cap হলে '≤'
-      if(ll.length)s.appendChild(el('div','chip',x[4]+' '+ll.slice(0,2).join('/')+(ll.length>2?'+'+ll.length:'')));
+      if(x[0]==='hd'&&!ql.length&&st.hdr)ql=[st.hdr];
+      if(x[0]==='mlb'&&!ql.length&&st.mlbr)ql=[st.mlbr];
+      if(x[0]==='mls'&&!ql.length&&st.mlsr)ql=[st.mlsr];
+      if(ql.length){var _isCap=!Array.isArray(rawQ)||!rawQ.length;s.appendChild(el('div','chip',x[1]+' '+(_isCap?'≤'+ql[0]+'p':ql.slice().sort(function(a,b){return b-a;}).join('/')+'p only')));}
+      if(ll.length)s.appendChild(el('div','chip',x[1]+' '+ll.slice(0,2).join('/')+(ll.length>2?'+'+ll.length:'')));
     });
     if(st.cj===1&&st.cjsrv.length)s.appendChild(el('div','chip','CineJoy '+(4-st.cjsrv.length)+' of 4 servers'));
-    if(st.v===1){if(st.q.length)s.appendChild(el('div','chip','fleet '+st.q.slice().sort(function(a,b){return b-a;}).join('/')+'p only')); if(st.sub===0)s.appendChild(el('div','chip','no subs')); if(st.srv.length&&st.srv.length!==SRVS.length)s.appendChild(el('div','chip',st.srv.length+' servers'));}
-    if(st.rt===1&&st.rtsrv.length)s.appendChild(el('div','chip','RareToons '+(st.rtsrv.length>=2?'— no server':(st.rtsrv.indexOf('mq')>=0?'Pixeldrain only':'MQ only')))); /* v1.15.81 */
+    if(st.v===1){if(st.sub===0)s.appendChild(el('div','chip','no subs')); if(st.srv.length&&st.srv.length!==SRVS.length)s.appendChild(el('div','chip',st.srv.length+' servers'));}
+    if(st.rt===1&&st.rtsrv.length)s.appendChild(el('div','chip','RareToons '+(st.rtsrv.length>=2?'— no server':(st.rtsrv.indexOf('mq')>=0?'Pixeldrain only':'MQ only'))));
+    if(st.ltv===1){
+      s.appendChild(el('div','chip on',st.ltvn||'ClownTV'));
+      if(st.ltvc.length&&st.ltvc.length<LTV_CATS.length)s.appendChild(el('div','chip','ClownTV '+st.ltvc.length+' cats'));
+      if(st.ltvs===1)s.appendChild(el('div','chip','ClownTV Home rows'));
+      if(st.ltvcl===1)s.appendChild(el('div','chip','ClownTV clean names'));
+    }
+    if(st.jtv===1){
+      s.appendChild(el('div','chip on',st.jtvn||'JioTV+'));
+      if(st.jtvc.length&&st.jtvc.length<JTV_CATS.length)s.appendChild(el('div','chip','JioTV+ '+st.jtvc.length+' cats'));
+      if(st.jtvs===1)s.appendChild(el('div','chip','JioTV+ Home rows'));
+      if(st.jtvcl===1)s.appendChild(el('div','chip','JioTV+ clean names'));
+    }
+    if(st.spt===1){
+      s.appendChild(el('div','chip on',st.sptn||'Sports'));
+      if(st.sptz)s.appendChild(el('div','chip','TZ · '+st.sptz));
+      if(st.spts===2)s.appendChild(el('div','chip','Single Sports row'));
+      else if(st.sptc.length&&st.sptc.length<SPT_CATS.length)s.appendChild(el('div','chip','Sports '+st.sptc.length+' catalogs'));
+    }
   }
 
   /* ─────────── install actions ─────────── */
-  $('cp').onclick=function(){
-    var u=$('url').value;
-    function done(){toast('Copied');}
-    if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(u).then(done,function(){legacy();});
-    else legacy();
-    function legacy(){$('url').select();try{document.execCommand('copy');done();}catch(e){toast('Select & copy manually');}}
-  };
-  $('mobIns').onclick=function(){location.href=$('inst').href;};
+  $('cp').onclick=copyManifestUrl;
   $('rst').onclick=function(){
-    /* v1.15.81: তালিকাগুলো ইন-প্লেস-পরিষ্কার (chipRow-এর-ক্লোজার একই অ্যারে-দেখে — নতুন-অ্যারে-বসালে রিড্র-ও বৃথা) */
     Object.keys(st).forEach(function(k){if(Array.isArray(st[k]))st[k].length=0;});
     st.v=1;st.sub=1;st.srv=SRVS.map(function(x){return x[0];});
-    // ★ v1.17.48: হাতে-লেখা সোর্স-তালিকা বাদ (hm বাদ-পড়ে ছিল ⇒ Reset-এ HindMovie বন্ধ-ই থেকে যেত) —
-    //   এখন `SRC` থেকেই সব সোর্স অন, আর আলাদা করে শুধু রেজো/অডিও-ডিফল্ট।
     SRC.forEach(function(x){st[x[0]]=1;});
-    st.mmr=0;st.m4ur=0;st.skyr=0;st.hmr=0;st.mlbr=0;st.mlsr=0;
+    st.ltv=1;st.ltvn='';st.ltvcl=0;st.ltvs=0;st.jtv=0;st.jtvn='';st.jtvcl=0;st.jtvs=0;st.spt=1;st.sptn='';st.spts=0;st.sptz='';
+    st.mmr=0;st.m4ur=0;st.skyr=0;st.hmr=0;st.hdr=0;st.mlbr=0;st.mlsr=0;
+    resetSrcFilter();
+    if($('tuneClrSearch'))$('tuneClrSearch').click();
+    useDeviceSptTz(false,true);
     syncAll(true);rebuild();toast('Reset');
   };
-  function syncAll(collapse){ /* v1.15.81: collapse=সত্য → প্রসারিত-কার্ড-গুটানো (কেবল Reset) */
-    // ★ v1.17.48: এখানেও হাতে-লেখা-তালিকা ছিল (`bf` সহ) — Reset চাপলেই `$('sw-bf')` null ⇒ TypeError।
-    //   এখন তালিকা = `SRC` + null-গার্ড, তাই ভবিষ্যতে সোর্স বাদ/যোগ হলে কিছুই ভাঙবে না।
+  function syncAll(collapse){
     SRC.map(function(x){return [x[0],'card-'+x[0]];}).forEach(function(p){
       var sw=$('sw-'+p[0]), cd=$(p[1]); if(sw)sw.classList.toggle('on',!!st[p[0]]); if(cd)cd.classList.toggle('off',!st[p[0]]);
     });
+    syncLtv(true);
     drawSrv();
-    /* v1.15.81: সব-চিপ-সারি+সেগমেন্ট-রিড্র (Reset-এর-পরে দৃশ্য=স্টেট) */
     chipDraws.forEach(function(f){try{f();}catch(e){}});
     [].forEach.call(document.querySelectorAll('#tab-tune .card'),function(c){
       var m=c.id && c.id.match(/^tune-(.+)$/);
       if(m&&st[m[1]]!==undefined&&c.querySelector('.fzone'))c.classList.toggle('off',!st[m[1]]);
     });
     if(!collapse)return;
-    /* v1.15.81: প্রসারিত-কার্ড-গুটিয়ে-ফেলা + টগল-লেবেল-সিঙ্ক (Reset-এর-পরে-আগের-খোলা-অবস্থা-আটকে-থাকত) */
     [['srvCard','srvTgl'],['rtCard','rtTgl'],['cjCard','cjTgl']].forEach(function(p){
       var c=$(p[0]),b=$(p[1]);if(c)c.classList.remove('open');if(b)b.textContent='Show \u25be';
     });
@@ -1113,10 +1690,10 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     fetch('/manifest.json',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(m){
       if(m&&m.version)$('ver').textContent='v'+m.version;
     }).catch(function(){$('ver').textContent='';});
-  }catch(e){/* fetch-নেই-এমন-এমবেডেড-কনটেক্সটে-নীরব */}
-  drawSrv(); /* v1.15.81: বুটে-সার্ভার-টাইল + RT-গ্রুপের-সারাংশ-আঁকা (আগে প্রথম-লোডে সব-টাইল-অনির্বাচিত-দেখাত) */
+  }catch(e){}
+  drawSrv();
   rebuild();
-  window.__cfg={st:st,rebuild:rebuild,preview:preview,SRVS:SRVS,SRC:SRC,CAPS:CAPS,SUBS:SUBS,counts:counts,summary:summary}; /* ডিবাগ/সাপোর্ট-হ্যান্ডেল */
+  window.__cfg={st:st,rebuild:rebuild,SRVS:SRVS,SRC:SRC,NEXA_SRCS:NEXA_SRCS,TEXA_SRCS:TEXA_SRCS,CAPS:CAPS,SUBS:SUBS,counts:counts,summary:summary};
 })();
 </script>
 </body>

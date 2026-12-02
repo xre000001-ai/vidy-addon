@@ -10,7 +10,7 @@ const ok = (cond, label) => { cond ? pass++ : fail++; console.log('   ' + (cond 
 const skip = label => console.log('   ~ SKIP ' + label + ' (coverage oscillates — MovieBox child off)');
 const b64u = o => Buffer.from(JSON.stringify(o)).toString('base64url');
 const cfgUrl = (c, path) => BASE + (Object.keys(c || {}).length ? '/cfg/' + b64u(c) : '') + path;
-const NAME_RE = /^\u25a5 (Auto|\d{3,4}) \u25a5$/;
+const NAME_RE = /^\u25a5 (Auto|Unknown|\d{3,4}) \u25a5$/;
 const SERVER_WORDS = ['miami', 'boise', 'atlanta', 'phoenix', 'dallas', 'austin', 'seattle', 'delhi', 'munich', 'paris', 'orlando', 'reno', 'oakland', 'vegas', 'cancun', 'tampa', 'nashville', 'chicago'];
 const audioOf = c => { // ★ v1.27.11: টেইল-লাইনে-ভুল না পড়তে \u2318 লাইনটাই খুঁজি; "\u2022 সার্ভার" লেজ বাদ
   const L = String(c.description || '').split('\n');
