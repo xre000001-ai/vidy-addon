@@ -461,7 +461,7 @@ function create(options = {}) {
           if (expected && head.imdb && expected !== head.imdb) continue;
           const jobs = [];
           stat.stage = 'discover+resolve';
-          const p = await post(head.url, Math.min(Math.max(0, 4200 - head.ms), left()), f => schedule(f, head.imdb, jobs), head, accept);
+          const p = await post(head.url, Math.min(5500, left()), f => schedule(f, head.imdb, jobs), head, accept);
           await identityGate;
           if (finished || controller.signal.aborted) return;
           if (expected && p.imdb && expected !== p.imdb) continue;

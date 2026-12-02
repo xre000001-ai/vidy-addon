@@ -3587,10 +3587,10 @@ const MLS_PXA = (process.env.MLSPXA ? process.env.MLSPXA.split(',').filter(Boole
 // ★ v1.28.38 (ইউজার-নির্দেশ: "bd location er proxy naw"): **বাংলাদেশি প্রক্সি-পুল** — proxyscrape/geonode/
 //   proxifly-এর country=BD তালিকা স্ক্র্যাপ করে mlsbd.co-তে যাচাই করা (ip-api-তে countryCode=BD)।
 //   ৪টি ২/৩ বার সফল (৩.০–৬.১সে) — ধীর, কিন্তু **আলাদা IP-রেঞ্জ** ⇒ CF-রেট-লিমিটে সুবিধা।
-const MLS_PXBD = (() => {
+let MLS_PXBD = (() => {
   try {
     const d = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, 'mls_px_bd.json'), 'utf8'));
-    return (d.good || []).concat(d.backup || []);
+    return [...new Set((d.good || []).concat(d.backup || []).map(String).filter(Boolean))];
   } catch (e) { return []; }
 })();
 let mlsBdTurn = 0;
@@ -3642,6 +3642,102 @@ try {
   }
 } catch (e) { }
 const MLS_PX_BD_SET = new Set(MLS_PXBD.map(String));
+let MLS_BD_REFRESH_AT = 0, MLS_BD_REFRESH_FLIGHT = null;
+async function mlsRefreshBdPool(force) {
+  if (!force && MLS_BD_REFRESH_AT && Date.now() - MLS_BD_REFRESH_AT < 15 * 60e3 && mlsPxBest(1, true).length) return MLS_PXBD;
+  if (MLS_BD_REFRESH_FLIGHT) return MLS_BD_REFRESH_FLIGHT;
+  MLS_BD_REFRESH_FLIGHT = (async () => {
+    const cands = new Set();
+    const feeds = [
+      { url: 'https://proxylist.geonode.com/api/proxy-list?limit=60&page=1&sort_by=lastChecked&sort_type=desc&country=BD', kind: 'geonode' },
+      { url: 'https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/countries/BD/data.json', kind: 'proxifly' },
+      { url: 'https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&country=BD&timeout=6000', kind: 'lines' }
+    ];
+    await Promise.all(feeds.map(async f => {
+      try {
+        const r = await fetch(f.url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000) });
+        if (!r.ok) return;
+        const txt = await r.text();
+        if (f.kind === 'proxifly') {
+          const arr = JSON.parse(txt);
+          for (const x of (Array.isArray(arr) ? arr : [])) {
+            if (x && x.proxy && /^(http|https|socks4|socks5)$/i.test(String(x.protocol || ''))) cands.add(String(x.proxy).replace(/^https:\/\//i, 'http://'));
+          }
+        } else if (f.kind === 'lines') {
+          for (const line of txt.split(/\r?\n/)) {
+            const s = line.trim();
+            if (/^\d+\.\d+\.\d+\.\d+:\d+$/.test(s)) cands.add('http://' + s);
+          }
+        } else if (f.kind === 'geonode') {
+          const j = JSON.parse(txt);
+          for (const x of ((j && j.data) || [])) {
+            if (!x || !x.ip || !x.port) continue;
+            for (const p of (x.protocols || [])) {
+              if (/^(http|https|socks4|socks5)$/i.test(String(p))) cands.add(String(p).toLowerCase().replace(/^https$/, 'http') + '://' + x.ip + ':' + x.port);
+            }
+          }
+        }
+      } catch (_) {}
+    }));
+    for (const old of MLS_PXBD) if (old) cands.add(String(old));
+    const list = [...cands].slice(0, 90);
+    const probeUrl = MLS_BASE + '/wp-json/wp/v2/posts?per_page=3&_fields=id,title,link';
+    const good = [];
+    let idx = 0;
+    const worker = async () => {
+      while (idx < list.length) {
+        const px = list[idx++];
+        const t0 = Date.now();
+        const cu = await mlsCurl(probeUrl, { ms: 5000, json: true, proxy: px }).catch(() => null);
+        if (cu && cu.st >= 200 && cu.st < 400 && mlsOkJsonStrict(cu.body)) {
+          const ms = Date.now() - t0;
+          good.push({ px, ms });
+          MLS_PX_BD_SET.add(px);
+          mlsPxRec(px, true, ms);
+          if (!MLS_PX_CANDS.includes(px)) MLS_PX_CANDS.unshift(px);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(20, Math.max(1, list.length)) }, worker));
+    good.sort((a, b) => a.ms - b.ms);
+    if (good.length) {
+      const top = good.map(x => x.px);
+      MLS_PXBD = top;
+      try {
+        require('fs').writeFileSync(require('path').join(__dirname, 'mls_px_bd.json'),
+          JSON.stringify({ ts: Date.now(), good: top.slice(0, 12), backup: top.slice(12, 30) }, null, 2));
+      } catch (_) {}
+      mlsPxSave(true);
+    }
+    MLS_BD_REFRESH_AT = Date.now();
+    if (DBG) console.error('[mlsbd-px] refreshed good=' + good.length + '/' + list.length);
+    return MLS_PXBD;
+  })().finally(() => { MLS_BD_REFRESH_FLIGHT = null; });
+  return MLS_BD_REFRESH_FLIGHT;
+}
+let MLS_AUTO_INDEX_FLIGHT = null, MLS_AUTO_INDEX_AT = 0;
+async function mlsAutoIndex() {
+  if (process.env.MLS_INDEX === '0' || MLS_AUTO_INDEX_FLIGHT) return MLS_AUTO_INDEX_FLIGHT || 0;
+  if (MLS_AUTO_INDEX_AT && Date.now() - MLS_AUTO_INDEX_AT < 15 * 60e3) return 0;
+  MLS_AUTO_INDEX_FLIGHT = (async () => {
+    let added = 0;
+    const rt = require('./tools/mls-index-lab/runtime_index');
+    const maxPages = Math.max(1, Math.min(4, Number(process.env.MLS_AUTO_INDEX_PAGES || 2)));
+    for (let page = 1; page <= maxPages; page++) {
+      const u = MLS_BASE + '/wp-json/wp/v2/posts?per_page=30&page=' + page + '&_fields=id,title,link,date,content';
+      const r = await mlsGet(u, { ms: 15000, json: true }).catch(() => null);
+      if (!r || !r.body) break;
+      let arr = [];
+      try { arr = JSON.parse(r.body); } catch (_) { arr = []; }
+      if (!Array.isArray(arr) || !arr.length) break;
+      added += rt.ingest(arr);
+    }
+    MLS_AUTO_INDEX_AT = Date.now();
+    if (DBG) console.error('[mls-index] auto-synced new_or_updated=' + added + ' total=' + rt.stats().posts);
+    return added;
+  })().catch(() => 0).finally(() => { MLS_AUTO_INDEX_FLIGHT = null; });
+  return MLS_AUTO_INDEX_FLIGHT;
+}
 let mlsPxSaveAt = 0;
 function mlsPxSave(force) {
   if (!force && Date.now() - mlsPxSaveAt < 60000) return; mlsPxSaveAt = Date.now();
@@ -3950,6 +4046,9 @@ async function mlsGetRaw(u, opt) {
       }
       if (DBG) console.error('[mlsd] ' + host0 + ' curl-ব্যর্থ ' + ((cu && cu.st) || 0) + ' @' + (Date.now() - t1) + 'ms');
     }
+    if (!mlsPxBest(1, true).length && (!MLS_BD_REFRESH_AT || Date.now() - MLS_BD_REFRESH_AT > 15 * 60e3)) {
+      mlsRefreshBdPool(false).catch(() => {});
+    }
     const race = [];
     const addRace = (tag, fn) => race.push(new Promise(res => fn().then(b => res(b ? (typeof b === 'string' ? { tag:tag, body:b, url:u } : { tag:tag, body:b.body, url:b.url || u }) : null)).catch(() => res(null))));
     // Direct curl with Chrome TLS passes mlsbd.co Cloudflare in <1s on many egresses; run in parallel with px & reader.
@@ -4080,7 +4179,9 @@ async function mlsContent(list, ms, px) {
       let d = null;
       try { d = JSON.parse(r.body); } catch (e) { d = null; }
       if (!d) return null;
-      return { id: x.id, title: x.title || mlsEnt((d.title && d.title.rendered) || ''), html: mlsEnt((d.content && d.content.rendered) || ''), link: d.link || x.url || '', date: '' };
+      const out = { id: x.id, title: x.title || mlsEnt((d.title && d.title.rendered) || ''), html: mlsEnt((d.content && d.content.rendered) || ''), link: d.link || x.url || '', date: d.date || '' };
+      try { if (out.html) require('./tools/mls-index-lab/runtime_index').ingest([out]); } catch (_) {}
+      return out;
     }).catch(() => null));
   return (await Promise.all(jobs)).filter(Boolean);
 }
@@ -4099,7 +4200,9 @@ async function mlsPosts(names, ms, px) {
   const one = q => mlsGet(MLS_BASE + '/wp-json/wp/v2/posts?search=' + encodeURIComponent(q) + '&per_page=10&_fields=id,title,content,date,link', { ms: Math.max(1800, ms), json: true, proxy: px })
     .then(r => {
       let arr = []; try { arr = JSON.parse(r.body); } catch (e) { arr = []; }
-      return (Array.isArray(arr) ? arr : []).map(p => ({ id: p.id, title: mlsEnt((p.title && p.title.rendered) || ''), html: mlsEnt((p.content && p.content.rendered) || ''), link: p.link || '', date: p.date || '' }));
+      const out = (Array.isArray(arr) ? arr : []).map(p => ({ id: p.id, title: mlsEnt((p.title && p.title.rendered) || ''), html: mlsEnt((p.content && p.content.rendered) || ''), link: p.link || '', date: p.date || '' }));
+      try { if (out.length) require('./tools/mls-index-lab/runtime_index').ingest(out); } catch (_) {}
+      return out;
     }).catch(() => []);
   return await new Promise(res => {                       // ★ v1.28.19: সমান্তরাল
     let n = 0, done = false;
@@ -4403,12 +4506,7 @@ function mlsGdFilePage(link, ms) {
     if(!m || u.search || u.hash) return mlsGet(key,{ms:budget,accept:acceptGdTitle});
     const isDeadMirror = /^gdflix\.life$/i.test(u.hostname);
     const altFileUrl = 'https://new10.gdflix.io/file/' + m[1];
-    const file = isDeadMirror
-      ? mlsGet(altFileUrl, { ms: budget, accept: acceptGdTitle })
-      : Promise.any([
-          mlsGet(key, { ms: budget, accept: acceptGdTitle }).then(r => { if (!r || !acceptGdTitle(r.body)) throw Error('bad'); return r; }),
-          mlsGet(altFileUrl, { ms: budget, accept: acceptGdTitle }).then(r => { if (!r || !acceptGdTitle(r.body)) throw Error('bad'); return r; })
-        ]).catch(() => mlsGet(altFileUrl, { ms: budget, accept: acceptGdTitle }));
+    const file = mlsGet(isDeadMirror ? altFileUrl : key, { ms: budget, accept: acceptGdTitle });
     const cloud='https://new10.gdflix.io/cloud/'+String(Date.now()).slice(0,10)+'/'+m[1];
     let cp=MLS_GD_CLOUD_FLIGHT.get(m[1]);
     if(!cp) {
@@ -4445,7 +4543,7 @@ async function mlsGdOnce(fileUrl, ms, resume) {
     const pv = await mlsProve(readyVideo, 2400);
     if (pv && pv.ok) return {ok:true,direct:readyVideo,size:pv.size||0,ct:pv.ct||'',route:'cloud-resume-fast'};
   }
-  let direct = grab(body, /https:\/\/cloud-dl\.[a-z0-9]+\.workers\.dev\/[^\s"'<>\\]+/i)
+  let direct = grab(body, /https:\/\/(?:cloud-dl|speed-dl)\.[a-z0-9]+\.workers\.dev\/[^\s"'<>\\]+/i)
     || grab(body, /https:\/\/pub-[a-z0-9]+\.r2\.dev\/[^\s"'<>\\]+/i);
   if (direct) {                                    // ইনলাইন-লিংক থাকলে সরাসরি
     const pv = await mlsProve(direct, 2400);
@@ -7797,10 +7895,10 @@ function hmCard(T, epLine, h, url, fn) {
 }
 function hmForegroundWindow() {
   // HindMovie alone may use the spare room inside the existing 12s route cap.
-  // Keep at least 1.5s for final labels/serialization; never raise global SCUT.
+  // Keep inside SCUT/DDL margin so it never drags outer /stream past ~9.5s.
   const outer = Number(process.env.SDL || 12000), requested = Number(process.env.HM_WINDOW_MS);
-  const ceiling = Math.max(0, Math.min(10800, (Number.isFinite(outer) ? outer : 12000) - 1500));
-  return Math.min(ceiling, Number.isFinite(requested) && requested > 0 && requested <= 10800 ? requested : 10500);
+  const ceiling = Math.max(0, Math.min(9300, (Number.isFinite(outer) ? outer : 12000) - 1500));
+  return Math.min(ceiling, Number.isFinite(requested) && requested > 0 && requested <= 9300 ? requested : 9200);
 }
 function hmPFor(type, id, season, episode, req, cfg, requestStart, metadataP, titleP) {
   if (cfg && cfg.hm === 0) return null;
@@ -9186,22 +9284,28 @@ async function mlbdMirrorOnce(force) {
   // যাচাই-করা মিরর ৩ ঘণ্টা; শুধু-seed (WEAK) ১০ মিনিট — নইলে মৃত-বেস আটকে থাকত
   if (!force && MLBD_BASE && Date.now() - MLBD_BASE_TS < (MLBD_BASE_WEAK ? 10 * 60e3 : 3 * 3600e3)) return MLBD_BASE;
   let weakSeed = '';
-  for (const seed of MLBD_SEEDS) {
-    let r = null;
-    try { r = await mlbdGet(seed, { ms: 4500 }); } catch (e) { continue; }
-    if (!r || r.st !== 200 || !r.body) continue;
-    const cands = [...new Set((r.body.match(/https:\/\/[a-z0-9]{4,12}\.movielinkbd\.[a-z]{2,6}/gi) || []))].slice(0, 4);
-    for (const c of cands) {                          // ঘোষিত-মিরর: **যাচাই করে** নিই
-      try { const t = await mlbdGet(c + '/', { ms: 3500, body: false }); if (t.st === 200) { MLBD_BASE = require('./tools/mlbd-index/proxy_validation.cjs').canonicalMirror(t.url || c,c); MLBD_BASE_TS = Date.now(); MLBD_BASE_WEAK = false; if (DBG) console.error('[mlbd] base=' + c); return MLBD_BASE; } } catch (e) { }
+  const probeSeed = async seed => {
+    const r = await mlbdGet(seed, { ms: 3800 }).catch(() => null);
+    if (!r || r.st !== 200 || !r.body) throw Error('seed-fail');
+    const cands = [...new Set((r.body.match(/https:\/\/[a-z0-9]{4,12}\.movielinkbd\.[a-z]{2,6}/gi) || []))].slice(0, 3);
+    if (cands.length) {
+      const winner = await Promise.any(cands.map(async c => {
+        const t = await mlbdGet(c + '/', { ms: 3200, body: false }).catch(() => null);
+        if (!t || t.st !== 200) throw Error('cand-fail');
+        return require('./tools/mlbd-index/proxy_validation.cjs').canonicalMirror(t.url || c, c);
+      })).catch(() => '');
+      if (winner) return { base: winner, weak: false };
     }
-    // The apex can be a landing page that returns popular results for every
-    // search. Do not stop discovery just because that page answered HTTP 200.
-    // Prefer an actual redirected mirror, or continue probing the other seeds.
     const canonical = require('./tools/mlbd-index/proxy_validation.cjs').canonicalMirror(r.url || '', '');
-    if (canonical && canonical !== new URL(seed).origin) {
-      MLBD_BASE=canonical; MLBD_BASE_TS=Date.now(); MLBD_BASE_WEAK=false; return MLBD_BASE;
-    }
-    if (!weakSeed) weakSeed=seed.replace(/\/$/, '');
+    if (canonical && canonical !== new URL(seed).origin) return { base: canonical, weak: false };
+    if (!weakSeed) weakSeed = seed.replace(/\/$/, '');
+    throw Error('seed-weak');
+  };
+  const found = await Promise.any(MLBD_SEEDS.map(probeSeed)).catch(() => null);
+  if (found && found.base) {
+    MLBD_BASE = found.base; MLBD_BASE_TS = Date.now(); MLBD_BASE_WEAK = !!found.weak;
+    if (DBG) console.error('[mlbd] base=' + MLBD_BASE);
+    return MLBD_BASE;
   }
   if (MLBD_BASE && !MLBD_BASE_WEAK) return MLBD_BASE;
   if (weakSeed) { MLBD_BASE=weakSeed; MLBD_BASE_TS=Date.now(); MLBD_BASE_WEAK=true; }
@@ -10004,18 +10108,23 @@ async function hdSearch(imdb, title, year, ms) { // → {url, title} | null
   // ★ v1.27.3: search.php ব্যর্থ ⇒ সাইটম্যাপ (সাইটে পোস্ট থাকলেও সার্চ-ইনডেক্সে থাকে না)
   const key = 'q:' + (imdb || String(title || '').toLowerCase());
   const c = hdCached(HD_S, key); if (c) return c;
-  await hdResolveBase().catch(() => HD_BASE);
+  const oldBase = HD_BASE;
+  const baseP = hdResolveBase().catch(() => HD_BASE);
   let docs = [];
+  const _rImdb = imdb ? hdApiSearch(imdb, 6, ms).catch(() => []) : null;
   const _rTitle = title ? hdApiSearch(String(title).trim(), 14, ms).catch(() => []) : null;
+  await baseP;
   if (imdb) { // ① IMDb-নির্ভুল (ইনডেক্সে imdb_id আছে)
-    const docs0 = await hdApiSearch(imdb, 6, ms).catch(() => []);
+    let docs0 = _rImdb ? await _rImdb : [];
+    if (!docs0.length && HD_BASE !== oldBase) docs0 = await hdApiSearch(imdb, 6, ms).catch(() => []);
     const _tOk = d => hdTitleOk(d && (d.post_title || d.title), title);
     docs = docs0.filter(d => d && String(d.imdb_id || '') === imdb && _tOk(d));
     if (!docs.length) docs = docs0.filter(d => d && _tOk(d) && String(d.imdb_id || '') === imdb);
   }
   if (!docs.length && title) { // ② টাইটেল + বছর-মিল (ভুল-টাইটেল নয়)
     const T = String(title).trim();
-    const docsRaw = _rTitle ? await _rTitle : await hdApiSearch(T, 14, ms).catch(() => []);
+    let docsRaw = _rTitle ? await _rTitle : await hdApiSearch(T, 14, ms).catch(() => []);
+    if (!docsRaw.length && HD_BASE !== oldBase) docsRaw = await hdApiSearch(T, 14, ms).catch(() => []);
     const norm = z => String(z || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     const tn = norm(T), y = String(year || '').slice(0, 4);
     docs = docsRaw.filter(d => {
@@ -12682,7 +12791,7 @@ async function m4uMhStreams(tmdbId, title, type, s, e, origin, maxh, opts) {
   const isS = type === 'series';
   if (!tmdbId && !String(title || '').trim()) return [];
   const nameP = String(title || '').trim() ? Promise.resolve(String(title).trim()) : nameForTmdb(tmdbId, isS ? 'tv' : 'movie').catch(() => '');
-  const Y = await skyYear(tmdbId, isS).catch(() => 0);
+  const yP = skyYear(tmdbId, isS).catch(() => 0);
   const T = await nameP;
   if (!T) return [];
   const nk = 'mh:' + String(tmdbId || T) + ':' + (isS ? (s || 1) + ':' + (e || 1) : 'm');
@@ -12704,6 +12813,7 @@ async function m4uMhStreams(tmdbId, title, type, s, e, origin, maxh, opts) {
     } catch (e2) { if (DBG) console.error('[mh] search-err ' + String(e2 && e2.message).slice(0, 50)); }
     if (posts.length) { if (MH_S.size > 80) MH_S.clear(); MH_S.set(q, { ts: Date.now(), posts: posts }); }
   }
+  const Y = await yP;
   const cands = posts.length ? m4uHPickAll(posts, T, Y, isS ? (s || 1) : 0).slice(0, 2) : [];
   if (!cands.length) { if (posts.length) MH_NEG.set(nk, Date.now()); return []; }
   const cards = opts && opts.cards || [];
@@ -12823,7 +12933,7 @@ async function m4uTdStreams(tmdbId, title, type, s, e, origin, maxh, opts) {
   const isS = type === 'series';
   if (!tmdbId && !String(title || '').trim()) return [];
   const nameP = String(title || '').trim() ? Promise.resolve(String(title).trim()) : nameForTmdb(tmdbId, isS ? 'tv' : 'movie').catch(() => '');
-  const Y = await skyYear(tmdbId, isS).catch(() => 0);
+  const yP = skyYear(tmdbId, isS).catch(() => 0);
   const T = await nameP;
   if (!T) return [];
   const nk = String(tmdbId || T) + ':' + (isS ? (s || 1) : 'm');
@@ -12853,6 +12963,7 @@ async function m4uTdStreams(tmdbId, title, type, s, e, origin, maxh, opts) {
     if (posts.length) { if (M4U_TD_S.size > 80) M4U_TD_S.clear(); M4U_TD_S.set(q, { ts: Date.now(), posts: posts }); }
   }
   if (DBG) console.error('[m4utd] search-total "' + T + '" n=' + posts.length + ' @' + (Date.now() - T0) + 'ms');
+  const Y = await yP;
   let cands = posts.length ? m4uHPickAll(posts, T, Y, isS ? (s || 1) : 0).slice(0, 2) : [];
   M4U_TD_LAST.found = cands.length > 0; M4U_TD_LAST.ts = Date.now();   // ★ v1.34.3
   // ★ v1.34.7: সার্চই ব্যর্থ (st≠200 ⇒ st=0/429/CF) হলে **নেগেটিভ ক্যাশ নয়** — মাপা: একবারের
@@ -21051,6 +21162,12 @@ setInterval(() => { nxBenchHealth(); }, 15000).unref();
   if (!NEXBASE) NEXBASE = await startEmbeddedNx();
   nxBenchHealth(); // v1.15.13: বুটেই-জানি (৬০সে-অপেক্ষা-নয়)
   server.listen(PORT, '0.0.0.0', () => console.log('[vidy] ' + VERSION + ' on :' + PORT + ' | pool=' + POOL.length + (NEXBASE ? ' | moviebox embedded' : '')));
+  setTimeout(() => { hdResolveBase().catch(() => {}); mlbdMirror().catch(() => {}); }, 800).unref();
+  setInterval(() => { hdResolveBase().catch(() => {}); mlbdMirror(true).catch(() => {}); }, 3 * 3600e3).unref();
+  setTimeout(() => { mlsAutoIndex().catch(() => {}); }, 1800).unref();
+  setTimeout(() => { mlsRefreshBdPool(true).then(() => { if (!require('./tools/mls-index-lab/runtime_index').stats().overlay) return mlsAutoIndex(); }).catch(() => {}); }, 2500).unref();
+  setInterval(() => { mlsRefreshBdPool(false).catch(() => {}); }, 20 * 60e3).unref();
+  setInterval(() => { mlsAutoIndex().catch(() => {}); }, 30 * 60e3).unref();
   // ★ v1.27.8: HDHub4u সাইটম্যাপ-ইনডেক্স বুটেই টানি (২.৩MB, ~১–৩সে) — নইলে প্রথম সিরিজ-রিকোয়েস্টে
   //   ১২সে রুট-ডেডলাইনে কাটা পড়ে (মাপা: sitemap fetch-এর কারণে hd ফিরত না-ও পারে)। প্রতি ৬ঘণ্টায় রিফ্রেশ।
   setTimeout(() => { hdSmUrls().then(n => { if (DBG) console.error('[hdsm] boot ' + (n && n.length)); }).catch(() => {}); }, 1500).unref();

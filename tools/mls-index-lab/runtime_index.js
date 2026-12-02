@@ -3,14 +3,89 @@
 const {find}=require('./lookup');
 const repo='xre000001-ai/vidy-addon';
 let current=null,inflight=null,lastAttempt=0,lastError="";
+let overlayRows=[],overlayPath='';
+
+function ent(s){
+ return String(s||'').replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(+n)).replace(/&#x([0-9a-f]+);/gi,(_,h)=>String.fromCodePoint(parseInt(h,16))).replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#039;/g,"'");
+}
+function extractSav(html){
+ const h=String(html||''),out=[],seen=new Set();
+ const add=(u0,txt,ctx)=>{
+  const u=ent(u0);
+  const mm=/(?:^|\/\/)(?:www\.)?(savelinks\.me|joya9links\.com)\/view\/([A-Za-z0-9]+)(?:[/?#]|$)/i.exec(u);
+  if(!mm)return;
+  const host=mm[1].toLowerCase(),id=mm[2],key=host+'/'+id;
+  if(seen.has(key))return;seen.add(key);
+  const T=String(txt||'');
+  let q=(/(\d{3,4})\s*p\b/i.exec(T)||[])[1];
+  if(!q&&/\b(4k|2160|uhd)\b/i.test(T))q=2160;
+  let ep=0,ep_end=0;
+  const C=String(ctx||'');
+  const em=[...C.matchAll(/(?<![A-Za-z0-9])(?:episode|epi|ep|e)\s*[-_.: ]?\s*0*(\d{1,4})(?:\s*[-–]\s*(?:e|ep)?0*(\d{1,4}))?(?![0-9])/gi)];
+  if(em.length){const last=em[em.length-1];ep=+last[1];ep_end=+(last[2]||last[1]);if(!(ep>0&&ep<3000&&ep_end>=ep&&ep_end<3000))ep=ep_end=0;}
+  out.push({id,page:'https://'+host+'/view/'+id,q:q?+q:0,ep,ep_end});
+ };
+ const re=/<a\b[^>]*\bclass=['"][^'"]*\bDbtn\b[^'"]*['"][^>]*>([\s\S]{0,120}?)<\/a>/gi;
+ const re2=/<a\b[^>]*\bhref=['"]([^'"]+)['"][^>]*\bclass=['"][^'"]*\bDbtn\b[^'"]*['"][^>]*>([\s\S]{0,120}?)<\/a>/gi;
+ let m;
+ while((m=re.exec(h))){const tag=m[0],href=(/href=['"]([^'"]+)['"]/.exec(tag)||[])[1]||'';const ctx=h.slice(Math.max(0,m.index-400),m.index).replace(/<[^>]+>/g,' ');add(href,m[1].replace(/<[^>]+>/g,' ')+' '+tag.slice(0,160),ctx);}
+ while((m=re2.exec(h)))add(m[1],m[2].replace(/<[^>]+>/g,' '),h.slice(Math.max(0,m.index-400),m.index).replace(/<[^>]+>/g,' '));
+ if(!out.length){const r1=/href=['"]([^'"]*(?:savelinks\.me|joya9links\.com)\/view\/[^'"]+)['"]/gi;while((m=r1.exec(h)))add(m[1],'','');}
+ return out;
+}
+function normalizePost(p){
+ if(!p||!Number.isSafeInteger(Number(p.id)))return null;
+ const id=Number(p.id);
+ const rawTitle=p.title&&typeof p.title==='object'?p.title.rendered:p.title;
+ const title=ent(rawTitle||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
+ if(!title)return null;
+ const rawHtml=(p.content&&typeof p.content==='object'?p.content.rendered:null)||p.html||'';
+ const sav=Array.isArray(p._sav)&&p._sav.length?p._sav.map(s=>({id:String(s.id||'').replace(/^joya9links\.com\//,''),page:String(s.id||'').startsWith('joya9links.com/')?'https://joya9links.com/view/'+String(s.id).split('/').pop():(s.page||'https://savelinks.me/view/'+s.id),q:Number(s.q)||0,ep:Number(s.ep)||0,ep_end:Number(s.ep_end)||0})).filter(s=>s.id):(Array.isArray(p.sav)&&p.sav.length?p.sav:extractSav(rawHtml));
+ if(!sav.length)return null;
+ return {id,title,url:String(p.link||p.url||''),date:String(p.date||''),sav};
+}
+function mergeOverlay(baseRows){
+ if(!overlayRows.length)return baseRows;
+ const byId=new Map();
+ for(const r of baseRows)if(r&&Number.isSafeInteger(r.id))byId.set(r.id,r);
+ for(const r of overlayRows)if(r&&Number.isSafeInteger(r.id))byId.set(r.id,r);
+ return [...byId.values()];
+}
 // Last known good immutable metadata snapshot: protects cold starts from GitHub outages.
 // It is discovery-only; signed playback links are never stored here.
 try {
  const fs=require('node:fs'),zlib=require('node:zlib'),path=require('node:path');
+ overlayPath=path.join(__dirname,'live_index_overlay.json');
+ try{
+  const ov=JSON.parse(fs.readFileSync(overlayPath,'utf8'));
+  if(Array.isArray(ov))overlayRows=ov.map(normalizePost).filter(Boolean).slice(-4000);
+ }catch(_){}
  const seed=JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname,'bootstrap.json.gz'))).toString('utf8'));
  if(seed.schema===1 && /^[a-f0-9]{40}$/.test(seed.sha||'') && Array.isArray(seed.rows) && seed.rows.length>=100 && seed.rows.every(r=>r && Number.isSafeInteger(r.id) && typeof r.title==='string' && Array.isArray(r.sav)))
-  current={rows:seed.rows,mirrors:seed.mirrors && typeof seed.mirrors==='object'?seed.mirrors:{},sha:seed.sha,at:0,bootstrap:true};
+  current={rows:mergeOverlay(seed.rows),mirrors:seed.mirrors && typeof seed.mirrors==='object'?seed.mirrors:{},sha:seed.sha,at:0,bootstrap:true};
 } catch (_) { /* Online load and live search still work without a local snapshot. */ }
+if(!current && overlayRows.length) current={rows:overlayRows.slice(),mirrors:{},sha:'overlay-only',at:0,bootstrap:true};
+
+function ingest(posts){
+ if(!Array.isArray(posts)||!posts.length)return 0;
+ let added=0;
+ const ovMap=new Map(overlayRows.map(r=>[r.id,r]));
+ const curMap=current?new Map(current.rows.map(r=>[r.id,r])):null;
+ for(const raw of posts){
+  const row=normalizePost(raw);if(!row)continue;
+  const prev=ovMap.get(row.id)||(curMap&&curMap.get(row.id));
+  if(prev && prev.sav.length===row.sav.length && prev.title===row.title)continue;
+  ovMap.set(row.id,row);
+  if(curMap)curMap.set(row.id,row);
+  added++;
+ }
+ if(!added)return 0;
+ overlayRows=[...ovMap.values()].sort((a,b)=>b.id-a.id).slice(0,4000);
+ if(curMap)current.rows=[...curMap.values()];
+ else current={rows:overlayRows.slice(),mirrors:{},sha:'overlay-only',at:Date.now(),bootstrap:true};
+ if(overlayPath)try{require('node:fs').writeFileSync(overlayPath,JSON.stringify(overlayRows));}catch(_){}
+ return added;
+}
 
 async function load(){
  const shaRes=await fetch('https://api.github.com/repos/'+repo+'/commits/mls-index-sandbox-data',{headers:{'User-Agent':'Vidy-MLSBD-Index','Accept':'application/vnd.github+json'},signal:AbortSignal.timeout(7000)});
@@ -28,7 +103,7 @@ async function load(){
  if(!mirrorData || typeof mirrorData!=='object' || Array.isArray(mirrorData) || (Number.isInteger(manifest.mirror_sets) && Object.keys(mirrorData).length!==manifest.mirror_sets))throw Error('incomplete mirror index');
  const mirrors=mirrorData;
  const rows=shards.flat();if(rows.some(r=>!r||!Number.isSafeInteger(r.id)||typeof r.title!=='string'||!Array.isArray(r.sav)))throw Error('invalid indexed post');
- current={rows,mirrors,sha,at:Date.now()};return current;
+ current={rows:mergeOverlay(rows),mirrors,sha,at:Date.now()};return current;
 }
 function start(){
  if(inflight || Date.now()-lastAttempt<(current && !current.bootstrap?120000:15000) || (current && Date.now()-current.at<300000))return inflight;
@@ -56,5 +131,5 @@ function mirror(id){
  if(!(out.gd.length||out.gdx.length||out.mcl.length))return null;
  out.hosts=[...new Set([...out.gd,...out.gdx,...out.mcl].map(u=>new URL(u).hostname))];return out;
 }
-function stats(){return {posts:current?current.rows.length:0,mirrors:current?Object.keys(current.mirrors||{}).length:0,revision:current?current.sha.slice(0,12):'',ageSeconds:current&&current.at?Math.round((Date.now()-current.at)/1000):null,bootstrap:!!(current&&current.bootstrap),loading:!!inflight,error:lastError};}
-module.exports={candidates,start,stats,mirror};
+function stats(){return {posts:current?current.rows.length:0,overlay:overlayRows.length,mirrors:current?Object.keys(current.mirrors||{}).length:0,revision:current?current.sha.slice(0,12):'',ageSeconds:current&&current.at?Math.round((Date.now()-current.at)/1000):null,bootstrap:!!(current&&current.bootstrap),loading:!!inflight,error:lastError};}
+module.exports={candidates,start,stats,mirror,ingest,extractSav};
