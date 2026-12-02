@@ -1703,58 +1703,85 @@ async function spoolCheck(k, px) { // এক নোড → ওই সোর্�
     return good;
   } catch (e) { spoolRec(k, px, false, 0); return false; }
 }
+const SPOOL_DISCOVERY_URLS = [
+  'https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/http.txt',
+  'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000',
+  'https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt',
+  'https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/http/data.txt',
+  'https://raw.githubusercontent.com/zloi-user/hideip.me/main/http.txt',
+];
+let SPOOL_DISCOVERY_CANDS = [], _spoolDiscoveredAt = 0, _spoolDiscoverBusy = false;
+async function spoolDiscoverFresh() {
+  if (_spoolDiscoverBusy) return;
+  const now = Date.now();
+  if (SPOOL_DISCOVERY_CANDS.length >= 400 && now - _spoolDiscoveredAt < 600000) return;
+  _spoolDiscoverBusy = true;
+  try {
+    const out = [], seen = new Set(SPOOL_DISCOVERY_CANDS);
+    for (const px of SPOOL_DISCOVERY_CANDS) out.push(px);
+    await Promise.all(SPOOL_DISCOVERY_URLS.map(async u => {
+      try {
+        const r = await fetch(u, { signal: AbortSignal.timeout(7000) });
+        if (!r.ok) return;
+        const txt = await r.text();
+        for (const m of txt.matchAll(/\b(\d{1,3}(?:\.\d{1,3}){3}:\d{2,5})\b/g)) {
+          if (!seen.has(m[1]) && out.length < 3000) { seen.add(m[1]); out.push(m[1]); }
+        }
+      } catch (_) {}
+    }));
+    if (out.length) { SPOOL_DISCOVERY_CANDS = out; _spoolDiscoveredAt = Date.now(); }
+  } catch (_) {} finally { _spoolDiscoverBusy = false; }
+}
 async function spoolTrain() {
   if (spoolBusy) return; spoolBusy = true;
   try {
-    // ★ v1.24.1 (মাপা: ডিপ্লয়ের পর প্রথম ~২ মিনিটে gateway 504 / ১৭সে উত্তর — বুট-ঝড়):
-    //   বুটের প্রথম ৯০সে কোনো ব্যাকগ্রাউন্ড ট্রেইনিং নয়।
-    if (process.uptime() < Number(process.env.SPBOOT || 30)) return;
-    const _serving = Date.now() - LAST_STREAM_AT < 3000;   // ★ v1.34.38: আগে ব্যস্ত থাকলেই পুরো চক্র বাদ ⇒ ট্র্যাফিকের সময় পুল কখনোই তাজা হতো না (মাপা fresh: hd=1, m4u=0)
-    // serving চললে নতুন-প্রার্থী যাচাই বাদ (phase-১ skip), কিন্তু reverify ছোট আকারে চলুক
-    // ১) তাজা-নোড কম হলে নতুন প্রার্থী **সমান্তরালে** যাচাই (লক্ষ্য ৯ নোড/সোর্স)
+    // Start active training quickly (5s) so all source pools warm up alongside Vidy.
+    if (process.uptime() < Number(process.env.SPBOOT || 5)) return;
+    const _serving = Date.now() - LAST_STREAM_AT < 3000;
+    if (!_serving) await spoolDiscoverFresh().catch(() => {});
     const sourceKeys = Object.keys(SRC_PROBE);
-    // Two source-level workers, each capped at 16 probes. Source cursor is
-    // shared synchronously, so they never take the same source in one cycle.
-    let remaining=sourceKeys.length;
-    const sourceWorker=async()=>{
-      while (!_serving && remaining>0) {
-        if (Date.now()-LAST_STREAM_AT<3000 || Date.now()<MMR_ACTIVE_UNTIL || INFLIGHT_STREAM>0) break;
+    let remaining = sourceKeys.length;
+    const lowFresh = sourceKeys.some(k => [...srcPool(k).values()].filter(e => spoolFresh(e) && !e.seeded).length < 6);
+    const sourceWorker = async () => {
+      while (!_serving && remaining > 0) {
+        if (Date.now() - LAST_STREAM_AT < 3000 || Date.now() < MMR_ACTIVE_UNTIL || INFLIGHT_STREAM > 0) break;
         remaining--;
-        const k=sourceKeys[spoolSourceCursor % sourceKeys.length];
-        spoolSourceCursor=(spoolSourceCursor+1)%sourceKeys.length;
-        const m=srcPool(k);
-        const fresh=[...m.values()].filter(e=>spoolFresh(e)&&!e.seeded).length;
-        if(fresh>=Number(process.env.SPMIN || 288))continue;
-        const cands=[],seen=new Set();
-        const add=px=>{if(px && !m.has(px) && !seen.has(px)){seen.add(px);cands.push(px)}};
-        for(const px of VIDY_OK.keys())add(px);
-        for(const c of POOL)if(PX_SITE.has(c.px))add(c.px);
-        for(const c of POOL)add(c.px);
-        for(const px of PX_RAW){if(cands.length>=600)break;add(px)}
-        const usable=cands.filter(px=>Date.now()-(SPOOL_TRIED.get(k+'|'+px)||0)>10*60*1000);
-        const size=process.uptime()<150?Number(process.env.SPBATCHBOOT || 8):Number(process.env.SPBATCH || 16);
-        const batch=usable.slice(0,Math.max(1,Math.min(16,size)));
-        if(!batch.length)continue;
-        const res=await Promise.all(batch.map(px=>spoolCheck(k,px)));
-        if(DBG)console.error('[spool] '+k+' tried='+batch.length+' ok='+res.filter(Boolean).length+' fresh='+[...srcPool(k).values()].filter(e=>spoolFresh(e)).length+'/'+SPOOL_TGT);
+        const k = sourceKeys[spoolSourceCursor % sourceKeys.length];
+        spoolSourceCursor = (spoolSourceCursor + 1) % sourceKeys.length;
+        const m = srcPool(k);
+        const fresh = [...m.values()].filter(e => spoolFresh(e) && !e.seeded).length;
+        if (fresh >= Number(process.env.SPMIN || 288)) continue;
+        const cands = [], seen = new Set();
+        const add = px => { if (px && !m.has(px) && !seen.has(px)) { seen.add(px); cands.push(px); } };
+        for (const px of VIDY_OK.keys()) add(px);
+        for (const c of POOL) if (PX_SITE.has(c.px)) add(c.px);
+        for (const c of POOL) add(c.px);
+        for (const px of SPOOL_DISCOVERY_CANDS) { if (cands.length >= 900) break; add(px); }
+        for (const px of PX_RAW) { if (cands.length >= 1200) break; add(px); }
+        const usable = cands.filter(px => Date.now() - (SPOOL_TRIED.get(k + '|' + px) || 0) > 10 * 60 * 1000);
+        const size = fresh < 8 ? Number(process.env.SPBATCHBOOT || 20) : Number(process.env.SPBATCH || 16);
+        const batch = usable.slice(0, Math.max(1, Math.min(20, size)));
+        if (!batch.length) continue;
+        const res = await Promise.all(batch.map(px => spoolCheck(k, px)));
+        if (DBG) console.error('[spool] ' + k + ' tried=' + batch.length + ' ok=' + res.filter(Boolean).length + ' fresh=' + [...srcPool(k).values()].filter(e => spoolFresh(e)).length + '/' + SPOOL_TGT);
       }
     };
-    await Promise.all(Array.from({length:Math.min(2,sourceKeys.length)},sourceWorker));
-    // ২) পুরোনো নোড পুনঃযাচাই — একবার-পাস করা নোড চিরকাল "verified" থাকে না
+    await Promise.all(Array.from({ length: Math.min(lowFresh ? 4 : 2, sourceKeys.length) }, sourceWorker));
+    // Reverify older verified entries
     const oldest = [];
-    const reverifyServing = _serving || Date.now()-LAST_STREAM_AT<3000 || INFLIGHT_STREAM>0 || Date.now()<MMR_ACTIVE_UNTIL;
+    const reverifyServing = _serving || Date.now() - LAST_STREAM_AT < 3000 || INFLIGHT_STREAM > 0 || Date.now() < MMR_ACTIVE_UNTIL;
     for (const [k, m] of SPOOL) {
-      if (!SRC_PROBE[k]) continue; // dynamic result keys have no active trainer
+      if (!SRC_PROBE[k]) continue;
       const arr = [...m.entries()].filter(([, e]) => (e.ok || 0) > 0 && !(e.ban > Date.now())).sort((a, b) => (a[1].checkAt || a[1].ts || 0) - (b[1].checkAt || b[1].ts || 0));
       for (const [px, e] of arr.slice(0, reverifyServing ? 2 : 4)) oldest.push([k, px, e.checkAt || e.ts || 0]);
     }
     oldest.sort((a, b) => a[2] - b[2]);
-    await Promise.all(oldest.slice(0, reverifyServing ? Number(process.env.SPREVS || 16) : Number(process.env.SPREV || 96)).map(([k, px]) => spoolCheck(k, px)));   // v1.34.38: serving-এ ছোট reverify
+    await Promise.all(oldest.slice(0, reverifyServing ? Number(process.env.SPREVS || 16) : Number(process.env.SPREV || 96)).map(([k, px]) => spoolCheck(k, px)));
     spoolSave();
   } finally { spoolBusy = false; }
 }
 spoolLoad();
-setTimeout(() => { spoolTrain(); setInterval(() => { spoolTrain(); }, Number(process.env.SPNI || 9000)).unref?.(); }, 45000).unref?.();   // v1.25.3: 8s -> 3s
+setTimeout(() => { spoolTrain(); setInterval(() => { spoolTrain(); }, Number(process.env.SPNI || 6000)).unref?.(); }, 5000).unref?.();
 // v1.25.3: source-pool junk pruning — a node with >=4 failures and no success is removed from that source pool
 setInterval(() => {
   try {
@@ -3786,11 +3813,28 @@ async function mlsPxCheck(px) {
   }
   mlsPxRec(px, false, 0); return false;
 }
+let _mlsDiscoverAt = 0;
+async function mlsPxDiscoverFresh() {
+  const now = Date.now();
+  if (now - _mlsDiscoverAt < 300000) return;
+  _mlsDiscoverAt = now;
+  const seen = new Set(MLS_PX_CANDS);
+  const add = px => {
+    const s = String(px || '').trim();
+    if (/^(?:(?:socks4|socks5h?|http):\/\/)?\d+\.\d+\.\d+\.\d+:\d+$/.test(s) && !seen.has(s) && MLS_PX_CANDS.length < 60000) {
+      seen.add(s); MLS_PX_CANDS.unshift(s);
+    }
+  };
+  for (const px of VIDY_OK.keys()) add(px);
+  for (const c of POOL) add(c.px);
+  for (const px of SPOOL_DISCOVERY_CANDS.slice(0, 600)) add(px);
+}
 async function mlsPxTrain() {
   if (mlsPxBusy || process.env.MLSPXTRAIN === '0') return; mlsPxBusy = true;
   try {
-    if (process.uptime() < 12) return;
+    if (process.uptime() < 10) return;
     if (Date.now() - LAST_STREAM_AT < 1500) return;                                  // সার্ভিং চললে ব্যাকগ্রাউন্ড-চাপ নয়
+    await mlsPxDiscoverFresh().catch(() => {});
     // Previously known entries were never rechecked: train skipped every key
     // already in the map, even after its success expired or it repeatedly failed.
     const now = Date.now();
@@ -4216,7 +4260,7 @@ async function mlsPosts(names, ms, px) {
 }
 
 // কড়া টাইটেল-মিল: নাম-টোকেন ≥৮৫% + বছর (পোস্টে বছর থাকলে অবশ্যই মিলবে)
-function mlsTitleOk(want, cand, year, lenient) {
+function mlsTitleOk(want, cand, year, lenient, yearTol) {
   const A = mlsNorm(want), C = mlsNorm(cand);
   if (!A || !C) return false;
   const toks = A.split(' ').filter(t => t.length > 1 && !/^(the|a|an|and|of|in|to|movie|series|part)$/.test(t));
@@ -4225,8 +4269,8 @@ function mlsTitleOk(want, cand, year, lenient) {
   if (hit / toks.length < 0.85) return false;
   const ys = (C.match(/\b(19\d\d|20\d\d)\b/g) || []).map(Number);
   if (!lenient && year && ys.length) {           // সিরিজে বছর-শিথিল (মাপা: Breaking Bad 2008 vs (2010–))
-    // ±১ বছর (রিলোডেড/রিরিলিজ) — মাপা: Pushpa 2 2024 vs সাইট 2025
-    const okY = ys.some(y => Math.abs(y - Number(year)) <= 1);
+    const tol = Number.isFinite(yearTol) ? yearTol : 1;
+    const okY = ys.some(y => Math.abs(y - Number(year)) <= tol);
     if (!okY) return false;
   }
   return true;
@@ -4921,7 +4965,7 @@ async function mlsTask(nameP, infoP, type, s, e, requestId) {
       if (anyMatch) { MLS_C.set(ck, { ts: Date.now(), posts: posts }); if (MLS_C.size > 300) _shrink(MLS_C, 0.5); }
     }
     const SE = Number(s || 1), EP = Number(e || 1);
-    const okPost = p => require('./tools/mls-index-lab/post_identity').postAllowed(p,type,requestId) && !(type === 'movie' && /\b(?:S\d{1,2}(?:E\d{1,4})?|Season\s*\d{1,2})\b/i.test(String(p.title||''))) && names.some(n => mlsTitleOk(n, p.title, year, type === 'series')) && (type !== 'series' || mlsEpOk(p.title, SE, EP) || (Array.isArray(p._sav) && new RegExp('(?:S0*' + SE + '(?:\\D|$))|(?:Season\\s*0*' + SE + '(?:\\D|$))', 'i').test(p.title) && p._sav.some(x => Number(x.ep)>0 && Number(x.ep)<=EP && Number(x.ep_end)>=EP)));
+    const okPost = p => require('./tools/mls-index-lab/post_identity').postAllowed(p,type,requestId) && !(type === 'movie' && /\b(?:S\d{1,2}(?:E\d{1,4})?|Season\s*\d{1,2})\b/i.test(String(p.title||''))) && names.some(n => mlsTitleOk(n, p.title, year, type === 'series', p._indexed ? 3 : 1)) && (type !== 'series' || mlsEpOk(p.title, SE, EP) || (Array.isArray(p._sav) && new RegExp('(?:S0*' + SE + '(?:\\D|$))|(?:Season\\s*0*' + SE + '(?:\\D|$))', 'i').test(p.title) && p._sav.some(x => Number(x.ep)>0 && Number(x.ep)<=EP && Number(x.ep_end)>=EP)));
         // ★ v1.29.1 (ইউজার: "onek stream pacchi na"): আগে মিলে-যাওয়া **২টি** পোস্টই যথেষ্ট ধরা হতো —
     //   এক পোস্টে শুধু 1080/480 আর অন্যটায় 2160/720 থাকলে দুটোই হারাত। এখন ৩টি পোস্টের sav-লিংক
     //   একসাথে (রেজলভ-চেইন কিন্তু এখনো savTop=৩ ⇒ সময় বাড়ে না, শুধু কোয়ালিটি-বিকল্প বাড়ে)।
@@ -4966,7 +5010,18 @@ async function mlsTask(nameP, infoP, type, s, e, requestId) {
       const epMatch = savList.filter(x => { const lo=Number(x.ep)||0, hi=Number(x.ep_end)||0; if (lo) return lo<=EP && (hi||lo)>=EP; return !/\bS\d{1,2}E\d{1,4}\s*[-–]\s*E?\d/i.test(String(x.p.title||'')) && mlsEpOk(x.p.title,SE,EP) && (/\bS\d{1,2}E\d/i.test(String(x.p.title||'')) || !savList.some(y=>y.p===x.p && Number(y.ep)>0)); });
       savList.length = 0; for (const x of epMatch) savList.push(x);
     }
-    for (let i=savList.length-1;i>=0;i--) if (Number(savList[i].q)>0 && Number(savList[i].q)<720) savList.splice(i,1);
+    // Strict 4K (2160) & FHD (1080) only; if neither exists, keep ONE highest lower quality.
+    const hiSav = savList.filter(x => Number(x.q) === 2160 || Number(x.q) === 1080);
+    if (hiSav.length) {
+      savList.length = 0;
+      for (const x of hiSav) savList.push(x);
+    } else if (savList.length) {
+      const qRank = q => q === 720 ? 3 : q === 480 ? 2 : q === 360 ? 1 : 0;
+      savList.sort((a, b) => qRank(Number(b.q) || 0) - qRank(Number(a.q) || 0));
+      const one = savList[0];
+      savList.length = 0;
+      if (one) savList.push(one);
+    }
     savList.sort((a, b) => (b.q || 0) - (a.q || 0));
     // ★ v1.28.34: আগে **প্রতি ক্যান্ডিডেটে ২টি** sav ⇒ এক টাইটেলে ৪টি sav-পেজ (**৪টি curl+প্রক্সি**) ⇒
     //   savelinks-এর CF রেট-লিমিটে ২টি ৪-৫সে নিত ⇒ CAP-এর আগে রুট শেষ হতো না (মাপা: sav=4 @8367ms ⇒ cards=0)।
@@ -8295,6 +8350,8 @@ async function mmVidrift(tmdbId, isSeries, s, e, ms) {
   //   (প্লেলিস্ট ও সেগমেন্ট গেটেড নয় — master রেফারার-সহ ২০০, আর সেগমেন্ট CloudFront-সাইনড।)
   const vh = { 'User-Agent': UA, Referer: VR_REF, Accept: 'text/html,application/xhtml+xml' };
   const vrValid = t => !!t && String(t).indexOf('orionStreams') >= 0;
+  const vCurl = mlsCurl(pageUrl, { ms: Math.min(4500, left()), referer: VR_REF })
+    .then(r => { const t = String((r && r.body) || ''); if (!vrValid(t)) throw new Error('vr-curl'); return t; });
   const vDirect = fetch(pageUrl, { headers: vh, signal: AbortSignal.timeout(Math.min(4500, left())) })
     .then(r => (r.ok ? r.text() : '')).then(t => { if (!vrValid(t)) throw new Error('vr-gate'); return t; });
   const vOwn = mmRacePool(pageUrl, 6, Math.min(6000, left()), vrValid).then(r => String((r && r.body) || ''));
@@ -8305,7 +8362,7 @@ async function mmVidrift(tmdbId, isSeries, s, e, ms) {
   const cHit = VR_PAGE.get(ckey);
   if (cHit && Date.now() - cHit.ts < 600000 && cHit.html && vrValid(cHit.html)) { html = cHit.html; VR_ST.cache++; }
   if (!html) {
-    html = await Promise.any([vDirect, vOwn, vShared]).catch(() => '');
+    html = await Promise.any([vCurl, vDirect, vOwn, vShared]).catch(() => '');
     if (!html && left() > 2500) {   // এক ড্র খালি গেলে আরেক ড্র (প্রক্সি-লটারি) — বাজেট থাকলে
       const vShare2 = racePool(pageUrl, 8, Math.min(7000, left()), 'mm-vidrift', vrValid, vh).then(r => String((r && r.body) || ''));
       const vOwn2 = mmRacePool(pageUrl, 8, Math.min(7000, left()), vrValid).then(r => String((r && r.body) || ''));

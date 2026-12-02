@@ -195,10 +195,33 @@ const MAXC = 400;
    nexa providers.nexa.mov ডেটাসেন্টার-IP-তে 429/403 দেয় ⇒ সব আপস্ট্রিম কল প্রথমে পুল-প্রোক্সি দিয়ে
    (CONNECT টানেল + TLS), ব্যর্থ হলে ডিরেক্টে। সেগমেন্ট-রিলেও একই পুল ⇒ ইউজার সরাসরি প্লে করে। */
 let PX = [];
-try {
-  const pf = path.join(__dirname, 'vidy_proxy_pool.json');
-  if (fs.existsSync(pf)) PX = JSON.parse(fs.readFileSync(pf, 'utf8')) || [];
-} catch (e) { PX = []; }
+let _pxReloadAt = 0;
+function loadNexaPool(force) {
+  const now = Date.now();
+  if (!force && now - _pxReloadAt < 60000) return;
+  _pxReloadAt = now;
+  const byPx = new Map();
+  const add = (px, ms) => {
+    const s = String(px || '').trim();
+    if (!/^\d+\.\d+\.\d+\.\d+:\d+$/.test(s)) return;
+    const prev = byPx.get(s);
+    if (!prev || (ms && ms < prev.ms)) byPx.set(s, { px: s, ms: Number(ms) || 2500 });
+  };
+  for (const fname of ['vidy_px_verified.json', 'vidy_proxy_pool.json', 'nexa_px_verified.json']) {
+    try {
+      const pf = path.join(__dirname, fname);
+      if (!fs.existsSync(pf)) continue;
+      const raw = JSON.parse(fs.readFileSync(pf, 'utf8'));
+      const arr = Array.isArray(raw) ? raw : (Array.isArray(raw && raw.good) ? raw.good : []);
+      for (const item of arr) {
+        if (typeof item === 'string') add(item, 2500);
+        else if (item && item.px) add(item.px, item.ms || 2500);
+      }
+    } catch (e) {}
+  }
+  if (byPx.size) PX = [...byPx.values()].sort((a, b) => a.ms - b.ms).slice(0, 600);
+}
+loadNexaPool(true);
 const PX_STAT = new Map();   // px → {ok,fail,ms}
 /* ইউজার-নিজের প্রোক্সি (রেসিডেন্সিয়াল/মোবাইল) — সবচেয়ে আগে চেষ্টা হয়:
    NEXA_RESI_PX="host:port:user:pass,host2:port2:u2:p2"  অথবা  "http://user:pass@host:port"   (কমা-বিভক্ত)
@@ -225,6 +248,7 @@ function pxRec(px, good, ms) {
   PX_STAT.set(px, h);
 }
 function pxRank() {
+  loadNexaPool(false);
   return PX.slice().sort((a, b) => {
     const x = PX_STAT.get(a.px) || { ok: 0, fail: 0, ms: a.ms || 3000 };
     const y = PX_STAT.get(b.px) || { ok: 0, fail: 0, ms: b.ms || 3000 };

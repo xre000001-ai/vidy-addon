@@ -33,6 +33,28 @@ function extractSav(html){
  if(!out.length){const r1=/href=['"]([^'"]*(?:savelinks\.me|joya9links\.com)\/view\/[^'"]+)['"]/gi;while((m=r1.exec(h)))add(m[1],'','');}
  return out;
 }
+function filterSavQuality(sav){
+ const items=Array.isArray(sav)?sav.filter(Boolean):[];
+ if(!items.length)return items;
+ const groups=new Map();
+ for(const x of items){
+  const k=(Number(x.ep)||0)+'|'+(Number(x.ep_end)||0);
+  if(!groups.has(k))groups.set(k,[]);
+  groups.get(k).push(x);
+ }
+ const rank=q=>q===720?3:q===480?2:q===360?1:0;
+ const out=[];
+ for(const grp of groups.values()){
+  const hi=grp.filter(x=>{const q=Number(x.q)||0;return q===2160||q===1080;});
+  if(hi.length){for(const x of hi)out.push(x);}
+  else{
+   let best=grp[0];
+   for(const x of grp)if(rank(Number(x.q)||0)>rank(Number(best.q)||0))best=x;
+   if(best)out.push(best);
+  }
+ }
+ return out;
+}
 function normalizePost(p){
  if(!p||!Number.isSafeInteger(Number(p.id)))return null;
  const id=Number(p.id);
@@ -40,7 +62,8 @@ function normalizePost(p){
  const title=ent(rawTitle||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
  if(!title)return null;
  const rawHtml=(p.content&&typeof p.content==='object'?p.content.rendered:null)||p.html||'';
- const sav=Array.isArray(p._sav)&&p._sav.length?p._sav.map(s=>({id:String(s.id||'').replace(/^joya9links\.com\//,''),page:String(s.id||'').startsWith('joya9links.com/')?'https://joya9links.com/view/'+String(s.id).split('/').pop():(s.page||'https://savelinks.me/view/'+s.id),q:Number(s.q)||0,ep:Number(s.ep)||0,ep_end:Number(s.ep_end)||0})).filter(s=>s.id):(Array.isArray(p.sav)&&p.sav.length?p.sav:extractSav(rawHtml));
+ const rawSav=Array.isArray(p._sav)&&p._sav.length?p._sav.map(s=>({id:String(s.id||'').replace(/^joya9links\.com\//,''),page:String(s.id||'').startsWith('joya9links.com/')?'https://joya9links.com/view/'+String(s.id).split('/').pop():(s.page||'https://savelinks.me/view/'+s.id),q:Number(s.q)||0,ep:Number(s.ep)||0,ep_end:Number(s.ep_end)||0})).filter(s=>s.id):(Array.isArray(p.sav)&&p.sav.length?p.sav:extractSav(rawHtml));
+ const sav=filterSavQuality(rawSav);
  if(!sav.length)return null;
  return {id,title,url:String(p.link||p.url||''),date:String(p.date||''),sav};
 }
@@ -117,7 +140,7 @@ async function candidates(names,year,type,season,episode,waitMs=1000){
  for(const name of names||[]){
   for(const r of find(current.rows,{name,year,type,season:Number(season||1),episode:Number(episode||1)}))byId.set(r.id,r);
  }
- return [...byId.values()].sort((a,b)=>b.id-a.id).slice(0,12).map(r=>({id:r.id,title:r.title,link:r.url,html:'',date:'',_sav:r.sav.filter(s=>!s.page || s.page==='https://savelinks.me/view/'+s.id || s.page==='https://joya9links.com/view/'+s.id).map(s=>({id:(String(s.page||'').startsWith('https://joya9links.com/view/')?'joya9links.com/':'')+s.id,q:Number(s.q)||0,ep:Number(s.ep)||0,ep_end:Number(s.ep_end)||0}))})).filter(p=>p._sav.length);
+ return [...byId.values()].sort((a,b)=>b.id-a.id).slice(0,12).map(r=>({id:r.id,title:r.title,link:r.url,html:'',date:'',_indexed:true,_sav:filterSavQuality(r.sav).filter(s=>!s.page || s.page==='https://savelinks.me/view/'+s.id || s.page==='https://joya9links.com/view/'+s.id).map(s=>({id:(String(s.page||'').startsWith('https://joya9links.com/view/')?'joya9links.com/':'')+s.id,q:Number(s.q)||0,ep:Number(s.ep)||0,ep_end:Number(s.ep_end)||0}))})).filter(p=>p._sav.length);
 }
 function mirror(id){
  const entry=current && current.mirrors && current.mirrors[id];

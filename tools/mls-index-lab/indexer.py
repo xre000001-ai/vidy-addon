@@ -121,16 +121,32 @@ def fetchmirror(id):
 def select_mirror_ids(rows,last,attempts,now,limit,retry_seconds=3600):
  # Failed/unsupported pages must not occupy every batch and starve later IDs.
  # Do not alter a last-good mirror when a refresh fails.
- seen=set();candidates=[]
+ # Prioritize 4K (2160) & FHD (1080) sav links, or 1 highest lower quality when neither exists.
+ seen=set();candidates=[];prio={}
+ qrank={2160:5,1080:4,720:3,480:2,360:1,0:0}
  for links in rows:
-  for l in json.loads(links):
+  parsed=json.loads(links)
+  groups={}
+  for l in parsed:
+   groups.setdefault((int(l.get('episode',0) or 0),int(l.get('episode_end',0) or 0)),[]).append(l)
+  chosen_items=[]
+  for grp in groups.values():
+   hi=[l for l in grp if int(l.get('quality',0) or 0) in (2160,1080)]
+   if hi: chosen_items.extend(hi)
+   elif any(int(l.get('quality',0) or 0)>0 for l in grp):
+    chosen_items.append(max(grp,key=lambda l:qrank.get(int(l.get('quality',0) or 0),0)))
+   else:
+    chosen_items.extend(grp)
+  for l in chosen_items:
    key=('joya9links.com/'+l['id']) if 'joya9links.com/' in l.get('url','') else l['id']
    if key in seen:continue
    seen.add(key)
    if key in last and now-last[key]<=86400:continue
    if key in attempts and now-attempts[key]<retry_seconds:continue
+   q=int(l.get('quality',0) or 0)
+   prio[key]=0 if q in (2160,1080) else (1 if q==720 else 2)
    candidates.append(key)
- candidates.sort(key=lambda x:(attempts.get(x,0),last.get(x,0)))
+ candidates.sort(key=lambda x:(attempts.get(x,0),prio.get(x,2),last.get(x,0)))
  return candidates[:max(0,limit)]
 
 def main():

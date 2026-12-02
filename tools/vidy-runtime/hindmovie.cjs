@@ -8,6 +8,16 @@ const { AsyncLocalStorage, AsyncResource } = require('node:async_hooks');
 const POOL_FILE = path.join(__dirname, '../../hm_proxy_pool.json');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36';
 const POOL = new Map(), COOKIES = new Map(), CURSOR = new Map();
+const VIDY_POOL_FILE = path.join(__dirname, '../../vidy_px_verified.json');
+const SRC_POOL_FILE = path.join(__dirname, '../../src_pools.json');
+const HM_QLISTS = [
+  'https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/http.txt',
+  'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000',
+  'https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt',
+  'https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/http/data.txt',
+];
+let _hmTrainBusy = false, _hmSaveAt = 0, _hmLastDiscoverAt = 0;
+const _hmCands = [];
 
 function capOf(url) {
   const h = new URL(url).hostname;
@@ -15,26 +25,129 @@ function capOf(url) {
     : /hshare\./i.test(h) ? 'hs' : /gdshine\./i.test(h) ? 'gd'
     : /boldb\.|hcloud\./i.test(h) ? 'bb' : 'site';
 }
+function poolSave(force) {
+  const now = Date.now();
+  if (!force && now - _hmSaveAt < 30000) return;
+  _hmSaveAt = now;
+  try {
+    const entries = [...POOL.entries()]
+      .filter(([, v]) => v && v.ok > 0)
+      .sort((a, b) => (b[1].ts || 0) - (a[1].ts || 0))
+      .slice(0, 600);
+    const out = Object.fromEntries(entries);
+    fs.writeFile(POOL_FILE + '.tmp', JSON.stringify(out), () => {
+      try { fs.renameSync(POOL_FILE + '.tmp', POOL_FILE); } catch (_) {}
+    });
+  } catch (_) {}
+}
+function ingestSeedPools() {
+  const now = Date.now();
+  const addPx = (px, ms) => {
+    if (!px || !/^\d+\.\d+\.\d+\.\d+:\d+$/.test(px)) return;
+    if (!POOL.has(px)) POOL.set(px, { ok: 1, ms: ms || 2500, ts: now - 3600000, cap: {}, bad: {} });
+    if (!_hmCands.includes(px)) _hmCands.push(px);
+  };
+  try {
+    const vp = JSON.parse(fs.readFileSync(VIDY_POOL_FILE, 'utf8'));
+    const arr = Array.isArray(vp) ? vp : (Array.isArray(vp && vp.good) ? vp.good : []);
+    for (const x of arr.slice(0, 200)) addPx(typeof x === 'string' ? x : x && x.px, x && x.ms);
+  } catch (_) {}
+  try {
+    const sp = JSON.parse(fs.readFileSync(SRC_POOL_FILE, 'utf8'));
+    for (const k of ['hm', 'hs', 'hc']) {
+      for (const [px, rec] of Object.entries((sp && sp[k]) || {})) {
+        if (rec && rec.ok > 0) addPx(px, rec.ms);
+      }
+    }
+  } catch (_) {}
+}
 function poolLoad() {
   try {
     const raw = JSON.parse(fs.readFileSync(POOL_FILE, 'utf8'));
     for (const [k, v] of Object.entries(raw)) if (v && v.ok > 0) POOL.set(k, { ...v });
   } catch (_) {}
+  ingestSeedPools();
   return POOL.size;
 }
 function poolPick(n, cap) {
-  const rows = [...POOL].filter(([, v]) => v.ok > 0 && Date.now() - v.ts < 7 * 86400000 && ((v.bad || {})[cap] || 0) < 3);
-  rows.sort((a, b) => Number(!!(b[1].cap || {})[cap]) - Number(!!(a[1].cap || {})[cap]) || (a[1].ms || 99999) - (b[1].ms || 99999));
+  const now = Date.now();
+  const fresh = [...POOL].filter(([, v]) => v.ok > 0 && now - (v.ts || 0) < 2 * 86400000 && ((v.bad || {})[cap] || 0) < 3);
+  const rows = fresh.length >= 6 ? fresh : [...POOL].filter(([, v]) => v.ok > 0 && now - (v.ts || 0) < 30 * 86400000 && ((v.bad || {})[cap] || 0) < 3);
+  rows.sort((a, b) => Number(!!(b[1].cap || {})[cap]) - Number(!!(a[1].cap || {})[cap]) || (b[1].ts || 0) - (a[1].ts || 0) || (a[1].ms || 99999) - (b[1].ms || 99999));
   const proven = rows.filter(([, v]) => (v.cap || {})[cap]);
   const best = (proven.length ? proven : rows).slice(0, 12);
   const offset = (CURSOR.get(cap) || 0) % Math.max(1, best.length);
   CURSOR.set(cap, offset + n);
   return Array.from({ length: Math.min(n, best.length) }, (_, i) => best[(offset + i) % best.length][0]);
 }
+async function poolTrain() {
+  if (_hmTrainBusy || process.env.HM_TRAIN === '0') return;
+  _hmTrainBusy = true;
+  try {
+    const now = Date.now();
+    const freshCount = [...POOL.values()].filter(v => v.ok > 0 && now - (v.ts || 0) < 1800000 && (v.cap || {}).site).length;
+    if (freshCount >= 24) return;
+    if (!_hmCands.length || now - _hmLastDiscoverAt > 600000) {
+      _hmLastDiscoverAt = now;
+      ingestSeedPools();
+      const seen = new Set(_hmCands);
+      await Promise.all(HM_QLISTS.map(async u => {
+        try {
+          const r = await fetch(u, { signal: AbortSignal.timeout(7000) });
+          if (!r.ok) return;
+          const txt = await r.text();
+          for (const m of txt.matchAll(/\b(\d{1,3}(?:\.\d{1,3}){3}:\d{2,5})\b/g)) {
+            if (!seen.has(m[1]) && _hmCands.length < 3000) { seen.add(m[1]); _hmCands.push(m[1]); }
+          }
+        } catch (_) {}
+      }));
+    }
+    const stale = [...POOL.entries()]
+      .filter(([, v]) => now - (v.ts || 0) >= 1800000)
+      .sort((a, b) => (a[1].ts || 0) - (b[1].ts || 0))
+      .slice(0, 8)
+      .map(([px]) => px);
+    const freshCands = [];
+    for (let i = 0; i < 16 && _hmCands.length; i++) {
+      const px = _hmCands.shift();
+      _hmCands.push(px);
+      const ex = POOL.get(px);
+      if (!ex || now - (ex.ts || 0) >= 1800000) freshCands.push(px);
+    }
+    const batch = [...new Set([...stale, ...freshCands])].slice(0, 16);
+    await Promise.all(batch.map(async px => {
+      const t0 = Date.now();
+      const ctrl = new AbortController();
+      const to = setTimeout(() => ctrl.abort(), 5000);
+      try {
+        const r = await request('https://v5.hindmovie.im/wp-json/wp/v2/search?search=a&per_page=1', 'https://v5.hindmovie.im/', undefined, px, ctrl.signal);
+        if (r && r.st === 200 && r.t && r.t.trim().startsWith('[')) {
+          const prev = POOL.get(px) || { ok: 0, cap: {}, bad: {} };
+          prev.ok = (prev.ok || 0) + 1;
+          prev.ms = Date.now() - t0;
+          prev.ts = Date.now();
+          prev.cap = prev.cap || {}; prev.cap.site = true;
+          if (prev.bad) prev.bad.site = 0;
+          POOL.set(px, prev);
+          return true;
+        }
+      } catch (_) {} finally { clearTimeout(to); }
+      const ex = POOL.get(px);
+      if (ex) { ex.bad = ex.bad || {}; ex.bad.site = (ex.bad.site || 0) + 1; if (ex.bad.site >= 3 && ex.ok <= 1) POOL.delete(px); }
+      return false;
+    }));
+    poolSave(false);
+  } catch (_) {} finally { _hmTrainBusy = false; }
+}
 function poolStats() {
   const cap = {};
-  for (const v of POOL.values()) for (const k of Object.keys(v.cap || {})) cap[k] = (cap[k] || 0) + 1;
-  return { total: POOL.size, cap };
+  const now = Date.now();
+  let fresh = 0;
+  for (const v of POOL.values()) {
+    if (v.ok > 0 && now - (v.ts || 0) < 2 * 86400000) fresh++;
+    for (const k of Object.keys(v.cap || {})) cap[k] = (cap[k] || 0) + 1;
+  }
+  return { total: POOL.size, fresh, cap };
 }
 // A gdshine JSON extraction error is a completed upstream answer, not an IP
 // block. Do not throw it away and wait for two silent proxies until timeout.
@@ -94,8 +207,16 @@ function get(url, ms, ref, body, signal) {
       if (done) return;
       if (proxy) {
         const v = POOL.get(proxy);
-        if (r) { v.ms = Date.now() - t0; v.ok++; }
-        else { v.bad = v.bad || {}; v.bad[cap] = (v.bad[cap] || 0) + 1; }
+        if (v) {
+          if (r) {
+            v.ms = Date.now() - t0; v.ok = (v.ok || 0) + 1; v.ts = Date.now();
+            v.cap = v.cap || {}; v.cap[cap] = true;
+            if (v.bad) v.bad[cap] = 0;
+            poolSave(false);
+          } else {
+            v.bad = v.bad || {}; v.bad[cap] = (v.bad[cap] || 0) + 1;
+          }
+        }
       }
       if (r) finish(r); else if (--pending === 0) finish(null);
     };
@@ -491,4 +612,13 @@ function create(options = {}) {
   }
   return { search, post, finalUrls, cards, cardsCached: cards, last: () => ({ ...last }) };
 }
-module.exports = { ...create(), create, get, poolLoad, poolPick, poolStats, capOf, extractionError, qualityOf, titleScore, fileTitleMatch, parseFiles, embedsOf, episodeMatch, cleanUrl, hcloudDecode, scanUrls };
+let _hmTrainerStarted = false;
+function startPoolTrainer() {
+  if (_hmTrainerStarted || process.env.HM_TRAIN === '0') return;
+  _hmTrainerStarted = true;
+  poolLoad();
+  setTimeout(() => { poolTrain().catch(() => {}); }, 8000).unref?.();
+  setInterval(() => { poolTrain().catch(() => {}); }, 30000).unref?.();
+}
+if (process.env.HM_AUTO_TRAIN !== '0' && !/test/i.test(path.basename(process.argv[1] || ''))) startPoolTrainer();
+module.exports = { ...create(), create, get, poolLoad, poolPick, poolStats, poolTrain, startPoolTrainer, capOf, extractionError, qualityOf, titleScore, fileTitleMatch, parseFiles, embedsOf, episodeMatch, cleanUrl, hcloudDecode, scanUrls };
