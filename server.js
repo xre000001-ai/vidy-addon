@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.422';
+const VERSION = '1.34.423';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -16808,6 +16808,15 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
           const lSel = Array.isArray(cfg && cfg[tk + 'l']) ? cfg[tk + 'l'] : [];
           return qPass(z, allowQ) && rtLangPass(z, lSel);
         }));
+      } else if (live[i].key === 'lx') {
+        // Per-source filtering for remote Lexa sources (cn/vg/fl)
+        all = all.concat(v.filter(z => {
+          const lk = remoteLxKey(z);
+          if (cfg && cfg[lk] === 0) return false;
+          const allowQ = qToList(cfg && cfg[lk + 'q']);
+          const lSel = Array.isArray(cfg && cfg[lk + 'l']) ? cfg[lk + 'l'] : [];
+          return qPass(z, allowQ) && rtLangPass(z, lSel);
+        }));
       } else all = all.concat(v);
       if (v.length && all.length === _b4) diag('flt', live[i].key + ' raw=' + v.length + ' ->0 ' + _fi); // ★ v1.34.25: কারণ-সহ (/_diag?g=flt)
     }
@@ -17389,6 +17398,7 @@ function qToList(q) { // মাল্টি-রেজোলিউশন: অ্�
 }
 const NEXA_REMOTE_SOURCES = ['p4u', 'nm', 'vn', 'ap', 'ra', 'ak'];
 const TEXA_REMOTE_SOURCES = ['bb', 'kh', 'as', 'mr'];
+const LEXA_REMOTE_SOURCES = ['cn', 'vg', 'fl'];
 const LTV_CATS = [
   'Bangladesh', 'India', 'Pakistan', 'Sri Lanka', 'Sports & PPV', '24/7',
   'Movies & Drama', 'News', 'Kids', 'Music', 'United States', 'United Kingdom',
@@ -17440,6 +17450,17 @@ function remoteTxKey(c) {
   if (/miruro|\bmr\|/i.test(s)) return 'mr';
   return 'bb';
 }
+function remoteLxKey(c) {
+  if (!c) return 'cn';
+  if (c._lxSrc) return c._lxSrc;
+  const bg = String((c.behaviorHints && c.behaviorHints.bingeGroup) || c.bingeGroup || '').toLowerCase();
+  const m = /^(cn|vg|fl)\|/.exec(bg);
+  if (m) return m[1];
+  const s = String(c._src || '') + ' ' + bg + ' ' + String(c.description || c.title || '');
+  if (/vegamovies|\bvg\|/i.test(s)) return 'vg';
+  if (/\bfli\b|\bfl\|/i.test(s)) return 'fl';
+  return 'cn';
+}
 const DEFAULT_CFG = {
   q: 0, sub: 1, cat: 'kd,mv', lang: '', sort: 'pop', era: '', g: [], srv: [],
   v: 1, nx: 1, nxq: 0, nxl: [], tw: 1, rt: 1, twq: [], rtl: [],
@@ -17453,6 +17474,7 @@ const DEFAULT_CFG = {
   p4u: 1, p4uq: [], p4ul: [], nm: 1, nmq: [], nml: [], vn: 1, vnq: [], vnl: [],
   ap: 1, apq: [], apl: [], ra: 1, raq: [], ral: [], ak: 1, akq: [], akl: [],
   bb: 1, bbq: [], bbl: [], kh: 1, khq: [], khl: [], as: 1, asq: [], asl: [], mr: 1, mrq: [], mrl: [],
+  cn: 1, cnq: [], cnl: [], vg: 1, vgq: [], vgl: [], fl: 1, flq: [], fll: [],
   ltv: 1, ltvc: [], ltvn: '', ltvcl: 0, ltvs: 0,
   jtv: 0, jtvc: [], jtvn: '', jtvcl: 0, jtvs: 0,
   spt: 1, sptc: [], sptn: '', spts: 0, sptz: ''
@@ -17486,6 +17508,10 @@ function parseCfgFromObj(o) {
       wipQ(k + 'q'); wipL(k + 'l');
     }
     for (const k of TEXA_REMOTE_SOURCES) {
+      if (o[k] === 0 || o[k] === '0') c[k] = 0;
+      wipQ(k + 'q'); wipL(k + 'l');
+    }
+    for (const k of LEXA_REMOTE_SOURCES) {
       if (o[k] === 0 || o[k] === '0') c[k] = 0;
       wipQ(k + 'q'); wipL(k + 'l');
     }
@@ -17595,7 +17621,7 @@ function manifest(cfg, origin, cfgged) {
     version: VERSION,
     name: 'Phoenix',
     logo: (origin || '') + '/logo.png',
-    description: 'Stream-only, parallel sources: Vidy + MovieBox + RareToons + ToonWorld4All + Multimovies + Movies4u + Sky Movies + HindMovie + HDHub4u + Vidsrc + AsianTV + AniZone + MovieLinkBD + MLSBD + Deadtoons + Nexa (Play4u/NetMirror/VidNest/Ani.Pm/Re:ANIME/Anikoto) + Texa (BingeBang/4kHdHub/AnimeSalt/Miruro) + CineJoy + Live TV & Sports — unified stream format with per-source filters.',
+    description: 'Stream-only, parallel sources: Vidy + MovieBox + RareToons + ToonWorld4All + Multimovies + Movies4u + Sky Movies + HindMovie + HDHub4u + Vidsrc + AsianTV + AniZone + MovieLinkBD + MLSBD + Deadtoons + Nexa (Play4u/NetMirror/VidNest/Ani.Pm/Re:ANIME/Anikoto) + Texa (BingeBang/4kHdHub/AnimeSalt/Miruro) + Lexa (Cno/VegaMovies/Fli) + CineJoy + Live TV & Sports — unified stream format with per-source filters.',
     author: 'xre000001-ai',
     types: hasTv ? ['movie', 'series', 'tv'] : ['movie', 'series'],
     idPrefixes: ['tt', 'tmdb'].concat(tvPrefixes),
@@ -17727,7 +17753,7 @@ const FMT_SRC_CANON = [
   ['deadtoons', 'Deadtoons'], ['skymovies', 'Sky Movies'], ['vegamovies', 'VegaMovies'], ['toonworld', 'ToonWorld'],
   ['raretoons', 'RareToons'], ['asiantv', 'AsianTV'], ['vidsrc', 'Vidsrc'], ['anizone', 'AniZone'],
   ['hindmovie', 'HindMovie'], ['hubmovie', 'HindMovie'], ['bollyflix', 'BollyFlix'], ['vidy', 'Vidy'], ['nexa', 'nexa'], ['nexamov', 'nexa'],   // ★ v1.34.322: nexa.mov
-  ['southfreak', 'SouthFreak'], ['netmirror', 'NetMirror'], ['airflix', 'AirFlix'], ['m4u', 'Movies4u'],
+  ['cno', 'Cno'], ['fli', 'Fli'], ['southfreak', 'SouthFreak'], ['netmirror', 'NetMirror'], ['airflix', 'AirFlix'], ['m4u', 'Movies4u'],
 ];
 const FMT_SRV_WORDS = /\b(?:g?drive|google\s*drive|hubcloud|pixeldrain|instantcloud|xcloud|fsl|mkv|mp4|hls|zip|direct|link|file|cloud|server)\b/gi;
 function fmtSrcName(txt, hint) {
@@ -17917,10 +17943,10 @@ function fmtCardText(c, hint) {
 }
 const fmtCards = (cards, hint) => { if (!Array.isArray(cards)) return cards; for (const c of cards) fmtCardText(c, hint); return cards; };
 const stripCards = (cards, cfg) => (cards || []).map(c => {
-  const { _hq, _lang, _pack, _mlsRange, _mlsSeasonFile, _mlsUnmarked, _exoTwin, _srv, _src, _nxSrc, _txSrc, _dl, _direct, quality, headers, subtitles, ...r } = c || {};
+  const { _hq, _lang, _pack, _mlsRange, _mlsSeasonFile, _mlsUnmarked, _exoTwin, _srv, _src, _nxSrc, _txSrc, _lxSrc, _dl, _direct, quality, headers, subtitles, ...r } = c || {};
   const bg = String(r.bingeGroup || '');
-  if (headers && /^(?:mm|p4u|nm|vn|ap|ra|ak|bb|kh|as|mr|nex|tx)\|/.test(bg)) r.headers = headers;
-  if (!(cfg && cfg.sub === 0) && Array.isArray(subtitles) && /^(?:vl|cj|p4u|nm|vn|ap|ra|ak|bb|kh|as|mr|nex|tx)\|/.test(bg)) {
+  if (headers && /^(?:mm|p4u|nm|vn|ap|ra|ak|bb|kh|as|mr|cn|vg|fl|nex|tx|lx)\|/.test(bg)) r.headers = headers;
+  if (!(cfg && cfg.sub === 0) && Array.isArray(subtitles) && /^(?:vl|cj|p4u|nm|vn|ap|ra|ak|bb|kh|as|mr|cn|vg|fl|nex|tx|lx)\|/.test(bg)) {
     const cleanSubs = subtitles.filter(t => t && /^https?:\/\//i.test(String(t.url || ''))).map((t, i) => {
       const rawL = String(t.lang || 'en').trim().toLowerCase();
       const l2 = rawL === 'eng' ? 'en' : rawL === 'spa' ? 'es' : rawL === 'fre' || rawL === 'fra' ? 'fr' : rawL === 'ger' || rawL === 'deu' ? 'de' : rawL === 'ita' ? 'it' : rawL === 'por' ? 'pt' : rawL === 'hin' ? 'hi' : rawL === 'ben' ? 'bn' : rawL === 'jpn' ? 'ja' : rawL === 'kor' ? 'ko' : rawL === 'ara' ? 'ar' : rawL === 'rus' ? 'ru' : rawL.slice(0, 2) || 'en';
@@ -18077,6 +18103,65 @@ function txPFor(type, id, s2, e2, req, cfgIn) {
   if (cfg0.bb === 0 && cfg0.kh === 0 && cfg0.as === 0 && cfg0.mr === 0) return null;
   if (!texaAddonBase(req)) return null;
   return texaAddonStreams(req, cfg0, type, id, s2, e2).catch(() => []);
+}
+const LEXA_ADDON_DEFAULT = 'https://293c2a7d7dd6-lexa.baby-beamup.club';
+function lexaAddonBase(req) {
+  const env = String(process.env.LEXA_ADDON == null ? '' : process.env.LEXA_ADDON).trim();
+  if (env === '0' || env.toLowerCase() === 'off') return '';
+  if (env) return env.replace(/\/+$/, '');
+  try {
+    const h = String((req && req.headers && (req.headers['x-forwarded-host'] || req.headers.host)) || '').split(',')[0].trim();
+    if (h && /-phoenix\./.test(h)) return 'https://' + h.replace(/-phoenix\./, '-lexa.');
+  } catch (e) { }
+  return LEXA_ADDON_DEFAULT;
+}
+function lexaAddonStreams(req, cfg, type, id, s2, e2) {
+  const base = lexaAddonBase(req);
+  if (!base) return Promise.resolve([]);
+  const c = cfg || DEFAULT_CFG;
+  if (c.cn === 0 && c.vg === 0 && c.fl === 0) return Promise.resolve([]);
+  const seg = (type === 'series' || type === 'tv')
+    ? '/stream/series/' + encodeURIComponent(String(id)) + ':' + (Number(s2) || 1) + ':' + (Number(e2) || 1) + '.json?tmo=8200'
+    : '/stream/movie/' + encodeURIComponent(String(id)) + '.json?tmo=8200';
+  const needCfg = c.cn === 0 || c.vg === 0 || c.fl === 0;
+  const cfgPart = needCfg
+    ? '/cfg/' + Buffer.from(JSON.stringify({ cn: c.cn === 0 ? 0 : 1, vg: c.vg === 0 ? 0 : 1, fl: c.fl === 0 ? 0 : 1 })).toString('base64url')
+    : '';
+  return directGet(base + cfgPart + seg, Number(process.env.LEXA_ADDON_TMO || 9200))
+    .then(b => {
+      const j = JSON.parse(String(b || '{}'));
+      const arr = (j && Array.isArray(j.streams)) ? j.streams : [];
+      const out = [];
+      for (const x of arr) {
+        if (!x || !x.url) continue;
+        const lk = remoteLxKey(x);
+        const bg = (x.behaviorHints && x.behaviorHints.bingeGroup) || x.bingeGroup || (lk + '|lexa');
+        const card = {
+          _src: x._src || (lk === 'vg' ? 'VegaMovies' : lk === 'fl' ? 'Fli' : 'Cno'),
+          _lxSrc: lk,
+          _srv: String(x._srv || '').trim(),
+          _lang: String(x._lang || '').trim(),
+          name: x.name || '\u25a5 Auto \u25a5',
+          title: x.title || x.description || '',
+          description: x.description || x.title || '',
+          quality: String(x.quality || (String(x.name || '').match(/(\d{3,4})/) || [])[1] || ''),
+          url: x.url,
+          behaviorHints: x.behaviorHints || { notWebReady: false, bingeGroup: bg },
+          bingeGroup: bg,
+        };
+        if (x.headers) card.headers = x.headers;
+        if (Array.isArray(x.subtitles)) card.subtitles = x.subtitles;
+        out.push(card);
+      }
+      return out;
+    })
+    .catch(() => []);
+}
+function lxPFor(type, id, s2, e2, req, cfgIn) {
+  const cfg0 = cfgIn || DEFAULT_CFG;
+  if (cfg0.cn === 0 && cfg0.vg === 0 && cfg0.fl === 0) return null;
+  if (!lexaAddonBase(req)) return null;
+  return lexaAddonStreams(req, cfg0, type, id, s2, e2).catch(() => []);
 }
 const LIVETV_ADDON_DEFAULT = 'https://293c2a7d7dd6-livetv.baby-beamup.club';
 function livetvAddonBase(req) {
@@ -20949,6 +21034,7 @@ const server = http.createServer((req, res) => FG_CONTEXT.run({ active: true }, 
          এখন tt→tmdb ম্যাপিং (infoP) থেকে নিই; না পেলে নাম-দিয়ে দেরিতে হলেও। */
       const nexP = nexPFor('movie', m[1], 0, 0, req, cfg, tp);
       const txP = txPFor('movie', m[1], 0, 0, req, cfg, tp);
+      const lxP = lxPFor('movie', 'tmdb:' + m[1], 0, 0, req, cfg);
       const cjP = cjPFor('movie', m[1], 0, 0, req, cfg);
       /* v1.34.321: asianc.id বাদ (1080p নেই) — কার্ড-চেইন সরানো হয়েছে */
       kickSubs('tmdb' + m[1], 'movie', null, null, cfg);
@@ -20957,7 +21043,7 @@ const server = http.createServer((req, res) => FG_CONTEXT.run({ active: true }, 
       const mlbP = mlbdOn(cfg) ? mlbdTask(tp, mlbInfo, 'movie', 0, 0, (cfg && cfg.mlbr) || 0) : null;
       const mlsP = mlsOn(cfg) ? mlsTask(tp, infoP, 'movie', 0, 0, 'tmdb' + m[1]) : null;
       const dtP = dtOn(cfg) ? dtTask(tp, infoP, 'movie', 0, 0, originOf(req)) : null;   // v1.30.0: Deadtoons/AniDisk
-      return withDeadline(withSources(vOn ? getSources(Number(m[1]), 'movie', null, null, '', cfg, tp, t0) : Promise.resolve([]), [{ p: nxP, key: 'nx' }, { p: twP, key: 'tw' }, { p: rtP, key: 'rt' }, { p: mmP, key: 'mm' }, { p: m4uP, key: 'm4u' }, { p: skyP, key: 'sky' }, { p: hmP, key: 'hm' }, { p: hdP, key: 'hd' }, { p: mlbP, key: 'mlb' }, { p: mlsP, key: 'mls' }, { p: dtP, key: 'dt' }, { p: vspP, key: 'vsp' }, { p: ottP, key: 'ott' }, { p: azP, key: 'az' }, { p: nexP, key: 'nex' }, { p: txP, key: 'tx' }, { p: cjP, key: 'cj' },], cfg, t0, p, lookP), (cfg && cfg.__slow) ? Number(process.env.SDLSLOW || 26000) : (cfg && cfg.__bg) ? Number(process.env.SDLBG || 11500) : SDL_MS, undefined, (cfg && (cfg.__bg || cfg.__slow)) ? 0 : Number(process.env.SDLGRACE || 200), p).then(
+      return withDeadline(withSources(vOn ? getSources(Number(m[1]), 'movie', null, null, '', cfg, tp, t0) : Promise.resolve([]), [{ p: nxP, key: 'nx' }, { p: twP, key: 'tw' }, { p: rtP, key: 'rt' }, { p: mmP, key: 'mm' }, { p: m4uP, key: 'm4u' }, { p: skyP, key: 'sky' }, { p: hmP, key: 'hm' }, { p: hdP, key: 'hd' }, { p: mlbP, key: 'mlb' }, { p: mlsP, key: 'mls' }, { p: dtP, key: 'dt' }, { p: vspP, key: 'vsp' }, { p: ottP, key: 'ott' }, { p: azP, key: 'az' }, { p: nexP, key: 'nex' }, { p: txP, key: 'tx' }, { p: lxP, key: 'lx' }, { p: cjP, key: 'cj' },], cfg, t0, p, lookP), (cfg && cfg.__slow) ? Number(process.env.SDLSLOW || 26000) : (cfg && cfg.__bg) ? Number(process.env.SDLBG || 11500) : SDL_MS, undefined, (cfg && (cfg.__bg || cfg.__slow)) ? 0 : Number(process.env.SDLGRACE || 200), p).then(
 cards => { unifyCards(cards, { tmdbId: Number(m[1]), type: 'movie', s: 0, e: 0 }).then(u => sendStreams(res, req.url, p, Date.now() - t0, u, RVA, cfg)); },
         e => { logReq(p, Date.now() - t0, 0, e && e.message, RVA); sendJson(res, 200, { streams: [] }); });
     }
@@ -20982,6 +21068,7 @@ cards => { unifyCards(cards, { tmdbId: Number(m[1]), type: 'movie', s: 0, e: 0 }
       /* ★ v1.34.380: IMDb-সিরিজ-রুটেও একই NaN-বাগ ছিল — tt→tmdb ম্যাপিং থেকে আইডি */
       const nexP = nexPFor('series', m[1], m[2], m[3], req, cfg, tp);
       const txP = txPFor('series', m[1], m[2], m[3], req, cfg, tp);
+      const lxP = lxPFor('series', 'tmdb:' + m[1], m[2], m[3], req, cfg);
       const cjP = cjPFor('series', m[1], Number(m[2] || 1), Number(m[3] || 1), req, cfg);
       /* v1.34.321: asianc.id বাদ (1080p নেই) — কার্ড-চেইন সরানো হয়েছে */
       if (nxOn) nxPrewarm('series', String(m[1]), Number(m[2] || 1), Number(m[3] || 1));
@@ -20992,7 +21079,7 @@ cards => { unifyCards(cards, { tmdbId: Number(m[1]), type: 'movie', s: 0, e: 0 }
       const mlbP = mlbdOn(cfg) ? mlbdTask(tp, infoP, 'series', Number(m[2] || 1), Number(m[3] || 1), (cfg && cfg.mlbr) || 0) : null;
       const mlsP = mlsOn(cfg) ? mlsTask(tp, infoP, 'series', Number(m[2] || 1), Number(m[3] || 1)) : null;
       const dtP = dtOn(cfg) ? dtTask(tp, infoP, 'series', Number(m[2] || 1), Number(m[3] || 1), originOf(req)) : null;   // v1.30.0
-      return withDeadline(withSources(vOn ? getSources(Number(m[1]), 'tv', Number(m[2] || 1), Number(m[3] || 1), '', cfg, tp, t0) : Promise.resolve([]), [{ p: nxP, key: 'nx' }, { p: twP, key: 'tw' }, { p: rtP, key: 'rt' }, { p: mmP, key: 'mm' }, { p: m4uP, key: 'm4u' }, { p: skyP, key: 'sky' }, { p: hmP, key: 'hm' }, { p: hdP, key: 'hd' }, { p: mlbP, key: 'mlb' }, { p: mlsP, key: 'mls' }, { p: dtP, key: 'dt' }, { p: vspP, key: 'vsp' }, { p: ottP, key: 'ott' }, { p: azP, key: 'az' }, { p: nexP, key: 'nex' }, { p: txP, key: 'tx' }, { p: cjP, key: 'cj' },], cfg, t0, p, lookP), (cfg && cfg.__slow) ? Number(process.env.SDLSLOW || 26000) : (cfg && cfg.__bg) ? Number(process.env.SDLBG || 11500) : SDL_MS, undefined, (cfg && (cfg.__bg || cfg.__slow)) ? 0 : Number(process.env.SDLGRACE || 200), p).then(
+      return withDeadline(withSources(vOn ? getSources(Number(m[1]), 'tv', Number(m[2] || 1), Number(m[3] || 1), '', cfg, tp, t0) : Promise.resolve([]), [{ p: nxP, key: 'nx' }, { p: twP, key: 'tw' }, { p: rtP, key: 'rt' }, { p: mmP, key: 'mm' }, { p: m4uP, key: 'm4u' }, { p: skyP, key: 'sky' }, { p: hmP, key: 'hm' }, { p: hdP, key: 'hd' }, { p: mlbP, key: 'mlb' }, { p: mlsP, key: 'mls' }, { p: dtP, key: 'dt' }, { p: vspP, key: 'vsp' }, { p: ottP, key: 'ott' }, { p: azP, key: 'az' }, { p: nexP, key: 'nex' }, { p: txP, key: 'tx' }, { p: lxP, key: 'lx' }, { p: cjP, key: 'cj' },], cfg, t0, p, lookP), (cfg && cfg.__slow) ? Number(process.env.SDLSLOW || 26000) : (cfg && cfg.__bg) ? Number(process.env.SDLBG || 11500) : SDL_MS, undefined, (cfg && (cfg.__bg || cfg.__slow)) ? 0 : Number(process.env.SDLGRACE || 200), p).then(
 cards => { unifyCards(cards, { tmdbId: Number(m[1]), type: 'series', s: Number(m[2] || 1), e: Number(m[3] || 1) }).then(u => sendStreams(res, req.url, p, Date.now() - t0, u, RVA, cfg)); },
         e => { logReq(p, Date.now() - t0, 0, e && e.message, RVA); sendJson(res, 200, { streams: [] }); });
     }
@@ -21017,6 +21104,7 @@ cards => { unifyCards(cards, { tmdbId: Number(m[1]), type: 'series', s: Number(m
       /* v1.34.322: nexa.mov — মুভি/সিরিজ ৫ সার্ভার (nova/onyx/orion/flux/sylver) */
       const nexP = nexPFor('movie', m[1], 0, 0, req, cfg);
       const txP = txPFor('movie', m[1], 0, 0, req, cfg);
+      const lxP = lxPFor('movie', m[1], 0, 0, req, cfg);
       const cjP = cjPFor('movie', m[1], 0, 0, req, cfg);
       /* v1.34.321: asianc.id বাদ (1080p নেই) */
       kickSubs(m[1], 'movie', null, null, cfg);
@@ -21025,7 +21113,7 @@ cards => { unifyCards(cards, { tmdbId: Number(m[1]), type: 'series', s: Number(m
       const mlbP = mlbdOn(cfg) ? mlbdTask(nmP, mlbMeta, 'movie', 0, 0, (cfg && cfg.mlbr) || 0) : null;
       const mlsP = mlsOn(cfg) ? mlsTask(nmP, infoP, 'movie', 0, 0, m[1]) : null;
       const dtP = dtOn(cfg) ? dtTask(nmP, infoP, 'movie', 0, 0, originOf(req)) : null;   // v1.30.0
-      return withDeadline(withSources(vOn ? (infoP ? infoP.then(info => (info && info.id > 0) ? getSources(info.id, 'movie', null, null, info.name, cfg, undefined, t0) : Promise.resolve([])) : Promise.resolve([])) : Promise.resolve([]), [{ p: nxP, key: 'nx' }, { p: twP, key: 'tw' }, { p: rtP, key: 'rt' }, { p: mmP, key: 'mm' }, { p: m4uP, key: 'm4u' }, { p: skyP, key: 'sky' }, { p: hmP, key: 'hm' }, { p: hdP, key: 'hd' }, { p: mlbP, key: 'mlb' }, { p: mlsP, key: 'mls' }, { p: dtP, key: 'dt' }, { p: vspP, key: 'vsp' }, { p: ottP, key: 'ott' }, { p: azP, key: 'az' }, { p: nexP, key: 'nex' }, { p: txP, key: 'tx' }, { p: cjP, key: 'cj' },], cfg, t0, p, lookP), (cfg && cfg.__slow) ? Number(process.env.SDLSLOW || 26000) : (cfg && cfg.__bg) ? Number(process.env.SDLBG || 11500) : SDL_MS, undefined, (cfg && (cfg.__bg || cfg.__slow)) ? 0 : Number(process.env.SDLGRACE || 200), p).then(
+      return withDeadline(withSources(vOn ? (infoP ? infoP.then(info => (info && info.id > 0) ? getSources(info.id, 'movie', null, null, info.name, cfg, undefined, t0) : Promise.resolve([])) : Promise.resolve([])) : Promise.resolve([]), [{ p: nxP, key: 'nx' }, { p: twP, key: 'tw' }, { p: rtP, key: 'rt' }, { p: mmP, key: 'mm' }, { p: m4uP, key: 'm4u' }, { p: skyP, key: 'sky' }, { p: hmP, key: 'hm' }, { p: hdP, key: 'hd' }, { p: mlbP, key: 'mlb' }, { p: mlsP, key: 'mls' }, { p: dtP, key: 'dt' }, { p: vspP, key: 'vsp' }, { p: ottP, key: 'ott' }, { p: azP, key: 'az' }, { p: nexP, key: 'nex' }, { p: txP, key: 'tx' }, { p: lxP, key: 'lx' }, { p: cjP, key: 'cj' },], cfg, t0, p, lookP), (cfg && cfg.__slow) ? Number(process.env.SDLSLOW || 26000) : (cfg && cfg.__bg) ? Number(process.env.SDLBG || 11500) : SDL_MS, undefined, (cfg && (cfg.__bg || cfg.__slow)) ? 0 : Number(process.env.SDLGRACE || 200), p).then(
 cards => { if (DBG) console.error('[rt] RID=' + t0 + ' cards-ready @' + (Date.now() - t0) + 'ms n=' + (cards || []).length); Promise.all([raceObjP(infoP, 1500), raceObjP(nmP, 1500)]).then(([info, nm]) => { if (DBG) console.error('[rt] info/nm ready @' + (Date.now() - t0) + 'ms'); return unifyCards(cards, { tmdbId: info && info.id, title: (info && info.name) || nm, type: 'movie', s: 0, e: 0, year: info && info.year }); }).then(u => { if (DBG) console.error('[rt] sending @' + (Date.now() - t0) + 'ms'); sendStreams(res, req.url, p, Date.now() - t0, u, RVA, cfg); }); },
         e => { logReq(p, Date.now() - t0, 0, e && e.message, RVA); sendJson(res, 200, { streams: [] }); });
     }
@@ -21049,6 +21137,7 @@ cards => { if (DBG) console.error('[rt] RID=' + t0 + ' cards-ready @' + (Date.no
       /* v1.34.322: nexa.mov — মুভি/সিরিজ ৫ সার্ভার (nova/onyx/orion/flux/sylver) */
       const nexP = nexPFor('series', m[1], m[2], m[3], req, cfg);
       const txP = txPFor('series', m[1], m[2], m[3], req, cfg);
+      const lxP = lxPFor('series', m[1], m[2], m[3], req, cfg);
       const cjP = cjPFor('series', m[1], Number(m[2]), Number(m[3]), req, cfg);
       /* v1.34.321: asianc.id বাদ (1080p নেই) */
       if (nxOn) nxPrewarm('series', m[1], Number(m[2]), Number(m[3]));
@@ -21059,7 +21148,7 @@ cards => { if (DBG) console.error('[rt] RID=' + t0 + ' cards-ready @' + (Date.no
       const mlbP = mlbdOn(cfg) ? mlbdTask(nmP, infoP, 'series', Number(m[2]), Number(m[3]), (cfg && cfg.mlbr) || 0) : null;
       const mlsP = mlsOn(cfg) ? mlsTask(nmP, infoP, 'series', Number(m[2]), Number(m[3])) : null;
       const dtP = dtOn(cfg) ? dtTask(nmP, infoP, 'series', Number(m[2]), Number(m[3]), originOf(req)) : null;   // v1.30.0
-      return withDeadline(withSources(vOn ? (infoP ? infoP.then(info => (info && info.id > 0) ? getSources(info.id, 'tv', Number(m[2]), Number(m[3]), info.name, cfg, undefined, t0) : Promise.resolve([])) : Promise.resolve([])) : Promise.resolve([]), [{ p: nxP, key: 'nx' }, { p: twP, key: 'tw' }, { p: rtP, key: 'rt' }, { p: mmP, key: 'mm' }, { p: m4uP, key: 'm4u' }, { p: skyP, key: 'sky' }, { p: hmP, key: 'hm' }, { p: hdP, key: 'hd' }, { p: mlbP, key: 'mlb' }, { p: mlsP, key: 'mls' }, { p: dtP, key: 'dt' }, { p: vspP, key: 'vsp' }, { p: ottP, key: 'ott' }, { p: azP, key: 'az' }, { p: nexP, key: 'nex' }, { p: txP, key: 'tx' }, { p: cjP, key: 'cj' },], cfg, t0, p, lookP), (cfg && cfg.__slow) ? Number(process.env.SDLSLOW || 26000) : (cfg && cfg.__bg) ? Number(process.env.SDLBG || 11500) : SDL_MS, undefined, (cfg && (cfg.__bg || cfg.__slow)) ? 0 : Number(process.env.SDLGRACE || 200), p).then(
+      return withDeadline(withSources(vOn ? (infoP ? infoP.then(info => (info && info.id > 0) ? getSources(info.id, 'tv', Number(m[2]), Number(m[3]), info.name, cfg, undefined, t0) : Promise.resolve([])) : Promise.resolve([])) : Promise.resolve([]), [{ p: nxP, key: 'nx' }, { p: twP, key: 'tw' }, { p: rtP, key: 'rt' }, { p: mmP, key: 'mm' }, { p: m4uP, key: 'm4u' }, { p: skyP, key: 'sky' }, { p: hmP, key: 'hm' }, { p: hdP, key: 'hd' }, { p: mlbP, key: 'mlb' }, { p: mlsP, key: 'mls' }, { p: dtP, key: 'dt' }, { p: vspP, key: 'vsp' }, { p: ottP, key: 'ott' }, { p: azP, key: 'az' }, { p: nexP, key: 'nex' }, { p: txP, key: 'tx' }, { p: lxP, key: 'lx' }, { p: cjP, key: 'cj' },], cfg, t0, p, lookP), (cfg && cfg.__slow) ? Number(process.env.SDLSLOW || 26000) : (cfg && cfg.__bg) ? Number(process.env.SDLBG || 11500) : SDL_MS, undefined, (cfg && (cfg.__bg || cfg.__slow)) ? 0 : Number(process.env.SDLGRACE || 200), p).then(
 cards => { Promise.all([raceObjP(infoP, 1500), raceObjP(nmP, 1500)]).then(([info, nm]) => unifyCards(cards, { tmdbId: info && info.id, title: (info && info.name) || nm, type: 'series', s: Number(m[2]), e: Number(m[3]), year: info && info.year })).then(u => sendStreams(res, req.url, p, Date.now() - t0, u, RVA, cfg)); },
         e => { logReq(p, Date.now() - t0, 0, e && e.message, RVA); sendJson(res, 200, { streams: [] }); });
     }
@@ -21083,6 +21172,7 @@ cards => { Promise.all([raceObjP(infoP, 1500), raceObjP(nmP, 1500)]).then(([info
       /* v1.34.322: nexa.mov — মুভি/সিরিজ ৫ সার্ভার (nova/onyx/orion/flux/sylver) */
       const nexP = nexPFor('series', m[1], 1, 1, req, cfg);
       const txP = txPFor('series', m[1], 1, 1, req, cfg);
+      const lxP = lxPFor('series', m[1], 1, 1, req, cfg);
       const cjP = cjPFor('series', m[1], 1, 1, req, cfg);
       /* v1.34.321: asianc.id বাদ (1080p নেই) */
       if (nxOn) nxPrewarm('series', m[1], 1, 1);
@@ -21093,7 +21183,7 @@ cards => { Promise.all([raceObjP(infoP, 1500), raceObjP(nmP, 1500)]).then(([info
       const mlbP = mlbdOn(cfg) ? mlbdTask(nmP, infoP, 'series', 1, 1, (cfg && cfg.mlbr) || 0) : null;
       const mlsP = mlsOn(cfg) ? mlsTask(nmP, infoP, 'series', 1, 1) : null;
       const dtP = dtOn(cfg) ? dtTask(nmP, infoP, 'series', 1, 1, originOf(req)) : null;   // v1.30.0
-      return withDeadline(withSources(vOn ? (infoP ? infoP.then(info => (info && info.id > 0) ? getSources(info.id, 'tv', 1, 1, info.name, cfg, undefined, t0) : Promise.resolve([])) : Promise.resolve([])) : Promise.resolve([]), [{ p: nxP, key: 'nx' }, { p: twP, key: 'tw' }, { p: rtP, key: 'rt' }, { p: mmP, key: 'mm' }, { p: m4uP, key: 'm4u' }, { p: skyP, key: 'sky' }, { p: hmP, key: 'hm' }, { p: hdP, key: 'hd' }, { p: mlbP, key: 'mlb' }, { p: mlsP, key: 'mls' }, { p: dtP, key: 'dt' }, { p: vspP, key: 'vsp' }, { p: ottP, key: 'ott' }, { p: azP, key: 'az' }, { p: nexP, key: 'nex' }, { p: txP, key: 'tx' }, { p: cjP, key: 'cj' },], cfg, t0, p, lookP), (cfg && cfg.__slow) ? Number(process.env.SDLSLOW || 26000) : (cfg && cfg.__bg) ? Number(process.env.SDLBG || 11500) : SDL_MS, undefined, (cfg && (cfg.__bg || cfg.__slow)) ? 0 : Number(process.env.SDLGRACE || 200), p).then(
+      return withDeadline(withSources(vOn ? (infoP ? infoP.then(info => (info && info.id > 0) ? getSources(info.id, 'tv', 1, 1, info.name, cfg, undefined, t0) : Promise.resolve([])) : Promise.resolve([])) : Promise.resolve([]), [{ p: nxP, key: 'nx' }, { p: twP, key: 'tw' }, { p: rtP, key: 'rt' }, { p: mmP, key: 'mm' }, { p: m4uP, key: 'm4u' }, { p: skyP, key: 'sky' }, { p: hmP, key: 'hm' }, { p: hdP, key: 'hd' }, { p: mlbP, key: 'mlb' }, { p: mlsP, key: 'mls' }, { p: dtP, key: 'dt' }, { p: vspP, key: 'vsp' }, { p: ottP, key: 'ott' }, { p: azP, key: 'az' }, { p: nexP, key: 'nex' }, { p: txP, key: 'tx' }, { p: lxP, key: 'lx' }, { p: cjP, key: 'cj' },], cfg, t0, p, lookP), (cfg && cfg.__slow) ? Number(process.env.SDLSLOW || 26000) : (cfg && cfg.__bg) ? Number(process.env.SDLBG || 11500) : SDL_MS, undefined, (cfg && (cfg.__bg || cfg.__slow)) ? 0 : Number(process.env.SDLGRACE || 200), p).then(
 cards => { Promise.all([raceObjP(infoP, 1500), raceObjP(nmP, 1500)]).then(([info, nm]) => unifyCards(cards, { tmdbId: info && info.id, title: (info && info.name) || nm, type: 'series', s: 1, e: 1, year: info && info.year })).then(u => sendStreams(res, req.url, p + ' [no-s:e]', Date.now() - t0, u, RVA, cfg)); },
         e => { logReq(p + ' [no-s:e]', Date.now() - t0, 0, e && e.message, RVA); sendJson(res, 200, { streams: [] }); });
     }

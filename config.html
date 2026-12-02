@@ -803,6 +803,12 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     ['mr','Miruro','miruro anime ssub sub dub hls keeply sun bee hop knob','an',1]
   ];
   TEXA_SRCS.forEach(function(rs){ st[rs[0]]=1; st[rs[0]+'q']=[]; st[rs[0]+'l']=[]; });
+  var LEXA_SRCS=[
+    ['cn','Cno','cno hls 4k 2160p subtitles lumenbox','ms',1],
+    ['vg','VegaMovies','vegamovies hicine ddl mkv 4k multi audio fsl pixeldrain','ddl',1],
+    ['fl','Fli','fli dulo hls mp4 movies series','ms',1]
+  ];
+  LEXA_SRCS.forEach(function(rs){ st[rs[0]]=1; st[rs[0]+'q']=[]; st[rs[0]+'l']=[]; });
 
   /* source definitions: [key, name, searchTags, hasTune] */
   var SRC=[
@@ -823,12 +829,14 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     ['dt','Deadtoons','deadtoons anime cartoons hls hindi',1]
   ].concat(NEXA_SRCS.map(function(rs){ return [rs[0], rs[1], rs[2], rs[4]]; }))
    .concat(TEXA_SRCS.map(function(rs){ return [rs[0], rs[1], rs[2], rs[4]]; }))
+   .concat(LEXA_SRCS.map(function(rs){ return [rs[0], rs[1], rs[2], rs[4]]; }))
    .concat([
     ['cj','CineJoy','cinejoy hls movies series light nebula sirius polaris',1]
   ]);
   var SRC_CAT={v:'ms',nx:'ms',rt:'an',tw:'an',mm:'ms',m4u:'ddl',sky:'ddl',hm:'ddl',hd:'ddl',vsp:'ms',ott:'ms',az:'an',mlb:'ddl',mls:'ddl',dt:'an',cj:'ms'};
   NEXA_SRCS.forEach(function(rs){ SRC_CAT[rs[0]]=rs[3]||'ms'; });
   TEXA_SRCS.forEach(function(rs){ SRC_CAT[rs[0]]=rs[3]||'ms'; });
+  LEXA_SRCS.forEach(function(rs){ SRC_CAT[rs[0]]=rs[3]||'ms'; });
 
   /* ─────────── utils ─────────── */
   function $(id){return document.getElementById(id);}
@@ -911,6 +919,16 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
         if(o[rk]===0)st[rk]=0;
         else if(o[rk]===1)st[rk]=1;
         else if(o.tx===0)st[rk]=0;
+        var rq=o[rk+'q'];
+        if(rq)st[rk+'q']=numL(rq,[2160,1080,720,480,360]);
+        var rl=o[rk+'l'];
+        if(rl)st[rk+'l']=strL(rl,LK);
+      });
+      LEXA_SRCS.forEach(function(rs){
+        var rk=rs[0];
+        if(o[rk]===0)st[rk]=0;
+        else if(o[rk]===1)st[rk]=1;
+        else if(o.lx===0)st[rk]=0;
         var rq=o[rk+'q'];
         if(rq)st[rk+'q']=numL(rq,[2160,1080,720,480,360]);
         var rl=o[rk+'l'];
@@ -1030,6 +1048,14 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
       }
     });
     TEXA_SRCS.forEach(function(rs){
+      var rk=rs[0];
+      if(st[rk]===0)c[rk]=0;
+      else{
+        if(st[rk+'q'].length)c[rk+'q']=st[rk+'q'].slice().sort(function(a,b){return b-a;});
+        if(st[rk+'l'].length)c[rk+'l']=st[rk+'l'].slice();
+      }
+    });
+    LEXA_SRCS.forEach(function(rs){
       var rk=rs[0];
       if(st[rk]===0)c[rk]=0;
       else{
@@ -1396,6 +1422,12 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
       chipsInto(o.zone,'Resolutions',st[rs[0]+'q'],RES,rebuild,'',1);
       chipsInto(o.zone,'Audio languages',st[rs[0]+'l'],LANGS,rebuild);
     });
+    LEXA_SRCS.forEach(function(rs){
+      if(!rs[4])return;
+      o=tuneCard('tune-'+rs[0],rs[0],rs[1]);h.appendChild(o.card);
+      chipsInto(o.zone,'Resolutions',st[rs[0]+'q'],RES,rebuild,'',1);
+      chipsInto(o.zone,'Audio languages',st[rs[0]+'l'],LANGS,rebuild);
+    });
     o=tuneCard('tune-cj','cj','CineJoy');h.appendChild(o.card);
     chipsInto(o.zone,'Resolutions',st.cjq,RES,rebuild,'servers in Servers tab',1);
 
@@ -1582,6 +1614,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     if(st.dt===1&&(st.dtq.length||st.dtl.length))f++;
     NEXA_SRCS.forEach(function(rs){ var rk=rs[0]; if(st[rk]===1&&(st[rk+'q'].length||st[rk+'l'].length))f++; });
     TEXA_SRCS.forEach(function(rs){ var rk=rs[0]; if(st[rk]===1&&(st[rk+'q'].length||st[rk+'l'].length))f++; });
+    LEXA_SRCS.forEach(function(rs){ var rk=rs[0]; if(st[rk]===1&&(st[rk+'q'].length||st[rk+'l'].length))f++; });
     if(st.cj===1&&(st.cjq.length||st.cjsrv.length))f++;
     $('cjCard').classList.toggle('off',!st.cj);
     $('bdTune').textContent=f;
@@ -1615,6 +1648,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     var LKK={nx:'nxl',rt:'rtl',tw:'twl',mm:'mml',m4u:'m4ul',sky:'skyl',hm:'hml',hd:'hdl',vsp:'vspl',ott:'ottl',az:'azl',dt:'dtl'};
     NEXA_SRCS.forEach(function(rs){ QK[rs[0]]=rs[0]+'q'; LKK[rs[0]]=rs[0]+'l'; });
     TEXA_SRCS.forEach(function(rs){ QK[rs[0]]=rs[0]+'q'; LKK[rs[0]]=rs[0]+'l'; });
+    LEXA_SRCS.forEach(function(rs){ QK[rs[0]]=rs[0]+'q'; LKK[rs[0]]=rs[0]+'l'; });
     SRC.forEach(function(x){
       if(st[x[0]]!==1)return;
       s.appendChild(el('div','chip on',x[1]));
@@ -1693,7 +1727,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
   }catch(e){}
   drawSrv();
   rebuild();
-  window.__cfg={st:st,rebuild:rebuild,SRVS:SRVS,SRC:SRC,NEXA_SRCS:NEXA_SRCS,TEXA_SRCS:TEXA_SRCS,CAPS:CAPS,SUBS:SUBS,counts:counts,summary:summary};
+  window.__cfg={st:st,rebuild:rebuild,SRVS:SRVS,SRC:SRC,NEXA_SRCS:NEXA_SRCS,TEXA_SRCS:TEXA_SRCS,LEXA_SRCS:LEXA_SRCS,CAPS:CAPS,SUBS:SUBS,counts:counts,summary:summary};
 })();
 </script>
 </body>
