@@ -140,3 +140,16 @@ test('DT catalog accepts upstream duplicate slug entries when raw count matches 
  const cat=await B.catalog({left:()=>Infinity,request:async p=>p.includes('?')?{data:[{slug:'film',type:'movie'},{slug:'film',type:'movie'}],count:2}:{type:'movie',seasons:[],links:null}},{},{now:()=>100000});
  a.equal(cat.complete,true);a.equal(cat.shows.length,1);a.equal(C.metrics({},cat).units.total,1);
 });
+test('DT catalog refreshes due ongoing show metadata before season inventory so newly aired episodes do not trigger stale count errors',async()=>{
+ const now=10*C.DAY,calls=[];
+ const prev={ver:4,contract:2,complete:true,shows:[{slug:'airing-show',type:'tv',name:'Airing Show',metaComplete:true,complete:true,checkedAt:now-4*3600000,seasons:[{s:1,n:11,status:'Ongoing',episodes:Array.from({length:11},(_,i)=>i+1),complete:true,checkedAt:now-4*3600000}]}]};
+ const client={left:()=>Infinity,request:async p=>{calls.push(p);if(p.includes('?'))return {data:[{slug:'airing-show',type:'tv'}],count:1};if(p.endsWith('/season/1'))return {episodes:Array.from({length:12},(_,i)=>({episode_number:i+1}))};return {type:'tv',anime_name:'Airing Show',seasons:[{season_number:1,episode_count:12,status:'Ongoing'}]};}};
+ const cat=await B.catalog(client,prev,{now:()=>now,concurrency:4});
+ a.equal(cat.complete,true);a.equal(cat.stats.errors,0);a.equal(calls.filter(p=>p.endsWith('/season/1')).length,1);a.equal(C.units(cat).length,12);
+});
+test('DT plan schedules unseen units first, then missing-host units ahead of routine complete-unit rechecks',()=>{
+ const c=catalog(['unseen','missing-all','missing-one','complete-old']);
+ const rows={'missing-one':[[1,1,1,1080,'hc']],'complete-old':[[1,1,1,1080,'hc'],[1,1,0,1080,'pd']]};
+ const state={'missing-all|1|1':{attemptAt:500,checkedAt:500,nextAt:900},'missing-one|1|1':{attemptAt:600,checkedAt:600,nextAt:900},'complete-old|1|1':{attemptAt:100,checkedAt:100,nextAt:900}};
+ a.deepEqual(C.plan(rows,c,state,{now:1000,slices:1}).map(u=>u.slug),['unseen','missing-all','missing-one','complete-old']);
+});

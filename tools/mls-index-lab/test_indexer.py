@@ -66,4 +66,15 @@ class Test(unittest.TestCase):
   attempts={'dead2022':now-90000,'recent2026':now-4000}
   chosen=m.select_mirror_ids(rows,{},attempts,now,10)
   self.assertEqual(chosen,['recent2026','dead2022'])
+ def test_wp_direct_fallback_before_reader(self):
+  payload=json.dumps([{'id':99,'content':{'rendered':'ok'}}])
+  calls=[]
+  def fake_get(url,**kw):
+   calls.append(url)
+   return Mock(status_code=200,text=payload,raise_for_status=lambda:None)
+  with patch.object(m,'PROXIES',['http://dead.proxy:8080']),patch('indexer.subprocess.run',return_value=Mock(returncode=28,stdout='')),patch('indexer.requests.get',side_effect=fake_get):
+   res=m.wp(1)
+   self.assertEqual(res[0]['id'],99)
+   self.assertEqual(len(calls),1)
+   self.assertTrue(calls[0].startswith('https://mlsbd.co/wp-json/'))
 if __name__=='__main__':unittest.main()

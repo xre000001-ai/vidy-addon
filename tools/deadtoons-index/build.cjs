@@ -5,19 +5,19 @@ const errorInfo = e => ({ status: e.status || 0, message: String(e.message || e)
 async function catalog(client, previous = {}, { now = Date.now, concurrency = 4, maxPages = 200, ttl = 12 * 3600000 } = {}) {
  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 8) throw Error('Invalid catalog concurrency');
  const prior = new Map((previous.shows || []).map(s => [s.slug, s])), listed = new Map(), counts = new Set();
- let listComplete = false, errors = 0, metadataRequests = 0, seasonRequests = 0, duplicateSlugs = 0;
+ let listComplete = false, listErrors = 0, errors = 0, metadataRequests = 0, seasonRequests = 0, duplicateSlugs = 0;
  for (let page = 1; page <= maxPages; page++) {
-  if (client.left() < 20000) { errors++; break; }
-  let j; try { j = await client.request('/anime?page=' + page + '&limit=50'); } catch { errors++; break; }
-  if (!Array.isArray(j?.data)) { errors++; break; }
+  if (client.left() < 20000) { listErrors++; errors++; break; }
+  let j; try { j = await client.request('/anime?page=' + page + '&limit=50'); } catch { listErrors++; errors++; break; }
+  if (!Array.isArray(j?.data)) { listErrors++; errors++; break; }
   if (Number.isInteger(j.count) && j.count >= 0) counts.add(j.count);
   if (!j.data.length) { listComplete = true; break; }
   let added = 0;
   for (const x of j.data) if (C.validSlug(x?.slug)) { if (!listed.has(x.slug)) { listed.set(x.slug, x); added++; } else duplicateSlugs++; }
-  if (!added) { errors++; break; }
+  if (!added) { listErrors++; errors++; break; }
   if (j.data.length < 50) { listComplete = true; break; }
  }
- if (counts.size > 1 || counts.size && !counts.has(listed.size) && !counts.has(listed.size + duplicateSlugs)) { errors++; listComplete = false; }
+ if (counts.size > 1 || counts.size && !counts.has(listed.size) && !counts.has(listed.size + duplicateSlugs)) { listErrors++; errors++; listComplete = false; }
  const shows = new Map(), showQueue = [], seasonQueue = [], queuedSeasons = new Set(), inflightSeasons = new Set(); let turn = false;
  function reopenLocalContracts(show) {
   if (previous.contract === 2) return;
@@ -46,7 +46,8 @@ async function catalog(client, previous = {}, { now = Date.now, concurrency = 4,
    queuedSeasons.add(key); seasonQueue.push({ slug: show.slug, s: se.s, key });
   }
  }
- for (const show of shows.values()) enqueueSeasons(show);
+ const queuedShows = new Set(showQueue);
+ for (const show of shows.values()) if (!queuedShows.has(show.slug)) enqueueSeasons(show);
  const attempt = x => x?.attemptAt || x?.checkedAt || 0;
  function take() {
   turn = !turn;
@@ -115,8 +116,8 @@ async function catalog(client, previous = {}, { now = Date.now, concurrency = 4,
   }
   show.complete = show.metaComplete === true && !show.lastError && (show.seasons || []).every(se => se.complete === true && !se.lastError);
  }
- const values = [...shows.values()].sort((a, b) => a.slug.localeCompare(b.slug)), pending = values.filter(s => !s.complete).length;
- return { ver: 4, contract: 2, at: now(), complete: listComplete && errors === 0 && pending === 0, shows: values, stats: { listed: listed.size, declared: counts.size === 1 ? [...counts][0] : null, errors, pending, listComplete, metadataRequests, seasonRequests, queued: showQueue.length + seasonQueue.length } };
+ const values = [...shows.values()].sort((a, b) => a.slug.localeCompare(b.slug)), pending = values.filter(s => !s.complete).length, queued = showQueue.length + seasonQueue.length;
+ return { ver: 4, contract: 2, at: now(), complete: listComplete && listErrors === 0 && pending === 0 && queued === 0, shows: values, stats: { listed: listed.size, declared: counts.size === 1 ? [...counts][0] : null, errors, pending, listComplete, metadataRequests, seasonRequests, queued } };
 }
 const quality = q => /\b4k\b/i.test(q) ? 2160 : Number((String(q || '').match(/(\d{3,4})\s*p/i) || [])[1] || 0);
 function candidates(links) {

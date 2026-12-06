@@ -104,7 +104,7 @@ function plan(rows, cat, state, { now = Date.now(), slice = 0, slices = 1, want 
   const key = unitKey(u), st = state[key] || {}, have = hosts(rows, u), missing = have.size < want, checked = Number(st.checkedAt) || 0;
   const due = Number(st.nextAt) || (checked ? checked + (missing ? missingMs : refreshMs) : 0);
   return { ...u, key, checked, missing, due, attempt: Number(st.attemptAt) || 0, priority: have.size === 0 ? 0 : missing ? 1 : 2 };
- }).filter(u => u.due <= now).sort((a, b) => a.attempt - b.attempt || a.priority - b.priority || a.checked - b.checked || a.key.localeCompare(b.key));
+ }).filter(u => u.due <= now).sort((a, b) => (a.attempt > 0) - (b.attempt > 0) || a.priority - b.priority || a.attempt - b.attempt || a.checked - b.checked || a.key.localeCompare(b.key));
 }
 function mergeResults(base, results, slices = 4) {
  if (!Number.isInteger(slices) || slices < 1 || slices > SHARDS) throw Error('Invalid slice count');

@@ -26,10 +26,8 @@ function extractSav(html){
   out.push({id,page:'https://'+host+'/view/'+id,q:q?+q:0,ep,ep_end});
  };
  const re=/<a\b[^>]*\bclass=['"][^'"]*\bDbtn\b[^'"]*['"][^>]*>([\s\S]{0,120}?)<\/a>/gi;
- const re2=/<a\b[^>]*\bhref=['"]([^'"]+)['"][^>]*\bclass=['"][^'"]*\bDbtn\b[^'"]*['"][^>]*>([\s\S]{0,120}?)<\/a>/gi;
  let m;
  while((m=re.exec(h))){const tag=m[0],href=(/href=['"]([^'"]+)['"]/.exec(tag)||[])[1]||'';const ctx=h.slice(Math.max(0,m.index-400),m.index).replace(/<[^>]+>/g,' ');add(href,m[1].replace(/<[^>]+>/g,' ')+' '+tag.slice(0,160),ctx);}
- while((m=re2.exec(h)))add(m[1],m[2].replace(/<[^>]+>/g,' '),h.slice(Math.max(0,m.index-400),m.index).replace(/<[^>]+>/g,' '));
  if(!out.length){const r1=/href=['"]([^'"]*(?:savelinks\.me|joya9links\.com)\/view\/[^'"]+)['"]/gi;while((m=r1.exec(h)))add(m[1],'','');}
  return out;
 }
