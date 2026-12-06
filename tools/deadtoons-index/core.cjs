@@ -100,11 +100,12 @@ function manifest(input, cat, { now = Date.now(), want = 2, ref = '', run = {} }
  return { ver: 4, ts: now, generation: generation(files, titleRows), ref, shards: SHARDS, files, titles: titleRows, ...metrics(rows, cat, want), catalog: { complete: !!cat?.complete, at: cat?.at || 0, shows: cat?.shows?.length || 0 }, run };
 }
 function plan(rows, cat, state, { now = Date.now(), slice = 0, slices = 1, want = 2, refreshMs = DAY, missingMs = 6 * 3600000 } = {}) {
+ const fresh = new Map((cat?.shows || []).map(c => [c.slug, ((c.seasons || []).some(s => /ongoing|airing/i.test(s.status || '')) ? 10000 : 0) + (Number(c.year) || 0)]));
  return units(cat).filter(u => owner(u.slug, slices) === slice).map(u => {
   const key = unitKey(u), st = state[key] || {}, have = hosts(rows, u), missing = have.size < want, checked = Number(st.checkedAt) || 0;
   const due = Number(st.nextAt) || (checked ? checked + (missing ? missingMs : refreshMs) : 0);
   return { ...u, key, checked, missing, due, attempt: Number(st.attemptAt) || 0, priority: have.size === 0 ? 0 : missing ? 1 : 2 };
- }).filter(u => u.due <= now).sort((a, b) => (a.attempt > 0) - (b.attempt > 0) || a.priority - b.priority || a.attempt - b.attempt || a.checked - b.checked || a.key.localeCompare(b.key));
+ }).filter(u => u.due <= now).sort((a, b) => (a.attempt > 0) - (b.attempt > 0) || a.priority - b.priority || (a.attempt ? a.attempt - b.attempt : (fresh.get(b.slug) || 0) - (fresh.get(a.slug) || 0)) || (fresh.get(b.slug) || 0) - (fresh.get(a.slug) || 0) || a.checked - b.checked || a.key.localeCompare(b.key));
 }
 function mergeResults(base, results, slices = 4) {
  if (!Number.isInteger(slices) || slices < 1 || slices > SHARDS) throw Error('Invalid slice count');

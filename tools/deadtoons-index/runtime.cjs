@@ -2,6 +2,11 @@
 // Index reads only. Never contacts Deadbase, gate/unlock, player or media URLs.
 const C = require('./core.cjs');
 const titleKey = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+function cleanTitleKeys(name) {
+ const raw = String(name || '').trim(), stripped = raw.replace(/^movie\s+\d+\s*[-:]\s*/i, '').replace(/^(pok[eé]mon)\s+movie\s+\d+\s*:\s*/i, '$1 ').replace(/\s*(?:[-–:]\s*)?(?:\(\s*(?:19|20)\d{2}\s*\)|\[\s*[^\]]+\s*\]|\(\s*live[- ]action\s*\)|live[- ]action)\s*$/gi, '').trim();
+ const k = stripped && stripped !== raw ? titleKey(stripped) : '';
+ return k ? [k] : [];
+}
 const linkKey = (h, id) => 'dti:' + Number(h) + ':' + String(id);
 function immutable(base, ref, file) {
  const u = new URL(base.replace(/\/$/, '') + '/');
@@ -23,19 +28,20 @@ async function text(response, max, signal) {
  const s = await response.text(); if (Buffer.byteLength(s) > max) throw Error('Oversized index response'); return s;
 }
 function create({ seedDir, mirrors, fetch: fetcher = fetch, clock = Date.now, state = {}, shardState = {}, cache = new Map(), timeout = 12000 } = {}) {
- let active = null, closed = false, currentFiles = {}, man = null, aliases = new Map(); const controllers = new Set();
+ let active = null, closed = false, currentFiles = {}, man = null, aliases = new Map(), fallbackAliases = new Map(); const controllers = new Set();
  Object.assign(state, { on: true, n: 0, ts: 0, at: 0, err: '', src: 'none', generation: '', refreshing: false, attemptAt: 0, finishedAt: 0, legacy: { n: 0, ts: 0, at: 0, err: '' } });
  Object.assign(shardState, { on: false, shards: C.SHARDS, man: null, at: 0, err: '', loaded: 0, hits: 0, miss: 0, pre: 0, src: 'none' });
  function adopt(next, pieces, src) {
-  const nextAliases = new Map(), titles = new Map((next.titles || []).map(x => [x.slug, x]));
-  const add = (key, entry) => { if (!key) return; if (!nextAliases.has(key)) nextAliases.set(key, new Map()); nextAliases.get(key).set(entry.slug, entry); };
+  const nextAliases = new Map(), nextFallback = new Map(), titles = new Map((next.titles || []).map(x => [x.slug, x]));
+  const add = (map, key, entry) => { if (!key) return; if (!map.has(key)) map.set(key, new Map()); map.get(key).set(entry.slug, entry); };
   for (const piece of pieces) for (const [slug, rr] of Object.entries(piece)) {
    const entry = titles.get(slug) || { slug, name: slug, type: rr.some(r => r[0] || r[1]) ? 'tv' : 'movie', year: 0 };
-   add(titleKey(slug), entry); add(titleKey(entry.name), entry);
+   add(nextAliases, titleKey(slug), entry); add(nextAliases, titleKey(entry.name), entry);
+   for (const k of cleanTitleKeys(entry.name)) add(nextFallback, k, entry);
   }
   // One synchronous commit: readers see either the whole prior generation or
   // the whole validated new one, including exact title aliases and counters.
-  cache.clear(); pieces.forEach((r, i) => cache.set(i, new Map(Object.entries(r)))); aliases = nextAliases; currentFiles = { ...next.files }; man = next;
+  cache.clear(); pieces.forEach((r, i) => cache.set(i, new Map(Object.entries(r)))); aliases = nextAliases; fallbackAliases = nextFallback; currentFiles = { ...next.files }; man = next;
   Object.assign(state, { n: next.n, ts: next.ts || 0, at: clock(), err: '', src, generation: next.generation, units: next.units, catalog: next.catalog, ref: next.ref || '' });
   Object.assign(shardState, { on: true, shards: next.shards, man: next, at: clock(), err: '', pre: pieces.length, src });
  }
@@ -104,12 +110,17 @@ function create({ seedDir, mirrors, fetch: fetcher = fetch, clock = Date.now, st
  return {
   refresh() { if (closed) return Promise.resolve(false); if (!active) { Object.assign(state, { refreshing: true, attemptAt: clock() }); active = load().finally(() => { active = null; Object.assign(state, { refreshing: false, finishedAt: clock() }); }); } return active; }, lookup, linkKey,
   resolve(names, { type, year, s = 0, e = 0 } = {}) {
-   const candidates = new Map();
-   for (const name of names || []) for (const entry of aliases.get(titleKey(name))?.values() || []) {
-    if (type && entry.type !== (type === 'series' ? 'tv' : 'movie') || year && entry.year && Math.abs(year - entry.year) > 1) continue;
-    const rr = cache.get(C.shard(entry.slug))?.get(entry.slug) || [];
-    if (rr.some(r => type === 'series' ? r[0] === Number(s) && r[1] === Number(e) : !r[0] && !r[1])) candidates.set(entry.slug, entry);
-   }
+   const collect = map => {
+    const candidates = new Map();
+    for (const name of names || []) for (const entry of map.get(titleKey(name))?.values() || []) {
+     if (type && entry.type !== (type === 'series' ? 'tv' : 'movie') || year && entry.year && Math.abs(year - entry.year) > 1) continue;
+     const rr = cache.get(C.shard(entry.slug))?.get(entry.slug) || [];
+     if (rr.some(r => type === 'series' ? r[0] === Number(s) && r[1] === Number(e) : !r[0] && !r[1])) candidates.set(entry.slug, entry);
+    }
+    return candidates;
+   };
+   let candidates = collect(aliases);
+   if (!candidates.size) candidates = collect(fallbackAliases);
    if (candidates.size !== 1) return null; const entry = [...candidates.values()][0]; return { ...entry, rows: lookup(entry.slug) };
   },
   noteLegacy(info) { state.legacy = { ...state.legacy, ...info }; },

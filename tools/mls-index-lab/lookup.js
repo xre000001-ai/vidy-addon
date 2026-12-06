@@ -7,7 +7,7 @@ const META=new WeakMap(), NAMES=new Map();
 function nameNorm(name){const k=String(name||'');if(NAMES.has(k))return NAMES.get(k);const v=norm(k);if(NAMES.size>=512)NAMES.delete(NAMES.keys().next().value);NAMES.set(k,v);return v;}
 function titleMeta(row){
  const raw=String(row.title||'');const old=META.get(row);if(old && old.raw===raw)return old;
- const title=raw.replace(/^\s*\[(?:PG(?:-13)?|TV-(?:MA|14|PG)|R|NC-17|G|U\/A|UA|A)\]\s*/i,'');
+ const title=raw.replace(/^\s*\[(?:PG(?:-13)?|TV-(?:MA|14|PG)|R|NC-17|G|U\/A|UA|A|18\+|16\+|13\+)\]\s*/i,'');
  const candidate=norm(title),base=norm(title.split(/\s*\(?\b(?:19|20)\d{2}\b|\s+S\d{1,2}E\d/i)[0]);
  const val={raw,title,candidate,baseJoined:base.replace(/ /g,'')};META.set(row,val);return val;
 }
@@ -19,7 +19,7 @@ function matches(row,name,year,type,season,episode,yearTol) {
  if (!want || !(candidate===want || candidate.startsWith(want+' ') || joined)) return false;
  const tail=joined ? '2020' : candidate.slice(want.length).trim();
  // Short/one-word names must not match unrelated titles sharing the first word.
- if (!/^(?:19\d\d|20\d\d|s\d{1,2}e\d|season\b|dual\b|multi\b|hindi\b|bengali\b|english\b|web\b|download\b|$)/.test(tail)) return false;
+ if (!/^(?:19\d\d|20\d\d|s\d{1,2}e\d|season\b|dual\b|multi\b|hindi\b|bengali\b|bangla\b|bangali\b|english\b|tamil\b|telugu\b|malayalam\b|kannada\b|korean\b|japanese\b|urdu\b|web\b|download\b|$)/.test(tail)) return false;
  if(type==='movie' && /\b(?:S\d{1,2}(?:E\d{1,4})?|Season\s*\d{1,2})\b/i.test(title))return false;
  const maxYearDiff = Number.isFinite(yearTol) ? yearTol : 1;
  if (type==='movie' && year) {

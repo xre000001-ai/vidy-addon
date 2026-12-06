@@ -153,3 +153,30 @@ test('DT plan schedules unseen units first, then missing-host units ahead of rou
  const state={'missing-all|1|1':{attemptAt:500,checkedAt:500,nextAt:900},'missing-one|1|1':{attemptAt:600,checkedAt:600,nextAt:900},'complete-old|1|1':{attemptAt:100,checkedAt:100,nextAt:900}};
  a.deepEqual(C.plan(rows,c,state,{now:1000,slices:1}).map(u=>u.slug),['unseen','missing-all','missing-one','complete-old']);
 });
+test('DT ongoing season 3h TTL is not overridden by 12h nextAt, and unseen ongoing 2026 units unlock ahead of older alphabetical backfills',async()=>{
+ let t=10*C.DAY,epCount=10;
+ const client={left:()=>Infinity,request:async p=>p.includes('?')?{data:[{slug:'the-new-ongoing',type:'tv'}],count:1}:p.endsWith('/season/1')?{episodes:Array.from({length:epCount},(_,i)=>({episode_number:i+1}))}:{type:'tv',anime_name:'The New Ongoing',release_date:'2026-04-01',seasons:[{season_number:1,episode_count:epCount,status:'ongoing'}]}};
+ const first=await B.catalog(client,{},{now:()=>t});a(first.complete);a.equal(C.units(first).length,10);
+ t+=3*3600000+1000;epCount=11;
+ const second=await B.catalog(client,first,{now:()=>t});a(second.complete);a.equal(C.units(second).length,11);
+ const mixed={ver:4,complete:true,shows:[{slug:'a-old-movie',type:'movie',year:1998,root:true,complete:true,seasons:[]},...second.shows]};
+ a.equal(C.plan({},mixed,{},{now:t,slices:1})[0].slug,'the-new-ongoing');
+});
+test('DT runtime secondary clean aliases resolve tagged live-action, year-suffixed, and numbered movies without shadowing exact primary matches',async()=>{
+ const rows={'moana':[[0,0,1,1080,'m16']],'moana-live-action':[[0,0,1,1080,'m26']],'the-lion-king-2019':[[0,0,1,1080,'lk19']],'attack-on-titan':[[1,1,1,1080,'aot']],'attack-on-titan-muse-dub':[[1,1,1,1080,'muse']]};
+ const cat={ver:4,complete:true,shows:[
+  {slug:'moana',name:'Moana',type:'movie',year:2016,root:true,complete:true,seasons:[]},
+  {slug:'moana-live-action',name:'Moana - Live Action',type:'movie',year:2026,root:true,complete:true,seasons:[]},
+  {slug:'the-lion-king-2019',name:'The Lion King (2019)',type:'movie',year:2019,root:true,complete:true,seasons:[]},
+  {slug:'attack-on-titan',name:'Attack on Titan',type:'tv',year:2013,complete:true,seasons:[{s:1,n:1,episodes:[1],complete:true}]},
+  {slug:'attack-on-titan-muse-dub',name:'Attack on Titan [Muse Dub]',type:'tv',year:2013,complete:true,seasons:[{s:1,n:1,episodes:[1],complete:true}]}
+ ]};
+ const f=runtimeData(rows,cat);
+ try{
+  a(await f.runtime.refresh());
+  a.equal(f.runtime.resolve(['Moana'],{type:'movie',year:2026})?.slug,'moana-live-action');
+  a.equal(f.runtime.resolve(['Moana'],{type:'movie',year:2016})?.slug,'moana');
+  a.equal(f.runtime.resolve(['The Lion King'],{type:'movie',year:2019})?.slug,'the-lion-king-2019');
+  a.equal(f.runtime.resolve(['Attack on Titan'],{type:'series',year:2013,s:1,e:1})?.slug,'attack-on-titan');
+ }finally{await f.close();}
+});
