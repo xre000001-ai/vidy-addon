@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.425';
+const VERSION = '1.34.426';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -4369,7 +4369,7 @@ async function mlsSav(id, ms, forceFresh) {
     gd: hs.filter(u => /gdflix|ddflix|gdlink/i.test(mlsHost(u))),
     mcl: hs.filter(u => /multicloudlinks|multidownload|fsldownload/i.test(mlsHost(u))),
     gdx: hs.filter(u => mlsHost(u) === 'gdxfiles.com' && /^\/file\/[A-Za-z0-9]+\/?$/.test(new URL(u).pathname)),
-    hub: hs.filter(u => /hubcloud\.[a-z]+$/i.test(mlsHost(u)) && /\/video\/[A-Za-z0-9_]+/i.test(u)),
+    hub: hs.filter(u => /hubcloud\.[a-z]+$/i.test(mlsHost(u)) && /\/(?:video|drive)\/[A-Za-z0-9_-]+/i.test(u)),
     hosts: [...new Set(hs.map(mlsHost).filter(h => h && !/savelinks|mlsbd|google|gstatic|facebook|twitter|whatsapp|t\.me/i.test(h)))]
   };
   if (val.gd.length || val.mcl.length || val.gdx.length || val.hub.length) { MLS_SAV.set(id, { ts: Date.now(), val: val }); mlsMarkDirty(); if (MLS_SAV.size > 200) _shrink(MLS_SAV, 0.5); }
@@ -5105,7 +5105,6 @@ async function mlsTask(nameP, infoP, type, s, e, requestId) {
       if (labeled[0]) savList.push(labeled[0]);
       for (const x of unkSav) savList.push(x);
     }
-    savList.sort((a, b) => (b.q || 0) - (a.q || 0));
     // ★ v1.28.34: আগে **প্রতি ক্যান্ডিডেটে ২টি** sav ⇒ এক টাইটেলে ৪টি sav-পেজ (**৪টি curl+প্রক্সি**) ⇒
     //   savelinks-এর CF রেট-লিমিটে ২টি ৪-৫সে নিত ⇒ CAP-এর আগে রুট শেষ হতো না (মাপা: sav=4 @8367ms ⇒ cards=0)।
     //   এখন **সর্বোচ্চ-কোয়ালিটির ২টি** sav (মোট ২টি) — অর্ধেক লোড, বাজেটে ঢোকে।
@@ -9774,13 +9773,10 @@ async function mlbdOne(base, fileUrl, dl, labQ, labTxt) {
           if (left()<900) break;
           // ★ MP4-Fast-Cloud ও FSL-Worker-এ কঠোর ২০৬-প্রমাণ লাগে (নাম-ভুল যাতে না যায়); বাকিরা
           //   `pick`-এর স্বাভাবিক পথে (প্রমাণ, নাহলে trust-হোস্ট) — Pixeldrain/GDFlix এখানেই ফেরে।
-          const strict=(c.s==='MP4 Fast Cloud'||c.s==='FSL Worker');
-          const kind=c.s;
+          const kind=c.s==='FSL'?require('./tools/mlbd-index/server_kind.cjs').classify(b2,c.u):c.s;
+          const strict=(kind==='MP4 Fast Cloud'||kind==='FSL Worker');
           await pick(c.u, kind, out, strict);
         }
-        const fsl=(cands.find(c=>c.s==='FSL')||{}).u||'';
-        const _k2=require('./tools/mlbd-index/server_kind.cjs').classify(b2,fsl);
-        if (_k2==='MP4 Fast Cloud' && fsl && !out.some(x=>x.u===fsl)) await pick(fsl,_k2,out,true);
       } catch (_) {}
       return out;
     }));

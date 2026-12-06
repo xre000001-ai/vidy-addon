@@ -1,5 +1,5 @@
 'use strict';
-const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),cp=require('node:child_process'),crypto=require('node:crypto');
+const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),cp=require('node:child_process');
 const C=require('./core.cjs'),B=require('./build.cjs'),N=require('./network.cjs'),{materialize}=require('./cli.cjs'),{publish}=require('./publish.cjs');
 const now=4*C.DAY,show='five-centimeters';
 const list=type=>({data:[{slug:show,type,anime_name:'5 Centimeters per Second'}],count:1});

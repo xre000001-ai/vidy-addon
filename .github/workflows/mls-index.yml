@@ -45,42 +45,11 @@ jobs:
             exit 1
           fi
       - name: Run unit tests
-        working-directory: tools/mls-index-lab
         run: |
-          python -m unittest -v test_indexer.py test_refresh.py
-          node test_lookup.js
-          node test-obsession-identity.cjs
-          node test-movie-watch-identity.cjs
-          node test-partial-deadline.cjs
-          node test_season_file.js
-          node test_playback_resolution_cache.js
-          node test_parallel.cjs
-          node test_runtime.js
-          node test_bootstrap.js
-          node test_gdx_watch.js
-          node test-gdx-match.cjs
-          node test_joya_source.cjs
-          node test-multicloud-fast.cjs
-          node test-multicloud-race.cjs
-          node test-watch-task-race.cjs
-          node test-gd-inline-fallback.cjs
-          node test-gd-timeout-retry.cjs
-          node test-pixel-page-race.cjs
-          node test-mls-get-accept.cjs
-          node test-multicloud-pixel.cjs
-          node test-link-page-proxy-race.cjs
-          node test-link-proxy-fallback.cjs
-          node test-link-proxy-select.cjs
-          node test-proxy-trainer.cjs
-          node test-gd-session-proxy.cjs
-          node test-gd-foreground-queue.cjs
-          node test-gd-index-race.cjs
-          node test-gd-session-origin.cjs
-          node test-gd-resume.cjs
-          node test-gd-resume-flow.cjs
-          node test-gd-pack-final.cjs
-          node test-gd-unknown-quality.cjs
-          node test-multicloud-season.cjs
+          python -m unittest discover -s tools/mls-index-lab -p 'test*.py' -v
+          for f in tools/mls-index-lab/test_*.js tools/mls-index-lab/test_*.cjs tools/mls-index-lab/test-*.cjs; do
+            node "$f"
+          done
       - name: Discover and verify BD proxies
         working-directory: tools/mls-index-lab
         run: python scan_bd.py

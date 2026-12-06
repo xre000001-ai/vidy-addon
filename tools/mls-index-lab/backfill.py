@@ -39,9 +39,11 @@ def main():
  print('snapshot',cut,'queued',len(pages),'stored pages',len(done),flush=True)
  def fetch(p):
   q={'per_page':100,'page':p,'_fields':'id,title,link,date,modified,content','before':cut};url='https://mlsbd.co/wp-json/wp/v2/posts?'+urlencode(q)
-  for px in random.sample(proxies,min(5,len(proxies))):
+  targets=([None] if direct_ok else [])+random.sample(proxies,min(5,len(proxies)))+([None] if not direct_ok else [])
+  for px in targets:
    try:
-    r=subprocess.run(['curl','-fsS','--connect-timeout','5','--max-time','15','--proxy',px,'-A','Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36','-H','Accept: application/json',url],capture_output=True,text=True,timeout=17)
+    cmd=['curl','-fsS','--connect-timeout','5','--max-time','15']+(['--proxy',px] if px else [])+['-A','Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36','-H','Accept: application/json',url]
+    r=subprocess.run(cmd,capture_output=True,text=True,timeout=17)
     if r.returncode:continue
     j=json.loads(r.stdout)
     if not isinstance(j,list) or not j or any(not isinstance(x,dict) or not x.get('id') or not isinstance(x.get('content'),dict) or not x.get('link') or not isinstance(x.get('title'),dict) for x in j):continue
