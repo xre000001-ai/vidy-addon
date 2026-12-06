@@ -6,12 +6,12 @@ const routes=src.slice(from,to);
 const builder=src.slice(src.indexOf('function cjPFor('),src.indexOf('// CINEJOY-END'));
 const paths=[['/stream/movie/tmdb27205.json','movie','27205',0,0],['/stream/series/tmdb1396:2:4.json','series','1396',2,4],['/stream/movie/tt1375666.json','movie','tt1375666',0,0],['/stream/series/tt0903747:3:7.json','series','tt0903747',3,7],['/stream/series/tt0903747.json','series','tt0903747',1,1]];
 for(const[pathname,type,id,s,e]of paths)test('actual addon route wires CineJoy independently: '+pathname,async()=>{
- const calls=[],config=Object.fromEntries(['v','nx','tw','rt','mm','m4u','sky','hm','hd','bf','vsp','ott','az','mlb','mls','dt','nex'].map(k=>[k,0]));config.cj=1;
+ const calls=[],config=Object.fromEntries(['v','nx','tw','rt','mm','m4u','sky','hm','hd','bf','vsp','ott','az','mlb','mls','dt','nex','p4u','nm','vn','ap','ra','ak','bb','kh','as','mr','cn','vg','fl'].map(k=>[k,0]));config.cj=1;
  let done;const sent=new Promise(r=>{done=r;});
  const ctx={console,process:{env:{}},Date,Promise,Number,String,Array,Math,Object,Buffer,config,pathname,DBG:false,RVA:'test',SDL_MS:12000,BF_ENABLED:false,TWBASE:'',RTBASE:'',
   CINEJOY:{streams:async o=>{calls.push(o);return[{url:'https://lightspeed.st/card.m3u8',bingeGroup:'cj|Light|1080'}];}},originOf:()=> 'https://addon.example',
   nameForTmdb:async()=>type==='movie'?'Inception':'Breaking Bad',yearForTmdb:async()=>2010,suggName:async()=>type==='movie'?'Inception':'Breaking Bad',
-  nexPFor:()=>null,kickSubs:()=>{},twRtPrewarm:()=>{},dtPrewarm:()=>{},nxPrewarm:()=>{},mlbdOn:()=>false,mlsOn:()=>false,dtOn:()=>false,
+  nexPFor:()=>null,txPFor:()=>null,lxPFor:()=>null,kickSubs:()=>{},twRtPrewarm:()=>{},dtPrewarm:()=>{},nxPrewarm:()=>{},mlbdOn:()=>false,mlsOn:()=>false,dtOn:()=>false,
   withSources:async(cardsP,srcs)=>{const active=srcs.filter(x=>x.p);assert.deepEqual(Array.from(active,x=>x.key),['cj']);return(await Promise.all(active.map(x=>x.p))).flat();},withDeadline:p=>p,
   unifyCards:async c=>c,sendStreams:(res,skey,p,ms,cards)=>done(cards),logReq:()=>{},sendJson:(res,status,obj)=>done(obj),raceObjP:async p=>p?await p:null};
  vm.runInNewContext(builder+'\nasync function route(req,res){const cfg=config,p=pathname;let m;'+routes+'}\nglobalThis.route=route;',ctx);

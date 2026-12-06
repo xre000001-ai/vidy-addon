@@ -4,19 +4,19 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { harness, source, plain, section } = require('./card-helpers.cjs');
 const fixture = require('./fixtures/remote-cards.json');
-const off = Object.fromEntries(['v','nx','tw','rt','mm','m4u','sky','hm','hd','bf','vsp','ott','az','mlb','mls','dt','nex','cj'].map(k => [k, 0]));
+const off = Object.fromEntries(['v','nx','tw','rt','mm','m4u','sky','hm','hd','bf','vsp','ott','az','mlb','mls','dt','nex','cj','p4u','nm','vn','ap','ra','ak','bb','kh','as','mr','cn','vg','fl'].map(k => [k, 0]));
 async function route(t, pathname, kind, s = 0, e = 0, enabled = true) {
   const title = kind === 'movie' ? 'Man of Steel' : 'Game of Thrones';
   const remote = plain(fixture[kind]);
   if (kind === 'series') for (const c of remote) for (const k of ['title', 'description']) c[k] = c[k].replace('S5E10', 'S' + s + 'E' + e);
   const src = source(), h = harness(src, remote, { title, year: kind === 'movie' ? 2013 : 2011 });
   t.after(() => h.close());
-  const config = { ...off, nex: enabled ? 1 : 0 };
+  const config = { ...off, nex: enabled ? 1 : 0, p4u: enabled ? 1 : 0 };
   Object.assign(h.ctx, {
     config, pathname, RVA: 'test', SDL_MS: 12000, BF_ENABLED: false, TWBASE: '', RTBASE: '', NEX: null,
     suggName: async () => title,
     findTmdbInfo: () => assert.fail('Nexa-only routes must not start another source mapping chain'),
-    cjPFor: () => null, kickSubs: () => {}, twRtPrewarm: () => {}, dtPrewarm: () => {}, nxPrewarm: () => {},
+    cjPFor: () => null, txPFor: () => null, lxPFor: () => null, kickSubs: () => {}, twRtPrewarm: () => {}, dtPrewarm: () => {}, nxPrewarm: () => {},
     mlbdOn: () => false, mlsOn: () => false, dtOn: () => false,
     withSources: async (base, sources) => {
       assert.deepEqual(Array.from(sources.filter(x => x.p), x => x.key), enabled ? ['nex'] : []);
@@ -55,7 +55,7 @@ for (const [pathname, kind, s, e] of cases) test('card text: real Nexa-only rout
     assert.match(c.title, /^⧉ (?:Man of Steel \| 2013 \||Game of Thrones \| 2011 \|)/);
     assert.match(c.title, /\n ⌘ Play4u ⌗ Multi • Furiosa$/);
     assert.equal(c.description, c.title);
-    assert.equal(c.bingeGroup, 'nex|addon');
+    assert.match(c.bingeGroup, /^(?:p4u|nex)\|addon$/);
     if (kind === 'series') assert(c.title.includes('⏣ S' + s + 'E' + e + " • Mother's Mercy"));
   }
 });

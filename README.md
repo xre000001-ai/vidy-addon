@@ -1,52 +1,70 @@
-# Vidy addon — stream-only
+# Vidy Addon
 
-Stremio / Nuvio compatible **stream-only** add-on sourcing from **vidy.st**.
-Users stream directly from the CDN — the add-on only resolves tokens and links.
+Stremio / Nuvio compatible **stream-only** multi-source add-on (`tt…` and `tmdb…` IDs) resolving direct CDN/HLS/MKV links with per-source filtering, bounded latency, and background-indexed catalogs.
 
-## Features
+## Capabilities
 
-- **16 servers scanned in parallel** — Miami · Boise · Atlanta (giant primaries, ~32 sources on a 12-title sample, listed first, longest budget); veterans Phoenix (1080p mirror), Dallas (Auto-HLS), Austin (audio variants), Seattle (backup Auto); nine extras discovered from the official player bundle: Delhi (Hindi & English audio), Munich, Paris (most consistent single feed), Orlando, Reno, Oakland, Vegas, Cancun, Tampa
-- **Every card shows its server**: `◫ 1080 · Atlanta ◫`
-- Up to **4K** · subtitle tracks attached per-card (English-SDH etc. on official prints)
-- **Original-audio aware**: subtitle-rich (official) variants win ties; dub prints (0 subs) lose
-- Configurable pack via `/cfg/<base64url>/manifest.json`: resolution whitelist (`q:[1080,480]`), subtitles toggle (`sub:0`), server subset (`srv:["atlanta"]`) — legacy numeric `q:480` still means "max 480"
-- Query alternative: `?q=720,360&sub=0&srv=miami,atlanta`
-- Health ops: `/_health`, `/_pool`, `/_log`, `/_servers` (live server scores)
-- tt-id and tmdb-native id both supported (`idPrefixes: ["tt","tmdb"]`)
+- **29 Individually Configurable Sources** — Vidy (9 adaptive servers), MovieBox (`nx`), CineJoy (`cj`, 4 HLS fleets: Light, Nebula, Sirius, Polaris), DeadToons (`dt`), MLSBD (`mls`), MovieLinkBD (`mlb`), HDHub4u (`hd`), HindMovie (`hm`), Movies4u (`m4u`), SkyMoviesHD (`sky`), MultiMovies (`mm`), ToonWorld (`tw`), RareToons (`rt`), AniZone (`az`), Vidsrc (`vsp`), AsianTV (`ott`), and remote Nexa / Texa / Lexa providers (`p4u`, `nm`, `vn`, `ap`, `ra`, `ak`, `bb`, `kh`, `as`, `mr`, `cn`, `vg`, `fl`).
+- **Sharded Background Indexers** — Scheduled GitHub Actions workflows maintain immutable data-branch snapshots for DeadToons (`deadtoons-index`), MLSBD (`mls-index-sandbox-data`), and MovieLinkBD (`movielinkbd-index`) with zero foreground scraping overhead on indexed hits.
+- **Unified Card Layout & Subtitle Preservation** — Consistent `▥ <Quality> ▥` / `⧉ Title | Year |` / `⏣ SxE • Episode` / `⌘ Source ⌗ Audio • Server` cards, 720p+ quality floor, native ISO-639-2 subtitle track retention (`az`, `mm`, `vl`, `cj`), and per-source quality/language/server chips via `/configure`.
+- **Bounded Latency & Self-Healing Pools** — Strict foreground cutoffs (`SCUT` / `SDL_MS`), source-isolated proxy pools with verified vs. seeded distinction and two-failure cooldowns, and short-TTL partial response self-healing.
 
-## Reliability
+## Repository Structure
 
-- Playability probe on the first source URL before returning cards (dead assets fail over)
-- All-servers-fail triggers one bounded retry with a fresh seed; per-server hard budgets keep responses inside gateway limits
-- Full results cache 3h; partial results (a giant missing) only 60s and self-heal
-- Negative id-cache only on confirmed-empty lookups (30 min), never on network errors
-- Keep-alive sockets swept every 60 s; stale-socket resets auto-retry once
-
-## RareToons source (v1.12.1)
-
-Third parallel source fed by the local multi-resolver (`RTBASE` env, e.g. `RTBASE=http://127.0.0.1:8619 node server.js`; empty = off):
-
-- Every stream route merges `source=raretoons` cards: pixeldrain direct-MKV mirrors + auto-HLS shield (new episodes appear automatically)
-- Universal card anatomy — `◈ Auto ◈` / `✧ Title ⏎ ⧠ SxE • ep title • size ⏎ ⊞ RareToons ⌗ audio` — same as Vidy & MovieBox
-- **Own filter** (config page, independent of the Vidy-side `q`): master switch (`rt`) + audio-language chips (`rtl`: Hindi/Tamil/Telugu/Malayalam; nothing picked = every dub stays)
-- Cards follow `/hls/` relay URLs from the resolver; `bingeGroup: rt|title::`
-- Official transparent logo served at `/rt_logo.png` (collected from rareanimes.mov, background keyed out)
+```text
+├── server.js                  # Main HTTP server, source resolvers, formatters, and relay routes
+├── config.html                # Interactive configuration UI (/configure)
+├── config.test.js             # JSDOM configuration & URL serialization test suite
+├── dti/ & dt_index.json       # Bundled cold-start DeadToons index shards
+├── nexa*.{js,mjs,wasm}        # Local & remote Nexa runtime / WASM / browser helpers
+├── tools/
+│   ├── deadtoons-index/       # 16-shard DeadToons catalog/slice/publish indexer & runtime
+│   ├── mls-index-lab/         # MLSBD WordPress/SaveLinks indexer, mirrors resolver & runtime lookup
+│   ├── mlbd-index/            # MovieLinkBD indexer & direct-mirror tests
+│   ├── cinejoy-source/        # CineJoy adaptive HLS source & pool manager
+│   ├── vidy-runtime/          # Vidy native server pool & stream extraction runtime
+│   ├── hdhub/                 # HDHub4u fixtures & unit tests
+│   ├── source-review-tests/   # Offline behavioral unit tests (DT, HD, M4U, TD, MoviesHunt)
+│   ├── card-text-tests/       # Card formatting, unification, and remote adapter tests
+│   ├── cinejoy-tests/         # CineJoy config, route, manifest, and pool tests
+│   ├── stream-tests/          # Scheduler, HindMovie budget, AniZone, MultiMovies & pool tests
+│   └── vidy-tests/            # Vidy runtime unit tests
+└── .github/workflows/         # Offline regression CI + scheduled index refresh workflows
+```
 
 ## Endpoints
 
 | Route | Purpose |
 |---|---|
-| `/config` · `/configure` · `/` | Configuration page |
-| `/manifest.json` | Add-on manifest (stream-only) |
-| `/stream/:type/:id.json` | Streams (`tt…` or `tmdb…`, series accept `:s:e`) |
-| `/_health` `/_pool` `/_log` `/_servers` | Operations |
-| `/catalog/...` | Legacy no-op kept for older installs |
+| `/` · `/config` · `/configure` | Interactive add-on configuration page |
+| `/manifest.json` · `/cfg/:cfg/manifest.json` | Stremio stream-only add-on manifest |
+| `/stream/:type/:id.json` | Stream lookup (`movie` or `series`, `tt…` or `tmdb…`, `:s:e` for episodes) |
+| `/_health` · `/_pool` · `/_log` · `/_servers` | Operational health, proxy pool telemetry, and server scores |
 
-## Development
+## Development & Testing
 
+```bash
+# Install dependencies (without browser downloads for offline testing)
+npm ci --ignore-scripts --include=dev
+
+# Run the complete offline verification suite (syntax, decrypt selftest, DOM, and all unit suites)
+npm test
+
+# Run individual offline test suites
+npm run test:syntax
+npm run test:dom
+npm run test:hdhub
+npm run test:streams
+npm run test:mls
+npm run test:mlbd
+
+# Start the server locally
+PORT=7000 npm start
+
+# Run live integration smoke checks against a running local server on 127.0.0.1:7000
+npm run test:live
 ```
-node server.js selftest      # byte-exact decrypt fixture check
-PORT=7000 node server.js     # run locally
-```
 
-Deploy: `git push beamup HEAD:main --force` (baby-beamup). GitHub remote: `gh`.
+## Deployment
+
+See [`DEPLOY.md`](./DEPLOY.md) and [`deploy.sh`](./deploy.sh) for production deployment instructions.

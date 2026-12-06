@@ -10144,15 +10144,16 @@ async function hdResolveBase() {
 async function hdApiSearch(q, limit, ms) {
   await hdResolveBase().catch(() => HD_BASE);
   const qs = 'q=' + encodeURIComponent(String(q || '').trim()) + '&query_by=post_title,category,stars,director,imdb_id&query_by_weights=4,2,2,2,4&sort_by=sort_by_date:desc&per_page=' + Math.max(5, Math.min(30, limit || 15));
+  const tmo = Math.max(1200, Math.min(3500, ms || 2600));
   const urls = [
     { u: 'https://search.pingora.fyi/collections/post/documents/search?' + qs, ref: HD_BASE + '/' },
     { u: HD_BASE + '/search.php?type=post&' + qs + '&limit=' + (limit || 15), ref: HD_BASE + '/' }
   ];
   for (const it of urls) {
     try {
-      const r = await fetch(it.u, { headers: { 'User-Agent': UA, Accept: 'application/json', Origin: HD_BASE, Referer: it.ref }, signal: AbortSignal.timeout(Math.max(1200, Math.min(3500, ms || 2600))) });
-      if (r && r.ok) {
-        const j = await r.json();
+      const r = await hdText(it.u, it.ref, tmo);
+      if (r && r.st >= 200 && r.st < 300 && r.t) {
+        const j = JSON.parse(String(r.t));
         if (j && Array.isArray(j.hits)) return j.hits.map(x => x.document || x);
       }
     } catch (_) {}
@@ -12722,8 +12723,8 @@ async function m4uTdResolve(link, needProof) {
       if (fid) {
         const altHref = 'https://new10.gdflix.io/file/' + fid;
         const fastGf = await Promise.any([
-          mlsGd(altHref, 4200).then(mg => { if (mg && mg.ok && mg.direct) return mg.direct; throw Error('miss'); }),
-          bfResolveGdflixSmart(fid, 0, 4200).then(g => { if (g && g.streamUrl && !g.isZip && !g.dead) return g.streamUrl; throw Error('miss'); })
+          Promise.resolve().then(() => mlsGd(altHref, 4200)).then(mg => { if (mg && mg.ok && mg.direct) return mg.direct; throw Error('miss'); }),
+          Promise.resolve().then(() => bfResolveGdflixSmart(fid, 0, 4200)).then(g => { if (g && g.streamUrl && !g.isZip && !g.dead) return g.streamUrl; throw Error('miss'); })
         ]).catch(() => '');
         if (fastGf) url = fastGf;
         if (!url && DBG) console.error('[m4utd] gdflix-miss ' + fid);
@@ -17945,16 +17946,20 @@ const stripCards = (cards, cfg) => (cards || []).map(c => {
   const { _hq, _lang, _pack, _mlsRange, _mlsSeasonFile, _mlsUnmarked, _exoTwin, _srv, _src, _nxSrc, _txSrc, _lxSrc, _dl, _direct, quality, headers, subtitles, ...r } = c || {};
   const bg = String(r.bingeGroup || '');
   if (headers && /^(?:mm|p4u|nm|vn|ap|ra|ak|bb|kh|as|mr|cn|vg|fl|nex|tx|lx)\|/.test(bg)) r.headers = headers;
-  if (!(cfg && cfg.sub === 0) && Array.isArray(subtitles) && /^(?:vl|cj|p4u|nm|vn|ap|ra|ak|bb|kh|as|mr|cn|vg|fl|nex|tx|lx)\|/.test(bg)) {
-    const cleanSubs = subtitles.filter(t => t && /^https?:\/\//i.test(String(t.url || ''))).map((t, i) => {
-      const rawL = String(t.lang || 'en').trim().toLowerCase();
-      const l2 = rawL === 'eng' ? 'en' : rawL === 'spa' ? 'es' : rawL === 'fre' || rawL === 'fra' ? 'fr' : rawL === 'ger' || rawL === 'deu' ? 'de' : rawL === 'ita' ? 'it' : rawL === 'por' ? 'pt' : rawL === 'hin' ? 'hi' : rawL === 'ben' ? 'bn' : rawL === 'jpn' ? 'ja' : rawL === 'kor' ? 'ko' : rawL === 'ara' ? 'ar' : rawL === 'rus' ? 'ru' : rawL.slice(0, 2) || 'en';
-      return { id: String(t.id || 'sub-' + i), title: String(t.title || t.label || t.lang || 'Sub'), url: t.url, lang: l2 };
-    });
-    if (cleanSubs.length) r.subtitles = cleanSubs;
+  if (!(cfg && cfg.sub === 0) && Array.isArray(subtitles)) {
+    if (/^(?:az|mm|vl|cj)\|/.test(bg)) {
+      if (subtitles.length) r.subtitles = subtitles;
+    } else if (/^(?:p4u|nm|vn|ap|ra|ak|bb|kh|as|mr|cn|vg|fl|nex|tx|lx)\|/.test(bg)) {
+      const cleanSubs = subtitles.filter(t => t && /^https?:\/\//i.test(String(t.url || ''))).map((t, i) => {
+        const rawL = String(t.lang || 'en').trim().toLowerCase();
+        const l2 = rawL === 'eng' ? 'en' : rawL === 'spa' ? 'es' : rawL === 'fre' || rawL === 'fra' ? 'fr' : rawL === 'ger' || rawL === 'deu' ? 'de' : rawL === 'ita' ? 'it' : rawL === 'por' ? 'pt' : rawL === 'hin' ? 'hi' : rawL === 'ben' ? 'bn' : rawL === 'jpn' ? 'ja' : rawL === 'kor' ? 'ko' : rawL === 'ara' ? 'ar' : rawL === 'rus' ? 'ru' : rawL.slice(0, 2) || 'en';
+        return { id: String(t.id || 'sub-' + i), title: String(t.title || t.label || t.lang || 'Sub'), url: t.url, lang: l2 };
+      });
+      if (cleanSubs.length) r.subtitles = cleanSubs;
+    }
   }
   return r;
-}); // v1.34.422: strip internal fields & sanitize remote subtitles cleanly
+}); // v1.34.427: preserve native ISO-639-2 subtitles (az/mm/vl/cj) & sanitize remote subtitles cleanly
 // ---------- v1.15.52: সব-সোর্সের-কার্ড-এক-ফরম্যাটে (ইউজার: "প্রতি-সোর্সের-কার্ড-ফরম্যাট-এমনি-চাই") — decorate()-এর-ভিডি-ফরম্যাট:
 // ⧉ Title | Year |  /  ⧠ Movie|SsEe  /  ⊞ Server ⌗ Audio — mbxr-চাইল্ড-ইতিমধ্যে-এই-ফরম্যাটে-প্রমাণিত; বাকি-সোর্স-এখানে-বসে
 const YEAR_CACHE = new Map();
@@ -18212,15 +18217,15 @@ function nexPFor(type, id, s2, e2, req, cfgIn, ttlIn) {
 function nexTrace2(p, what, tag) { return Promise.resolve(p).then(cs => { try { NEXS_LOG.push({ what, tag, n: (cs || []).length, at: Date.now() }); if (NEXS_LOG.length > 30) NEXS_LOG.shift(); } catch (e) { } return cs; }, e => { try { NEXS_LOG.push({ what, tag, err: String((e && e.message) || e).slice(0, 60), at: Date.now() }); } catch (e2) { } return []; }); }
 function nexTrace(p, what) { return Promise.resolve(p).then(cs => { try { NEXS_LOG.push({ what, n: (cs || []).length, at: Date.now() }); if (NEXS_LOG.length > 30) NEXS_LOG.shift(); } catch (e) { } return cs; }, e => { try { NEXS_LOG.push({ what, err: String((e && e.message) || e).slice(0, 60), at: Date.now() }); } catch (e2) { } return []; }); }
 function nexdbg(stage, cards) { try { const arr = Array.isArray(cards) ? cards : []; const nx = arr.filter(c => /^nex\|/.test(String((c && c.bingeGroup) || '')) || (c && c._src === 'nex')); NEXDBG_LOG.push({ s: stage, n: arr.length, nex: nx.length, at: Date.now() }); if (NEXDBG_LOG.length > 40) NEXDBG_LOG.shift(); if (!arr.some(c => c && String(c.url || '').indexOf('/nexp/') >= 0) && stage === 'final') NEXDBG_LOG.push({ s: 'final-no-nexp', n: arr.length, at: Date.now() }); } catch (e) { } }
-const UNIFY_SRV = { hm: 'HindMovie', hd: 'HDHub4u', sky: 'Sky Movies', m4u: 'Movies4u', bf: 'BollyFlix', mm: 'Multimovies', tw: 'ToonWorld', rt: 'RareToons', vsp: 'Vidsrc', ott: 'AsianTV', az: 'AniZone', mlb: 'MovieLinkBD', mls: 'MLSBD', nex: 'nexa' };
+const UNIFY_SRV = { hm: 'HindMovie', hd: 'HDHub4u', sky: 'Sky Movies', m4u: 'Movies4u', bf: 'BollyFlix', mm: 'Multimovies', tw: 'ToonWorld', rt: 'RareToons', vsp: 'Vidsrc', ott: 'AsianTV', az: 'AniZone', mlb: 'MovieLinkBD', mls: 'MLSBD', nex: 'nexa', p4u: 'Play4u', nm: 'NetMirror', vn: 'VidNest', ap: 'Ani.Pm', ra: 'Re:ANIME', ak: 'Anikoto', bb: 'BingeBang', kh: '4kHdHub', as: 'AnimeSalt', mr: 'Miruro', cn: 'Cno', vg: 'VegaMovies', fl: 'Fli' };
 async function unifyCards(cards, meta) { // শুধু-টেক্সট-বদলায়: name/quality/url/bingeGroup/_lang/_hq/সাব — সব-অস্পৃশ্য (ফিল্টার-নিরাপদ)
   try {
     if (!cards || !cards.length || !meta || (!meta.tmdbId && !meta.title)) return cards;
     nexdbg('unify-in', cards);
     const tcards = cards.filter(c => {
       const group = String(c.bingeGroup || '');
-      if (!/^(sky|m4u|bf|mm|tw|rt|mlb|mls|nex|vsp|ott|az|dt|nx|hd|hm)\|/.test(group)) return false;
-      if (!/^nex\|/.test(group)) return true;
+      if (!/^(sky|m4u|bf|mm|tw|rt|mlb|mls|nex|tx|lx|p4u|nm|vn|ap|ra|ak|bb|kh|as|mr|cn|vg|fl|vsp|ott|az|dt|nx|hd|hm)\|/.test(group)) return false;
+      if (!/^(?:nex|tx|lx|p4u|nm|vn|ap|ra|ak|bb|kh|as|mr|cn|vg|fl)\|/.test(group)) return true;
       // The separate addon already supplies Vidy-shaped title/year/source text.
       // Keep that evidence (including episode names); do not relabel Play4u as Nexa.
       const d = String(c.description || c.title || '');

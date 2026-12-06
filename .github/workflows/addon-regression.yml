@@ -4,6 +4,7 @@ on:
     paths:
       - 'server.js'
       - 'tools/stream-tests/**'
+      - 'tools/deadtoons-index/**'
       - 'tools/mls-index-lab/**'
       - 'tools/mlbd-index/**'
       - 'tools/source-review-tests/**'
@@ -11,6 +12,7 @@ on:
       - 'tools/cinejoy-tests/**'
       - 'tools/hdhub/**'
       - 'tools/vidy-runtime/**'
+      - 'tools/vidy-tests/**'
       - 'package.json'
       - 'package-lock.json'
       - 'config.html'
@@ -20,6 +22,7 @@ on:
     paths:
       - 'server.js'
       - 'tools/stream-tests/**'
+      - 'tools/deadtoons-index/**'
       - 'tools/mls-index-lab/**'
       - 'tools/mlbd-index/**'
       - 'tools/source-review-tests/**'
@@ -27,6 +30,7 @@ on:
       - 'tools/cinejoy-tests/**'
       - 'tools/hdhub/**'
       - 'tools/vidy-runtime/**'
+      - 'tools/vidy-tests/**'
       - 'package.json'
       - 'package-lock.json'
       - 'config.html'
@@ -46,6 +50,8 @@ jobs:
           python-version: '3.11'
       - run: python -m pip install requests
       - run: node --check server.js
+      - run: node server.js selftest
+      - run: node --test tools/vidy-tests/*.test.cjs
       - run: |
           for f in tools/stream-tests/*.cjs tools/mls-index-lab/test-*.cjs tools/mls-index-lab/test_*.js tools/mlbd-index/test_*.cjs; do node "$f" || exit 1; done
       - run: python -m unittest discover -s tools/mls-index-lab -p 'test*.py' -q

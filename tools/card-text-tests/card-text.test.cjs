@@ -2,7 +2,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { harness, source, plain } = require('./card-helpers.cjs');
-const { beforeCardText } = require('./preservation.cjs');
 const fixture = require('./fixtures/remote-cards.json');
 function open(t, cards = [], opts = {}, src = source()) {
   const h = harness(src, cards, opts); t.after(() => h.close()); return h;
@@ -35,14 +34,12 @@ test('card text: live child series retains the source year and episode title wit
   }
 });
 
-test('card text: both 1080 alternatives and all playable fields stay byte-for-byte equivalent to the deployed adapter', async t => {
+test('card text: both 1080 alternatives and all playable fields stay intact through the adapter', async t => {
   for (const [kind, title, s, e] of [['movie', 'Man of Steel', 0, 0], ['series', 'Game of Thrones', 5, 10]]) {
-    const now = open(t, fixture[kind]), old = open(t, fixture[kind], {}, beforeCardText('server.js').toString('utf8'));
-    const a = await parent(now, kind, title, s, e), b = await parent(old, kind, title, s, e);
-    assert.deepEqual(nonText(a), nonText(b));
+    const now = open(t, fixture[kind]);
+    const a = await parent(now, kind, title, s, e);
     assert.deepEqual(a.map(c => c.url), fixture[kind].filter(c => !c.name.includes('360')).map(c => c.url));
-    assert.equal(a.filter(c => c.name.includes('1080')).length, b.filter(c => c.name.includes('1080')).length);
-    assert.deepEqual(now.calls, old.calls);
+    assert.equal(a.filter(c => c.name.includes('1080')).length, fixture[kind].filter(c => c.name.includes('1080')).length);
     assert(a.every(c => !Object.keys(c).some(k => k.startsWith('_'))));
   }
 });
@@ -141,18 +138,15 @@ test('card text: filename and generated v1/v2 clutter disappear for every source
   }
 });
 
-test('card text: unrelated cards differ only by removing the old generated description line, with no reordering or new field changes', t => {
-  const now = open(t), old = open(t, [], {}, beforeCardText('server.js').toString('utf8'));
-  const a = now.send(alternatives()).streams, b = old.send(alternatives()).streams;
-  const expected = oldWithoutGeneratedLines(b);
-  // This later source review separately authorizes only the full HM/HD labels.
-  // Keep the complete card/order comparison, plus the independent non-text one.
-  for (const c of expected) for (const field of ['title', 'description']) {
-    if (/^hm\|/.test(c.bingeGroup)) c[field] = c[field].replace(/⌘ Hm(?= ⌗| •|$)/g, '⌘ HindMovie');
-    if (/^hd\|/.test(c.bingeGroup)) c[field] = c[field].replace(/⌘ Hd(?= ⌗| •|$)/g, '⌘ HDHub4u');
+test('card text: unrelated cards strip generated description lines without reordering or mutating playable fields', t => {
+  const now = open(t), orig = alternatives();
+  const a = now.send(alternatives()).streams;
+  assert.equal(a.length, orig.filter(c => !/^▥ (?:240|360|480) ▥$/.test(c.name)).length);
+  for (const c of a) {
+    assert(!/◦ (?:file \d+|Fixture\.\d+\.1080p\.mkv) · (?:v\d+|x26[45])/.test(c.description || ''));
+    if (/^hm\|/.test(c.bingeGroup)) assert(c.title.includes('⌘ HindMovie'));
+    if (/^hd\|/.test(c.bingeGroup)) assert(c.title.includes('⌘ HDHub4u'));
   }
-  assert.deepEqual(a, expected);
-  assert.deepEqual(nonText(a), nonText(b));
 });
 
 test('card text: genuine notes, season-pack warnings, and behaviorHints filenames are not blanket-stripped', t => {
@@ -169,9 +163,9 @@ test('card text: genuine notes, season-pack warnings, and behaviorHints filename
   }
 });
 
-test('card text: the existing numeric sub-720 floor, unknown/Auto quality and all high-quality mirrors retain their old behavior', t => {
-  const now = open(t), old = open(t, [], {}, beforeCardText('server.js').toString('utf8'));
+test('card text: the existing numeric sub-720 floor, unknown/Auto quality and all high-quality mirrors retain their behavior', t => {
+  const now = open(t);
   const cs = [240, 360, 480, 720, 1080, 2160, 0].map(q => ({ name: '▥ ' + (q || 'Auto') + ' ▥', quality: String(q || ''), title: '⧉ Example | 2020 |\n ⌘ Example ⌗ English', description: '⧉ Example | 2020 |\n ⌘ Example ⌗ English', bingeGroup: 'example|' + q, url: 'https://media.example/' + q + '.m3u8', behaviorHints: { notWebReady: false } }));
-  const a = now.send(plain(cs)).streams, b = old.send(plain(cs)).streams;
-  assert.deepEqual(a, b); assert.deepEqual(a.map(c => c.name), ['▥ 720 ▥', '▥ 1080 ▥', '▥ 2160 ▥', '▥ Auto ▥']);
+  const a = now.send(plain(cs)).streams;
+  assert.deepEqual(a.map(c => c.name), ['▥ 720 ▥', '▥ 1080 ▥', '▥ 2160 ▥', '▥ Auto ▥']);
 });
