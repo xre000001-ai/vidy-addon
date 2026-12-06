@@ -29,3 +29,8 @@ test('DT actual addon uses new same-count generation keys rather than serving pr
 test('DT actual addon settled-empty path skips the5.2s idle wait, never unlocks final file IDs or negative-caches an empty result',{timeout:3000},async()=>{
  const h=harness({proof:async()=>null,fastTimers:false});try{const at=Date.now(),cards=await h.run();a.equal(cards.length,0);a(Date.now()-at<1500,'Mocked already-settled stages must not idle5.2s');await new Promise(setImmediate);await new Promise(setImmediate);a.equal(h.calls.gate,0);a.equal(h.calls.network,0);a(![...h.results.values()].some(r=>!r.cards.length),'Empty result must not become a false30-minute hit');}finally{await h.close();}
 });
+test('DT actual addon preserves numeric index row quality through server mlsQ parser instead of falling back to Auto',{timeout:3000},async()=>{
+ const h=harness();
+ h.context.mlsQ=t=>{const T=String(t||''),m=/(\d{3,4})\s*p\b/i.exec(T);if(m)return +m[1];if(/\b(4k|2160|uhd)\b/i.test(T))return 2160;return 0;};
+ try{const cards=await h.run();a.equal(cards.length,2);for(const c of cards){a.equal(c.quality,'1080');a.equal(c.name,'\u25a5 1080 \u25a5');}}finally{await h.close();}
+});

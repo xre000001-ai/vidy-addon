@@ -6,9 +6,9 @@ const src=fs.readFileSync(path.join(__dirname,'../../server.js'),'utf8');
 function cut(a,b){const i=src.indexOf(a),j=src.indexOf(b,i);assert(i>=0&&j>i,a);return src.slice(i,j);}
 async function trainer(){
  const pools=new Map(),ids=Array.from({length:40},(_,i)=>'node'+i),active={n:0,max:0},checked=[];
- const c={Date,Promise,Map,Set,Math,Number,Object,Array,process:{uptime:()=>200,env:{}},LAST_STREAM_AT:0,MMR_ACTIVE_UNTIL:0,INFLIGHT_STREAM:0,spoolBusy:false,spoolSourceCursor:0,SRC_PROBE:{a:{},b:{},c:{},d:{}},SPOOL:pools,SPOOL_TRIED:new Map(),VIDY_OK:new Map(ids.map(x=>[x,{}])),POOL:[],PX_SITE:new Set(),PX_RAW:[],SPOOL_TGT:288,DBG:false,spoolFresh:e=>!!e.ok,srcPool:k=>{if(!pools.has(k))pools.set(k,new Map());return pools.get(k);},spoolCheck:async(k,px)=>{active.n++;active.max=Math.max(active.max,active.n);checked.push(k+':'+px);await new Promise(r=>setTimeout(r,2));active.n--;return true;},spoolSave:()=>{},console};
+ const c={Date,Promise,Map,Set,Math,Number,Object,Array,process:{uptime:()=>200,env:{}},LAST_STREAM_AT:0,MMR_ACTIVE_UNTIL:0,INFLIGHT_STREAM:0,spoolBusy:false,spoolSourceCursor:0,SRC_PROBE:{a:{},b:{},c:{},d:{}},SPOOL:pools,SPOOL_TRIED:new Map(),SPOOL_DISCOVERY_CANDS:[],spoolDiscoverFresh:async()=>[],VIDY_OK:new Map(ids.map(x=>[x,{}])),POOL:[],PX_SITE:new Set(),PX_RAW:[],SPOOL_TGT:288,DBG:false,spoolFresh:e=>!!e.ok,srcPool:k=>{if(!pools.has(k))pools.set(k,new Map());return pools.get(k);},spoolCheck:async(k,px)=>{active.n++;active.max=Math.max(active.max,active.n);checked.push(k+':'+px);await new Promise(r=>setTimeout(r,2));active.n--;return true;},spoolSave:()=>{},console};
  vm.createContext(c);vm.runInContext(cut('async function spoolTrain() {','\nspoolLoad();')+';globalThis.run=spoolTrain;',c);
- await c.run();assert.equal(checked.length,64);assert.equal(new Set(checked).size,64,'each source/candidate pair is checked once');assert(active.max<=32&&active.max>=17,'two source batches stay bounded but concurrent');
+ await c.run();assert.equal(checked.length,80);assert.equal(new Set(checked).size,80,'each source/candidate pair is checked once');assert(active.max<=80&&active.max>=40,'bootstrap low-fresh runs up to 4x20 bounded concurrent checks');
  checked.length=0;c.INFLIGHT_STREAM=1;await c.run();assert.equal(checked.length,0,'no new discovery while a request is in flight');
 }
 async function candidateScan(inflight){

@@ -2,7 +2,7 @@ name: dt-index
 # All site/gate work is background-only. Source and generated data are isolated.
 on:
   schedule:
-    - cron: '11 * * * *'
+    - cron: '11 */6 * * *'
   push:
     branches: [main]
     paths:
@@ -14,7 +14,7 @@ on:
     inputs:
       budget:
         description: 'Background work seconds per slice (90..2400)'
-        default: '2100'
+        default: '900'
 permissions:
   contents: read
 concurrency:
@@ -54,7 +54,7 @@ jobs:
   build:
     needs: prepare
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       max-parallel: 4
@@ -78,7 +78,7 @@ jobs:
           path: .dt-plan
       - name: Cooldown-respecting incremental slice
         env:
-          DT_BUDGET: ${{ inputs.budget || (github.event_name == 'push' && '180' || '2100') }}
+          DT_BUDGET: ${{ inputs.budget || (github.event_name == 'push' && '180' || '900') }}
         run: node tools/deadtoons-index/cli.cjs slice --data=.dt-data --plan=.dt-plan --out=.dt-result --slice=${{ matrix.slice }} --slices=4 --want=2 --concurrency=6
       - uses: actions/upload-artifact@v4
         with:

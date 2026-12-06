@@ -52,4 +52,18 @@ class Test(unittest.TestCase):
   with self.assertRaises(ValueError):
    with db:m.savepost(db,dict(a,link=''))
   self.assertEqual(json.loads(db.execute('SELECT links FROM posts').fetchone()[0])[0]['id'],'AAA')
+ def test_hubcloud_and_watch_online_q0_preserved(self):
+  import export_index
+  links=m.mirror_links('<a href="https://hubcloud.one/video/abc_123">Hub</a><a href="https://evil.example/video/abc">No</a>')
+  self.assertEqual([x['url'] for x in links],['https://hubcloud.one/video/abc_123'])
+  sav=[{'id':'hd','q':1080,'ep':1,'ep_end':1},{'id':'low','q':480,'ep':1,'ep_end':1},{'id':'watch','q':0,'ep':1,'ep_end':1}]
+  self.assertEqual([x['id'] for x in export_index.filter_quality_sav(sav)],['hd','watch'])
+  chosen=m.select_mirror_ids([json.dumps([{'id':'hd','quality':1080},{'id':'low','quality':480},{'id':'watch','quality':0}])],{},{},100000,10)
+  self.assertEqual(chosen,['hd','watch'])
+ def test_recent_unresolved_post_retries_before_ancient_dead_links(self):
+  now=500000
+  rows=[json.dumps([{'id':'recent2026','quality':1080}])]+[json.dumps([]) for _ in range(520)]+[json.dumps([{'id':'dead2022','quality':1080}])]
+  attempts={'dead2022':now-90000,'recent2026':now-4000}
+  chosen=m.select_mirror_ids(rows,{},attempts,now,10)
+  self.assertEqual(chosen,['recent2026','dead2022'])
 if __name__=='__main__':unittest.main()

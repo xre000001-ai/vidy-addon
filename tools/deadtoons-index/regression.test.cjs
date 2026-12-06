@@ -126,3 +126,17 @@ test('DT CLI real push failure exits nonzero and cannot create a successful-publ
  const dir=temp(),repo=path.join(dir,'repo'),source=path.join(dir,'source');fs.mkdirSync(repo);cp.execFileSync('git',['init','--initial-branch='+C.DATA_BRANCH],{cwd:repo,stdio:'pipe'});cp.execFileSync('git',['remote','add','origin',path.join(dir,'nonexistent.git')],{cwd:repo,stdio:'pipe'});
  try{materialize(source,{naruto:[[1,1,1,1080,'id']]},catalog(),{}, {kind:'fixture'});const r=cp.spawnSync(process.execPath,[path.join(__dirname,'cli.cjs'),'publish','--data='+repo,'--out='+source,'--push=1'],{encoding:'utf8',timeout:10000});a.equal(r.status,1);a(!fs.existsSync(path.join(source,'publication.json')));a(r.stderr.includes('[deadtoons-index]'));}finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+test('DT verified host row prunes stale bare IDs and short fragments without resurrecting them on merge, while preserving distinct qualities',async()=>{
+ const now=20*C.DAY,base={naruto:[[1,1,1,1080,'0tzmimfss0pi0vp'],[1,1,1,1080,'2x'],[1,1,1,1080,'xsrhrdxqxjjqx25'],[1,1,1,720,'keep720'],[1,1,0,1080,'pd1']]};
+ const state={'naruto|1|1':{nextAt:now-1,hosts:{1:{linkId:'newhub',row:[1,1,1,1080,'https://hubcloud.mov/drive/xsrhrdxqxjjqx25'],unlockedAt:now-14*C.DAY},0:{linkId:'pd',row:[1,1,0,1080,'pd1'],unlockedAt:now-14*C.DAY}}}};
+ const client={left:()=>900000,stats:{},calls:[],async request(){return {links:[{quality:'1080p',servers:[{name:'HubCloud',link_server_id:'newhub'},{name:'Pixeldrain',link_server_id:'pd'}]}]};},async unlock(id){this.calls.push('unlock:'+id);throw Error('should reuse unchanged linkId beyond 7d');}};
+ const r=await B.slice(client,base,catalog(),state,{slice:0,slices:1,now:()=>now});
+ a.equal(client.calls.length,0);
+ a.deepEqual(r.rows.naruto,[[1,1,1,1080,'https://hubcloud.mov/drive/xsrhrdxqxjjqx25'],[1,1,1,720,'keep720'],[1,1,0,1080,'pd1']]);
+ const merged=C.mergeResults(base,[r],1);
+ a.deepEqual(merged.naruto,r.rows.naruto);
+});
+test('DT catalog accepts upstream duplicate slug entries when raw count matches declared total, while short pages remain incomplete',async()=>{
+ const cat=await B.catalog({left:()=>Infinity,request:async p=>p.includes('?')?{data:[{slug:'film',type:'movie'},{slug:'film',type:'movie'}],count:2}:{type:'movie',seasons:[],links:null}},{},{now:()=>100000});
+ a.equal(cat.complete,true);a.equal(cat.shows.length,1);a.equal(C.metrics({},cat).units.total,1);
+});

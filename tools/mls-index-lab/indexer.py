@@ -32,7 +32,7 @@ def mirror_links(body,base='https://savelinks.me/'):
  p=Links();p.feed(body or '');out=[]
  for a in p.links:
   u=urljoin(base,a['url']);h=(urlparse(u).hostname or '').lower()
-  if re.search(r'(^|\.)(?:gdxfiles\.com|gdflix\.[a-z.]+|gdlink\.[a-z.]+|ddflix\.[a-z.]+|multicloudlinks\.[a-z.]+|multidownload\.[a-z.]+|fsldownload\.[a-z.]+|filepress\.[a-z.]+|pixeldrain\.com)$',h):out.append({'url':u,'label':a['label'][:180]})
+  if re.search(r'(^|\.)(?:gdxfiles\.com|gdflix\.[a-z.]+|gdlink\.[a-z.]+|ddflix\.[a-z.]+|multicloudlinks\.[a-z.]+|multidownload\.[a-z.]+|fsldownload\.[a-z.]+|filepress\.[a-z.]+|pixeldrain\.com|hubcloud\.[a-z.]+)$',h):out.append({'url':u,'label':a['label'][:180]})
  return list({x['url']:x for x in out}.values())
 
 PROXIES=[]
@@ -44,27 +44,33 @@ def wp(page,before=None):
  q={'per_page':100,'page':page,'_fields':'id,title,link,date,modified,content'}
  if before:q['before']=before
  url=BASE+'/wp-json/wp/v2/posts?'+urlencode(q)
+ ua='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36'
+ def valid(j):
+  return isinstance(j,list) and bool(j) and not any(not isinstance(x,dict) or not x.get('id') or not isinstance(x.get('content'),dict) for x in j)
  errors=[]
  # Free proxies are untrusted and ephemeral; only public metadata is requested.
  for i in range(min(15,len(PROXIES))):
   proxy=PROXIES[(TURN+i)%len(PROXIES)]
   try:
-   r=subprocess.run(['curl','-fsS','--connect-timeout','6','--max-time','20','--proxy',proxy,'-A','Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36','-H','Accept: application/json',url],capture_output=True,text=True,timeout=22)
+   r=subprocess.run(['curl','-fsS','--connect-timeout','6','--max-time','20','--proxy',proxy,'-A',ua,'-H','Accept: application/json',url],capture_output=True,text=True,timeout=22)
    if r.returncode:raise ValueError('proxy fetch failed')
    j=json.loads(r.stdout)
-   if not isinstance(j,list) or not j or any(not isinstance(x,dict) or not x.get('id') or not isinstance(x.get('content'),dict) for x in j):raise ValueError('invalid upstream result')
+   if not valid(j):raise ValueError('invalid upstream result')
    TURN=(TURN+i+1)%len(PROXIES);return j
   except Exception as e:errors.append(type(e).__name__)
- if PROXIES:raise RuntimeError('no valid proxy response: '+','.join(errors))
- r=requests.get(READER+url,timeout=40);r.raise_for_status();j=json.loads(r.text.split('Markdown Content:',1)[-1].strip())
- if not isinstance(j,list) or not j or any(not isinstance(x,dict) or not x.get('id') or not isinstance(x.get('content'),dict) for x in j):raise ValueError('invalid or empty upstream result')
+ try:
+  r=requests.get(url,headers={'User-Agent':ua,'Accept':'application/json'},timeout=15);r.raise_for_status();j=json.loads(r.text)
+  if valid(j):return j
+ except Exception as e:errors.append(type(e).__name__)
+ r=requests.get(READER+url,headers={'User-Agent':ua},timeout=40);r.raise_for_status();j=json.loads(r.text.split('Markdown Content:',1)[-1].strip())
+ if not valid(j):raise ValueError('invalid or empty upstream result')
  return j
 
 def other_pages(body):
  p=Links();p.feed(body or '');out=[]
  for a in p.links:
   u=urljoin(BASE+'/',a['url']);host=(urlparse(u).hostname or '').lower()
-  if re.search(r'(^|\.)(?:gdxfiles\.com|gdflix\.[a-z.]+|gdlink\.[a-z.]+|ddflix\.[a-z.]+|multicloudlinks\.[a-z.]+|fsldownload\.[a-z.]+|filepress\.[a-z.]+|pixeldrain\.com|bonghd\.com|driveload\.co|suprafiles\.(?:net|org)|9xplay\.live|openload\.co|streamango\.com|indishare\.me|film2movie\.tv|mlsbd\.bid)$',host):
+  if re.search(r'(^|\.)(?:gdxfiles\.com|gdflix\.[a-z.]+|gdlink\.[a-z.]+|ddflix\.[a-z.]+|multicloudlinks\.[a-z.]+|fsldownload\.[a-z.]+|filepress\.[a-z.]+|pixeldrain\.com|hubcloud\.[a-z.]+|bonghd\.com|driveload\.co|suprafiles\.(?:net|org)|9xplay\.live|openload\.co|streamango\.com|indishare\.me|film2movie\.tv|mlsbd\.bid)$',host):
    # bonghd historically uses x_data as its stable page identifier, not a media token.
    # Do not persist arbitrary query strings that may be signed or session-bound.
    stable_query = ('?' not in u or (host.endswith('.bonghd.com') and re.match(r'^x_data=[A-Za-z0-9%_:+\-=]+$',urlparse(u).query)))
@@ -107,10 +113,10 @@ def fetchmirror(id):
   if not links:raise ValueError('no supported mirror links')
   return links
  try:
-  r=requests.get(url,headers={'Referer':BASE+'/'},timeout=8);r.raise_for_status();return parse(r.text)
+  r=requests.get(url,headers={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36','Referer':BASE+'/'},timeout=8);r.raise_for_status();return parse(r.text)
  except Exception:pass
  mirror_proxies=list(dict.fromkeys(MIRROR_PROXIES+PROXIES))
- for proxy in random.sample(mirror_proxies,min(2,len(mirror_proxies))):
+ for proxy in random.sample(mirror_proxies,min(4,len(mirror_proxies))):
   try:
    r=subprocess.run(['curl','-fsS','--connect-timeout','4','--max-time','7','--proxy',proxy,'-A','Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36','-e',BASE+'/',url],capture_output=True,text=True,timeout=9)
    if r.returncode:continue
@@ -118,42 +124,52 @@ def fetchmirror(id):
   except Exception:pass
  raise ValueError('all mirror fetch paths failed')
 
-def select_mirror_ids(rows,last,attempts,now,limit,retry_seconds=3600):
+def select_mirror_ids(rows,last,attempts,now,limit,retry_seconds=3600,refresh_seconds=86400):
  # Failed/unsupported pages must not occupy every batch and starve later IDs.
  # Do not alter a last-good mirror when a refresh fails.
- # Prioritize 4K (2160) & FHD (1080) sav links, or 1 highest lower quality when neither exists.
- seen=set();candidates=[];prio={}
+ # Prioritize 4K (2160) & FHD (1080) sav links, or 1 highest lower quality when neither exists,
+ # while preserving unlabeled Watch Online (q=0) links alongside them.
+ seen=set();candidates=[];prio={};row_rank={}
  qrank={2160:5,1080:4,720:3,480:2,360:1,0:0}
- for links in rows:
+ for idx,links in enumerate(rows):
   parsed=json.loads(links)
   groups={}
   for l in parsed:
    groups.setdefault((int(l.get('episode',0) or 0),int(l.get('episode_end',0) or 0)),[]).append(l)
   chosen_items=[]
   for grp in groups.values():
+   unk=[l for l in grp if int(l.get('quality',0) or 0)==0][:2]
    hi=[l for l in grp if int(l.get('quality',0) or 0) in (2160,1080)]
-   if hi: chosen_items.extend(hi)
+   if hi: chosen_items.extend(hi+unk)
    elif any(int(l.get('quality',0) or 0)>0 for l in grp):
-    chosen_items.append(max(grp,key=lambda l:qrank.get(int(l.get('quality',0) or 0),0)))
+    chosen_items.append(max((l for l in grp if int(l.get('quality',0) or 0)>0),key=lambda l:qrank.get(int(l.get('quality',0) or 0),0)))
+    chosen_items.extend(unk)
    else:
     chosen_items.extend(grp)
   for l in chosen_items:
    key=('joya9links.com/'+l['id']) if 'joya9links.com/' in l.get('url','') else l['id']
    if key in seen:continue
    seen.add(key)
-   if key in last and now-last[key]<=86400:continue
+   row_rank[key]=idx
+   if key in last and now-last[key]<=refresh_seconds:continue
    if key in attempts and now-attempts[key]<retry_seconds:continue
    q=int(l.get('quality',0) or 0)
    prio[key]=0 if q in (2160,1080) else (1 if q==720 else 2)
    candidates.append(key)
- candidates.sort(key=lambda x:(attempts.get(x,0),prio.get(x,2),last.get(x,0)))
+ def sort_key(x):
+  att=attempts.get(x,0)
+  if att==0:return (0,0,prio.get(x,2),last.get(x,0))
+  tier=0 if (x not in last and row_rank.get(x,0)<500) else 1
+  return (1,tier,att,prio.get(x,2),last.get(x,0))
+ candidates.sort(key=sort_key)
  return candidates[:max(0,limit)]
 
 def main():
  global PROXIES,MIRROR_PROXIES
- ap=argparse.ArgumentParser();ap.add_argument('--db',default='index.sqlite');ap.add_argument('--pages',type=int,default=2);ap.add_argument('--mirror-limit',type=int,default=10);ap.add_argument('--proxy-list');ap.add_argument('--mirror-proxy-pool',help='General proxy candidates for downstream mirror pages only');ap.add_argument('--mirror-only',action='store_true');ap.add_argument('--workers',type=int,default=6);a=ap.parse_args()
+ ap=argparse.ArgumentParser();ap.add_argument('--db',default='index.sqlite');ap.add_argument('--pages',type=int,default=2);ap.add_argument('--latest-pages',type=int,default=3);ap.add_argument('--mirror-limit',type=int,default=10);ap.add_argument('--mirror-refresh-days',type=int,default=14);ap.add_argument('--proxy-list');ap.add_argument('--mirror-proxy-pool',help='General proxy candidates for downstream mirror pages only');ap.add_argument('--mirror-only',action='store_true');ap.add_argument('--workers',type=int,default=6);a=ap.parse_args()
  if a.proxy_list:
-  data=json.load(open(a.proxy_list));PROXIES=[x['proxy'] for x in sorted(data['good'],key=lambda x:x['ms'])]
+  with open(a.proxy_list) as f:data=json.load(f)
+  PROXIES=[x['proxy'] for x in sorted(data['good'],key=lambda x:x['ms'])]
  if a.mirror_proxy_pool:
   with open(a.mirror_proxy_pool) as f: general=json.load(f)
   if not isinstance(general,list):raise ValueError('invalid mirror proxy pool')
@@ -166,19 +182,37 @@ def main():
   x=db.execute('SELECT v FROM state WHERE k=?',(k,)).fetchone();return x[0] if x else None
  def setstate(k,v):db.execute('INSERT OR REPLACE INTO state VALUES(?,?)',(k,str(v)))
  if not state('before'):setstate('before',datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S'));setstate('next_page',1);db.commit()
- for p,cut in ([] if a.mirror_only else [(1,None)]+[(int(state('next_page'))+i,state('before')) for i in range(a.pages)]):
-  try:
-   data=wp(p,cut)
-   with db:
-    for post in data:savepost(db,post)
-    if cut:setstate('next_page',p+1)
-   print('wp',p,'backfill' if cut else 'latest',len(data),flush=True)
-  except Exception as e:
-   print('wp FAILED',p,type(e).__name__,str(e)[:200],flush=True)
-   if cut:break
+ if not a.mirror_only:
+  for lp in range(1,max(1,a.latest_pages)+1):
+   try:
+    data=wp(lp,None)
+    tail=data[-1] if data else None
+    tail_same=False
+    if tail and tail.get('id'):
+     prev_mod=db.execute('SELECT modified FROM posts WHERE id=?',(tail['id'],)).fetchone()
+     tail_same=bool(prev_mod and prev_mod[0]==tail.get('modified',''))
+    with db:
+     for post in data:savepost(db,post)
+    print('wp',lp,'latest',len(data),flush=True)
+    if tail_same or len(data)<100:break
+   except Exception as e:
+    print('wp FAILED',lp,type(e).__name__,str(e)[:200],flush=True)
+    break
+  for i in range(a.pages):
+   p=int(state('next_page'))+i;cut=state('before')
+   try:
+    data=wp(p,cut)
+    with db:
+     for post in data:savepost(db,post)
+     setstate('next_page',p+1)
+    print('wp',p,'backfill',len(data),flush=True)
+   except Exception as e:
+    print('wp FAILED',p,type(e).__name__,str(e)[:200],flush=True)
+    break
  last={k:v for k,v in db.execute('SELECT id,checked FROM mirrors')}
  attempts={k:v for k,v in db.execute('SELECT id,attempted FROM mirror_attempts')}
- ids=select_mirror_ids((r[0] for r in db.execute('SELECT links FROM posts ORDER BY date DESC')),last,attempts,time.time(),a.mirror_limit)
+ refresh_sec=max(86400,int(a.mirror_refresh_days)*86400)
+ ids=select_mirror_ids((r[0] for r in db.execute('SELECT links FROM posts ORDER BY date DESC')),last,attempts,time.time(),a.mirror_limit,refresh_seconds=refresh_sec)
  with concurrent.futures.ThreadPoolExecutor(max_workers=max(1,min(24,a.workers))) as pool:
   futures={pool.submit(fetchmirror,x):x for x in ids}
   for f in concurrent.futures.as_completed(futures):

@@ -108,12 +108,14 @@ function plan(rows, cat, state, { now = Date.now(), slice = 0, slices = 1, want 
 }
 function mergeResults(base, results, slices = 4) {
  if (!Number.isInteger(slices) || slices < 1 || slices > SHARDS) throw Error('Invalid slice count');
- const out = { ...base }, seen = new Set();
+ const out = {}, seen = new Set();
+ for (const [slug, rr] of Object.entries(base || {})) if (validSlug(slug)) out[slug] = rr;
  for (const r of results) {
   if (!r || !Number.isInteger(r.slice) || r.slice < 0 || r.slice >= slices || r.slices !== slices || seen.has(r.slice) || !r.rows || typeof r.rows !== 'object' || Array.isArray(r.rows)) throw Error('Invalid/duplicate slice result');
   seen.add(r.slice);
   if (json(normalize(r.rows)) !== json(r.rows)) throw Error('Noncanonical slice rows');
-  for (const [slug, rr] of Object.entries(r.rows)) { if (owner(slug, slices) !== r.slice) throw Error('Foreign shard owner: ' + slug); out[slug] = [...(out[slug] || []), ...rr]; }
+  for (const slug of Object.keys(out)) if (owner(slug, slices) === r.slice && !(slug in r.rows)) delete out[slug];
+  for (const [slug, rr] of Object.entries(r.rows)) { if (owner(slug, slices) !== r.slice) throw Error('Foreign shard owner: ' + slug); out[slug] = rr; }
  }
  if (seen.size !== slices) throw Error('Missing slice artifact'); return normalize(out);
 }

@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.424';
+const VERSION = '1.34.425';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -4345,7 +4345,7 @@ async function mlsSav(id, ms, forceFresh) {
   if (!forceFresh && hit0 && Date.now() - hit0.ts < 600000 && Array.isArray(hit0.val.gdx) && Array.isArray(hit0.val.hub)) return hit0.val;
   if (!forceFresh) {
     const seed = require('./tools/mls-index-lab/runtime_index').mirror(id);
-    if (seed && ((seed.mcl && seed.mcl.length) || (seed.gdx && seed.gdx.length) || (seed.hub && seed.hub.length))) {
+    if (seed && ((seed.gd && seed.gd.length) || (seed.mcl && seed.mcl.length) || (seed.gdx && seed.gdx.length) || (seed.hub && seed.hub.length))) {
       // Stable page references only; refresh in background without caching stream cards.
       if (!MLS_SAV_REFRESH.has(id) && MLS_SAV_REFRESH.size < 30) {
         MLS_SAV_REFRESH.add(id); setTimeout(() => mlsSav(id, 6000, true).catch(() => null).finally(() => MLS_SAV_REFRESH.delete(id)), 0);
@@ -5090,17 +5090,20 @@ async function mlsTask(nameP, infoP, type, s, e, requestId) {
       const epMatch = savList.filter(x => { const lo=Number(x.ep)||0, hi=Number(x.ep_end)||0; if (lo) return lo<=EP && (hi||lo)>=EP; return !/\bS\d{1,2}E\d{1,4}\s*[-–]\s*E?\d/i.test(String(x.p.title||'')) && mlsEpOk(x.p.title,SE,EP) && (/\bS\d{1,2}E\d/i.test(String(x.p.title||'')) || !savList.some(y=>y.p===x.p && Number(y.ep)>0)); });
       savList.length = 0; for (const x of epMatch) savList.push(x);
     }
-    // Strict 4K (2160) & FHD (1080) only; if neither exists, keep ONE highest lower quality.
+    // Strict 4K (2160) & FHD (1080) only; if neither exists, keep ONE highest lower quality, plus unlabeled Watch Online (q=0).
+    const unkSav = savList.filter(x => !Number(x.q)).slice(0, 2);
     const hiSav = savList.filter(x => Number(x.q) === 2160 || Number(x.q) === 1080);
     if (hiSav.length) {
       savList.length = 0;
       for (const x of hiSav) savList.push(x);
+      for (const x of unkSav) savList.push(x);
     } else if (savList.length) {
+      const labeled = savList.filter(x => Number(x.q) > 0);
       const qRank = q => q === 720 ? 3 : q === 480 ? 2 : q === 360 ? 1 : 0;
-      savList.sort((a, b) => qRank(Number(b.q) || 0) - qRank(Number(a.q) || 0));
-      const one = savList[0];
+      labeled.sort((a, b) => qRank(Number(b.q) || 0) - qRank(Number(a.q) || 0));
       savList.length = 0;
-      if (one) savList.push(one);
+      if (labeled[0]) savList.push(labeled[0]);
+      for (const x of unkSav) savList.push(x);
     }
     savList.sort((a, b) => (b.q || 0) - (a.q || 0));
     // ★ v1.28.34: আগে **প্রতি ক্যান্ডিডেটে ২টি** sav ⇒ এক টাইটেলে ৪টি sav-পেজ (**৪টি curl+প্রক্সি**) ⇒
@@ -5724,7 +5727,7 @@ async function dtTask(nameP, infoP, type, s, e, origin) {
                 const key = DT_INDEX.linkKey(hh, id);
                 if (!DT_UNLOCK.has(key)) DT_UNLOCK.set(key, { url, ts: Date.now(), idx: 1 });
               }
-              const links = dtRowsToLinks(want.map(r => ({ h: Number(r[2]), q: Number(r[3]) || 0, id: DT_INDEX.linkKey(Number(r[2]), String(r[4])) })), SE, EP);
+              const links = dtRowsToLinks(want.map(r => ({ h: Number(r[2]), q: Number(r[3]) > 0 ? Number(r[3]) + 'p' : '', id: DT_INDEX.linkKey(Number(r[2]), String(r[4])) })), SE, EP);
               if (links.length) { _shT = { slug: slugTry, links, n: want.length }; }
             }
           }
