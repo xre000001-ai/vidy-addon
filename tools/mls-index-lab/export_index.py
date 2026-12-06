@@ -3,7 +3,7 @@
 import argparse, datetime, json, pathlib, sqlite3, os
 
 def filter_quality_sav(items):
- """Keep only 4K (2160) & FHD (1080) per episode group; else 1 highest lower quality."""
+ """Keep 4K (2160) & FHD (1080) per episode group (else 1 highest lower quality), plus unlabeled Watch Online (q=0)."""
  groups={}
  for x in items:
   if not isinstance(x,dict) or not x.get('id'): continue
@@ -12,10 +12,14 @@ def filter_quality_sav(items):
  out=[]
  qrank={720:3,480:2,360:1,0:0}
  for grp in groups.values():
+  unk=[x for x in grp if int(x.get('q',x.get('quality',0)) or 0)==0][:2]
   hi=[x for x in grp if int(x.get('q',x.get('quality',0)) or 0) in (2160,1080)]
-  if hi: out.extend(hi)
+  if hi: out.extend(hi+unk)
+  elif any(int(x.get('q',x.get('quality',0)) or 0)>0 for x in grp):
+   out.append(max((x for x in grp if int(x.get('q',x.get('quality',0)) or 0)>0),key=lambda x:qrank.get(int(x.get('q',x.get('quality',0)) or 0),0)))
+   out.extend(unk)
   elif grp:
-   out.append(max(grp,key=lambda x:qrank.get(int(x.get('q',x.get('quality',0)) or 0),0)))
+   out.extend(grp[:2])
  return out
 
 if __name__=='__main__':

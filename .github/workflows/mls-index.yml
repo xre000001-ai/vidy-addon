@@ -7,7 +7,7 @@ on:
       - "tools/mls-index-lab/**"
   workflow_dispatch:
   schedule:
-    - cron: "23 */2 * * *"
+    - cron: "23 */6 * * *"
 permissions:
   contents: write
 concurrency:
@@ -16,7 +16,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,7 +33,11 @@ jobs:
           if [ $rc -eq 0 ]; then
             git fetch --no-tags origin refs/heads/mls-index-sandbox-data
             git rev-parse FETCH_HEAD > /tmp/mls-pilot/old-sha
-            git show FETCH_HEAD:store.sqlite > /tmp/mls-pilot/store.sqlite
+            if git cat-file -e FETCH_HEAD:store.sqlite.gz 2>/dev/null; then
+              git show FETCH_HEAD:store.sqlite.gz | gunzip -c > /tmp/mls-pilot/store.sqlite
+            else
+              git show FETCH_HEAD:store.sqlite > /tmp/mls-pilot/store.sqlite
+            fi
             test -s /tmp/mls-pilot/store.sqlite
             python -c "import sqlite3; d=sqlite3.connect('/tmp/mls-pilot/store.sqlite'); assert d.execute('pragma integrity_check').fetchone()[0]=='ok'; open('/tmp/mls-pilot/old-count','w').write(str(d.execute('select count(*) from posts').fetchone()[0]))"
           elif [ $rc -ne 2 ]; then
@@ -84,7 +88,7 @@ jobs:
         working-directory: tools/mls-index-lab
         run: |
           set -euo pipefail
-          python indexer.py --db /tmp/mls-pilot/store.sqlite --proxy-list bd-results.json --mirror-proxy-pool ../../vidy_proxy_pool.json --pages 0 --mirror-limit 1000 --workers 20
+          python indexer.py --db /tmp/mls-pilot/store.sqlite --proxy-list bd-results.json --mirror-proxy-pool ../../vidy_proxy_pool.json --pages 0 --latest-pages 3 --mirror-refresh-days 14 --mirror-limit 600 --workers 10
           python migrate.py /tmp/mls-pilot/store.sqlite
           python refresh.py --db /tmp/mls-pilot/store.sqlite --proxy-list bd-results.json --max-pages 10
           python backfill.py --db /tmp/mls-pilot/store.sqlite --proxy-list bd-results.json --start 1 --end auto --max-pages 20 --workers 4
@@ -106,8 +110,8 @@ jobs:
           git switch --orphan mls-index-sandbox-data
           git rm -rf . >/dev/null 2>&1 || true
           cp -r /tmp/mls-pilot/data ./data
-          cp /tmp/mls-pilot/store.sqlite ./store.sqlite
-          git add data store.sqlite
+          gzip -9 -c /tmp/mls-pilot/store.sqlite > ./store.sqlite.gz
+          git add data store.sqlite.gz
           git commit -m 'MLSBD experimental index snapshot'
           old_sha=$(cat /tmp/mls-pilot/old-sha 2>/dev/null || true)
           git push --force-with-lease=refs/heads/mls-index-sandbox-data:"$old_sha" origin HEAD:mls-index-sandbox-data

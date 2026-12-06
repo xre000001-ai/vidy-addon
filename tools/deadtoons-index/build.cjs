@@ -2,10 +2,10 @@
 const C = require('./core.cjs'), { UpstreamError } = require('./network.cjs');
 const backoff = failures => Math.min(C.DAY, 15 * 60000 * 2 ** Math.min(7, Math.max(0, failures - 1)));
 const errorInfo = e => ({ status: e.status || 0, message: String(e.message || e).slice(0, 140) });
-async function catalog(client, previous = {}, { now = Date.now, concurrency = 4, maxPages = 200, ttl = 45 * 60000 } = {}) {
+async function catalog(client, previous = {}, { now = Date.now, concurrency = 4, maxPages = 200, ttl = 12 * 3600000 } = {}) {
  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 8) throw Error('Invalid catalog concurrency');
  const prior = new Map((previous.shows || []).map(s => [s.slug, s])), listed = new Map(), counts = new Set();
- let listComplete = false, errors = 0, metadataRequests = 0, seasonRequests = 0;
+ let listComplete = false, errors = 0, metadataRequests = 0, seasonRequests = 0, duplicateSlugs = 0;
  for (let page = 1; page <= maxPages; page++) {
   if (client.left() < 20000) { errors++; break; }
   let j; try { j = await client.request('/anime?page=' + page + '&limit=50'); } catch { errors++; break; }
@@ -13,11 +13,11 @@ async function catalog(client, previous = {}, { now = Date.now, concurrency = 4,
   if (Number.isInteger(j.count) && j.count >= 0) counts.add(j.count);
   if (!j.data.length) { listComplete = true; break; }
   let added = 0;
-  for (const x of j.data) if (C.validSlug(x?.slug) && !listed.has(x.slug)) { listed.set(x.slug, x); added++; }
+  for (const x of j.data) if (C.validSlug(x?.slug)) { if (!listed.has(x.slug)) { listed.set(x.slug, x); added++; } else duplicateSlugs++; }
   if (!added) { errors++; break; }
   if (j.data.length < 50) { listComplete = true; break; }
  }
- if (counts.size > 1 || counts.size && !counts.has(listed.size)) { errors++; listComplete = false; }
+ if (counts.size > 1 || counts.size && !counts.has(listed.size) && !counts.has(listed.size + duplicateSlugs)) { errors++; listComplete = false; }
  const shows = new Map(), showQueue = [], seasonQueue = [], queuedSeasons = new Set(), inflightSeasons = new Set(); let turn = false;
  function reopenLocalContracts(show) {
   if (previous.contract === 2) return;
@@ -26,7 +26,9 @@ async function catalog(client, previous = {}, { now = Date.now, concurrency = 4,
   if (show.type === 'movie' && show.lastError?.status === 0 && show.lastError.message === 'Invalid show metadata') { show.nextAt = 0; show.attemptAt = 0; }
   for (const se of show.seasons || []) if (se.lastError?.status === 0 && se.lastError.message === 'Invalid episode inventory') { se.nextAt = 0; se.attemptAt = 0; }
  }
- const dueShow = show => !(show.metaComplete !== false && show.checkedAt > 0 && now() - show.checkedAt < ttl) && !(show.nextAt > now());
+ const isOngoing = show => (show.seasons || []).some(se => /ongoing|airing/i.test(se.status || ''));
+ const showTtl = show => isOngoing(show) ? Math.min(ttl, 3 * 3600000) : ttl;
+ const dueShow = show => !(show.metaComplete !== false && show.checkedAt > 0 && now() - show.checkedAt < showTtl(show)) && !(show.nextAt > now());
  for (const a of listed.values()) {
   const old = prior.get(a.slug);
   const show = old ? structuredClone(old) : { slug: a.slug, type: a.type || 'tv', name: a.anime_name || a.slug, seasons: [], root: false, complete: false, metaComplete: false, checkedAt: 0 };
@@ -39,8 +41,8 @@ async function catalog(client, previous = {}, { now = Date.now, concurrency = 4,
  function enqueueSeasons(show) {
   for (const se of show.seasons || []) {
    if (!se.n) { se.episodes = []; se.complete = true; continue; }
-   const key = show.slug + '|' + se.s;
-   if (queuedSeasons.has(key) || inflightSeasons.has(key) || se.nextAt > now() || se.complete === true && Array.isArray(se.episodes) && se.checkedAt > 0 && now() - se.checkedAt < ttl) continue;
+   const key = show.slug + '|' + se.s, seTtl = /ongoing|airing/i.test(se.status || '') ? Math.min(ttl, 3 * 3600000) : ttl;
+   if (queuedSeasons.has(key) || inflightSeasons.has(key) || se.nextAt > now() || se.complete === true && Array.isArray(se.episodes) && se.checkedAt > 0 && now() - se.checkedAt < seTtl) continue;
    queuedSeasons.add(key); seasonQueue.push({ slug: show.slug, s: se.s, key });
   }
  }
@@ -136,12 +138,43 @@ function fromURL(url, u, q) {
  if (x.search || x.hash || !canonical || x.protocol !== 'https:') id = x.href;
  return C.row([u.s, u.e, h, q, id]);
 }
-async function slice(client, rows, cat, state = {}, { slice = 0, slices = 4, want = 2, concurrency = 6, now = Date.now, onCheckpoint = () => {} } = {}) {
+function driveToken(h, val) {
+ const s = String(val || '');
+ if (!/^https?:\/\//i.test(s)) return /^[A-Za-z0-9_-]{6,}$/.test(s) ? s : '';
+ try {
+  const x = new URL(s);
+  if (h === 0) return (x.pathname.match(/^\/(?:u|api\/file)\/([A-Za-z0-9_-]+)/) || [])[1] || '';
+  if (h === 1) return (x.pathname.match(/^\/drive\/([A-Za-z0-9_-]+)/) || [])[1] || '';
+ } catch {}
+ return '';
+}
+function pruneHostRows(list, s, e, h, active, priorRow) {
+ if (!Array.isArray(list) || !C.row(active) || active[0] !== s || active[1] !== e || active[2] !== h) return list;
+ const tok = driveToken(h, active[4]), prior = C.row(priorRow);
+ return list.filter(r => {
+  if (!C.row(r) || r[0] !== s || r[1] !== e || r[2] !== h) return true;
+  if (r[3] === active[3] && r[4] === active[4]) return true;
+  if (r[3] === active[3]) return false;
+  if (prior && r[3] === prior[3] && r[4] === prior[4]) return false;
+  if (tok && driveToken(h, r[4]) === tok) return false;
+  if (String(r[4]).length < 4 && String(active[4]).length >= 6) return false;
+  return true;
+ });
+}
+async function slice(client, rows, cat, state = {}, { slice = 0, slices = 4, want = 2, concurrency = 6, now = Date.now, hostTtl = 90 * C.DAY, onCheckpoint = () => {} } = {}) {
  if (!Number.isInteger(slice) || !Number.isInteger(slices) || slice < 0 || slice >= slices || slices > 16 || !Number.isInteger(concurrency) || concurrency < 1 || concurrency > 8) throw Error('Invalid slice/concurrency');
  rows = C.normalize(rows); const own = {}, states = {};
- for (const [slug, rr] of Object.entries(rows)) if (C.owner(slug, slices) === slice) own[slug] = rr;
+ for (const [slug, rr] of Object.entries(rows)) if (C.owner(slug, slices) === slice) own[slug] = rr.map(r => [...r]);
  for (const [k, v] of Object.entries(state)) if (C.owner(k.split('|')[0], slices) === slice) states[k] = structuredClone(v);
- const todo = C.plan(rows, cat, states, { now: now(), slice, slices, want });
+ for (const [k, st] of Object.entries(states)) {
+  const [slug, sStr, eStr] = k.split('|'), s = Number(sStr), e = Number(eStr);
+  if (!own[slug] || !Number.isInteger(s) || !Number.isInteger(e)) continue;
+  for (const h of [0, 1]) {
+   const active = C.row(st?.hosts?.[h]?.row);
+   if (active && own[slug].some(r => r[0] === s && r[1] === e && r[2] === h && r[3] === active[3] && r[4] === active[4])) own[slug] = pruneHostRows(own[slug], s, e, h, active);
+  }
+ }
+ const todo = C.plan(own, cat, states, { now: now(), slice, slices, want });
  const stats = { queued: todo.length, attempted: 0, metadataOK: 0, added: 0, errors: 0, unchanged: 0 }; let qi = 0;
  const output = () => ({ ver: 4, slice, slices, rows: C.normalize(own), state: states, stats: { ...stats, remaining: Math.max(0, todo.length - stats.attempted) }, network: { ...client.stats } });
  await Promise.all(Array.from({ length: concurrency }, async () => {
@@ -156,11 +189,11 @@ async function slice(client, rows, cat, state = {}, { slice = 0, slices = 4, wan
     st.sourceEpisode = u.sourceEpisode ?? 0;
     for (const h of [0, 1]) if (!cands.some(c => c.h === h)) st.hosts[h] = { ...(st.hosts[h] || {}), available: false, checkedAt: now() };
     for (const c of cands) {
-     const cached = st.hosts[c.h] || {}, host = { ...cached, linkId: c.id, checkedAt: now(), available: true }; st.hosts[c.h] = host;
+     const cached = st.hosts[c.h] || {}, priorRow = C.row(cached.row), host = { ...cached, linkId: c.id, checkedAt: now(), available: true }; st.hosts[c.h] = host;
      if (cached.linkId !== c.id) { delete host.row; delete host.unlockedAt; delete host.nextAt; delete host.lastError; host.failures = 0; }
-     const validCached = cached.linkId === c.id && now() - (cached.unlockedAt || 0) < 7 * C.DAY && C.row(cached.row) && cached.row[0] === u.s && cached.row[1] === u.e;
+     const validCached = cached.linkId === c.id && now() - (cached.unlockedAt || 0) < hostTtl && C.row(cached.row) && cached.row[0] === u.s && cached.row[1] === u.e;
      if (validCached) {
-      const r = [...cached.row]; r[3] = c.q; if (!own[u.slug]) own[u.slug] = []; own[u.slug].push(r); host.row = r; stats.unchanged++; continue;
+      const r = [...cached.row]; r[3] = c.q; if (!own[u.slug]) own[u.slug] = []; own[u.slug].push(r); own[u.slug] = pruneHostRows(own[u.slug], u.s, u.e, c.h, r, priorRow); host.row = r; stats.unchanged++; continue;
      }
      if (cached.linkId === c.id && cached.nextAt > now()) { failed = true; retryAt = Math.max(retryAt, cached.nextAt); continue; }
      if (client.left() < 75000) { failed = true; break; }
@@ -168,7 +201,7 @@ async function slice(client, rows, cat, state = {}, { slice = 0, slices = 4, wan
      try {
       const url = await client.unlock(c.id), r = fromURL(url, u, c.q);
       if (!r) throw new UpstreamError('Unsupported advertised final host');
-      if (!own[u.slug]) own[u.slug] = []; own[u.slug].push(r); Object.assign(host, { row: r, unlockedAt: now(), failures: 0, nextAt: now() + 7 * C.DAY }); delete host.lastError; stats.added++;
+      if (!own[u.slug]) own[u.slug] = []; own[u.slug].push(r); own[u.slug] = pruneHostRows(own[u.slug], u.s, u.e, c.h, r, priorRow); Object.assign(host, { row: r, unlockedAt: now(), failures: 0, nextAt: now() + hostTtl }); delete host.lastError; stats.added++;
      } catch (e) {
       failed = true; gateErrors++; host.failures = (cached.linkId === c.id ? cached.failures || 0 : 0) + 1; host.nextAt = Math.max(now() + backoff(host.failures), e.retryAt || 0); host.lastError = errorInfo(e); retryAt = Math.max(retryAt, host.nextAt); st.lastError = host.lastError;
      }

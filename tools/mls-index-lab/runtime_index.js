@@ -45,12 +45,19 @@ function filterSavQuality(sav){
  const rank=q=>q===720?3:q===480?2:q===360?1:0;
  const out=[];
  for(const grp of groups.values()){
+  const unk=grp.filter(x=>!(Number(x.q)||0)).slice(0,2);
   const hi=grp.filter(x=>{const q=Number(x.q)||0;return q===2160||q===1080;});
-  if(hi.length){for(const x of hi)out.push(x);}
+  if(hi.length){for(const x of hi)out.push(x);for(const x of unk)out.push(x);}
   else{
-   let best=grp[0];
-   for(const x of grp)if(rank(Number(x.q)||0)>rank(Number(best.q)||0))best=x;
-   if(best)out.push(best);
+   const labeled=grp.filter(x=>(Number(x.q)||0)>0);
+   if(labeled.length){
+    let best=labeled[0];
+    for(const x of labeled)if(rank(Number(x.q)||0)>rank(Number(best.q)||0))best=x;
+    out.push(best);
+    for(const x of unk)out.push(x);
+   }else{
+    for(const x of grp.slice(0,2))out.push(x);
+   }
   }
  }
  return out;
@@ -144,15 +151,17 @@ async function candidates(names,year,type,season,episode,waitMs=1000){
 }
 function mirror(id){
  const entry=current && current.mirrors && current.mirrors[id];
- if(!entry || !Array.isArray(entry.pages) || !Number.isFinite(entry.checked) || (Date.now()/1000-entry.checked)>30*86400 || entry.checked>Date.now()/1000+300)return null;
- const out={gd:[],mcl:[],gdx:[],hosts:[]};
+ const maxAge=current && current.bootstrap?365*86400:90*86400;
+ if(!entry || !Array.isArray(entry.pages) || !Number.isFinite(entry.checked) || (Date.now()/1000-entry.checked)>maxAge || entry.checked>Date.now()/1000+300)return null;
+ const out={gd:[],mcl:[],gdx:[],hub:[],hosts:[]};
  for(const raw of entry.pages){try{const u=new URL(raw);const h=u.hostname.toLowerCase();if(u.protocol!=='https:'||u.search||u.hash)continue;
   if(h==='gdxfiles.com' && /^\/file\/[a-z0-9]+\/?$/i.test(u.pathname))out.gdx.push(u.href);
   else if(/(^|\.)(gdflix|ddflix|gdlink)\.[a-z.]+$/i.test(h)&&/^\/file\/[a-z0-9]+\/?$/i.test(u.pathname))out.gd.push(u.href);
   else if(/(^|\.)(multicloudlinks|multidownload|fsldownload)\.[a-z.]+$/i.test(h)&&/^\/view\/[a-z0-9]+\/?$/i.test(u.pathname))out.mcl.push(u.href);
+  else if(/(^|\.)hubcloud\.[a-z.]+$/i.test(h)&&/^\/(?:video|drive)\/[a-z0-9_-]+\/?$/i.test(u.pathname))out.hub.push(u.href);
  }catch(_){}}
- if(!(out.gd.length||out.gdx.length||out.mcl.length))return null;
- out.hosts=[...new Set([...out.gd,...out.gdx,...out.mcl].map(u=>new URL(u).hostname))];return out;
+ if(!(out.gd.length||out.gdx.length||out.mcl.length||out.hub.length))return null;
+ out.hosts=[...new Set([...out.gd,...out.gdx,...out.mcl,...out.hub].map(u=>new URL(u).hostname))];return out;
 }
 function stats(){return {posts:current?current.rows.length:0,overlay:overlayRows.length,mirrors:current?Object.keys(current.mirrors||{}).length:0,revision:current?current.sha.slice(0,12):'',ageSeconds:current&&current.at?Math.round((Date.now()-current.at)/1000):null,bootstrap:!!(current&&current.bootstrap),loading:!!inflight,error:lastError};}
 module.exports={candidates,start,stats,mirror,ingest,extractSav};
