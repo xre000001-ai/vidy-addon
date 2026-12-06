@@ -13,8 +13,8 @@ class Refiller{
   if(!/^HTTP_5\d\d$/.test(code)&&code!=='LOCAL_DEADLINE')return;
   const now=this.engine.pool.clock(),h=this.serverHealth.get(server)||{streak:0,coolUntil:0};
   h.streak+=1;
-  const threshold=this.serverHadSuccess.size>0?4:6;
-  if(h.streak>=threshold)h.coolUntil=now+600000;
+  const threshold=this.serverHadSuccess.size>0?3:3;
+  if(h.streak>=threshold)h.coolUntil=now+900000;
   this.serverHealth.set(server,h);
  }
  youngMs(){const p=this.engine.pool;return p.freshMs-Math.min(this.refreshBeforeMs,p.freshMs/2);}
@@ -91,7 +91,8 @@ class Refiller{
       if(signal.aborted||(n.globalCoolUntil||0)>pool.clock())break;
       if(pool.busy.has(n.id)||!this.need(server)||!this.due(n,server)||this.protected(n,server))continue;
       const task={node:n,server,refresh:pool.fresh(n,server),controller:new AbortController()};this.active.set(n.id,task);this.lastTried.set(n.id,++this.sequence);
-      try{const proof=await this.engine.verify(n.proxy,server,SAMPLES[0],{signal:AbortSignal.any([signal,task.controller.signal]),timeout:12000});this.noteServerOk(server);row.servers[server]={verified:true,ms:proof.ms};}
+      const probeTimeout=this.verifyTimeoutMs||(pool.ready(server,{includeBusy:true}).length?10000:6000);
+      try{const proof=await this.engine.verify(n.proxy,server,SAMPLES[0],{signal:AbortSignal.any([signal,task.controller.signal]),timeout:probeTimeout});this.noteServerOk(server);row.servers[server]={verified:true,ms:proof.ms};}
       catch(e){this.noteServerFail(server,e);row.servers[server]={verified:false,...publicError(e)};}
       finally{this.active.delete(n.id);}
      }

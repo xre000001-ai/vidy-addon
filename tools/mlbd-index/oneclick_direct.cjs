@@ -10,7 +10,7 @@ function media(html,rootName){
   try{const u=new URL(href);if(u.protocol!=='https:'||u.username||u.password||u.port)continue;
    if(kind==='instant'&&!/^[a-z0-9]+\.r2\.cloudflarestorage\.com$/i.test(u.hostname))continue;
    if(kind==='ultra'&&!/^pub-[a-f0-9]{32}\.r2\.dev$/i.test(u.hostname))continue;
-   if(!/^\/(?:movielinkbd\/)?media\/[a-z0-9]+\/main$/i.test(u.pathname))continue;
+   if(!/^\/(?:(?:movielinkbd|filelinkbd)\/)?media\/[a-z0-9]+\/main$/i.test(u.pathname))continue;
    out.push({u:u.href,s:kind==='instant'?'One Click Fast Cloud':'One Click Ultra'});
   }catch(_){}
  }return out;

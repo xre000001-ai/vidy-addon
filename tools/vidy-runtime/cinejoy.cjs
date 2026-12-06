@@ -101,7 +101,7 @@ class CineJoy {
         pool.save();
       }
       this.engine = new Engine({ pool, sessionFactory: proxy => new Session(proxy, { timeout: 4000 }) });
-      this.refiller = new Refiller(this.engine, { target: 4, parallel: 6, limit: 36, intervalMs: 60000, refreshBeforeMs: 150000 });
+      this.refiller = new Refiller(this.engine, { target: 4, parallel: 8, limit: 36, intervalMs: 60000, refreshBeforeMs: 150000 });
     } catch (e) { pool.close(); throw e; }
   }
   start() {
@@ -109,7 +109,18 @@ class CineJoy {
     try { this.init(); this.started = true; this.initialError = null; }
     catch (e) { this.initialError = publicError(e); this.log('[cinejoy] startup: ' + this.initialError.code); return; }
     if (this.env.CINEJOY_REFILL !== '0') {
-      const refill = () => { if (!this.closed && (this.requests === 0 || this.refiller.enterForeground)) (this.refiller.tick ? this.refiller.tick() : this.refiller.run()).catch(e => this.event({ type: 'refill-error', code: e.code || e.name })); };
+      const refill = () => {
+        if (this.closed || (this.requests !== 0 && !this.refiller.enterForeground)) return;
+        const p = (this.refiller.tick ? this.refiller.tick() : this.refiller.run());
+        p.then(() => {
+          if (this.closed || !this.refiller || this.refillKick) return;
+          const cold = SERVERS.some(s => !(this.refiller.serverCooled && this.refiller.serverCooled(s)) && !this.engine.pool.ready(s).length);
+          if (cold) {
+            this.refillKick = setTimeout(() => { this.refillKick = null; refill(); }, 2000);
+            this.refillKick.unref?.();
+          }
+        }).catch(e => this.event({ type: 'refill-error', code: e.code || e.name }));
+      };
       refill();
       this.refillTimer = setInterval(refill, 60000); this.refillTimer.unref?.();
     }
@@ -120,7 +131,7 @@ class CineJoy {
         }
         return d;
       }).catch(e => this.event({ type: 'discovery-error', code: e.code || e.name }));
-      this.discoveryKick = setTimeout(discover, 5000); this.discoveryKick.unref?.();
+      this.discoveryKick = setTimeout(discover, 1500); this.discoveryKick.unref?.();
       this.discoveryTimer = setInterval(discover, 1800000); this.discoveryTimer.unref?.();
     }
   }
@@ -156,7 +167,7 @@ class CineJoy {
   async resolveOne(server, sample, signal, deadline) {
     let last, attempts = 0;
     const tried = new Set(), firstBudget = Math.min(4000, Math.max(20, Math.floor((deadline - Date.now()) / 2)));
-    const warmDeadline = Math.min(deadline, Date.now() + 2500);
+    const warmDeadline = Math.min(deadline, Date.now() + 3200);
     while (!signal.aborted && Date.now() < deadline && attempts < 2) {
       if (!this.engine.pool.ready(server).some(n => !tried.has(n.id))) {
         // A fresh endpoint may be leased, or OUR already-running verification

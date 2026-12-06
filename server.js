@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.429';
+const VERSION = '1.34.430';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -3654,27 +3654,31 @@ const MLS_PXG = (process.env.MLSPXG ? process.env.MLSPXG.split(',').filter(Boole
 let mlsPxTurn = 0;
 function mlsPxFor(host) {
   const isMls = /(^|\.)mlsbd\.co$/i.test(host);
+  const out = [];
+  const push = px => { if (px && out.indexOf(px) < 0) out.push(px); };
   // ★ v1.29.1: mlsbd.co-তে **শিক্ষিত পুল** (এইমাত্র ২০০-দেওয়া নোড) — দ্রুততম ২টি + ১টি BD।
   if (isMls) {
-    const out = mlsPxBest(2, false);
+    mlsPxBest(2, false).forEach(push);
     const bd = mlsPxBest(1, true)[0] || (MLS_PXBD.length ? MLS_PXBD[mlsBdTurn % MLS_PXBD.length] : '');
     mlsBdTurn++;
-    if (bd && out.indexOf(bd) < 0) out.push(bd);
-    if (out.length) return out;
+    push(bd);
+    if (out.length >= 3) return out;
   }
-  const learned = mlsPxBest(3, false);   // v1.34.63: learned pool first for ALL hosts (gdflix fell back to a stale static list; mls_gd_px.json is empty)
-  if (learned.length) return learned;
+  const learned = mlsPxBest(isMls ? 2 : 2, false);
+  learned.forEach(push);
   const list = /gdflix|ddflix|gdlink/i.test(host) ? (MLS_PXG.length ? MLS_PXG : MLS_PXA) : MLS_PXA;
-  const out = [];
   if (list.length) {
     const n = Math.min(list.length, isMls && MLS_PXBD.length ? 2 : 3);
-    for (let i = 0; i < n; i++) out.push(list[(mlsPxTurn + i) % list.length]);
+    for (let i = 0; i < n && out.length < 4; i++) push(list[(mlsPxTurn + i) % list.length]);
     mlsPxTurn = (mlsPxTurn + 1) % list.length;
-    if (isMls && MLS_PXBD.length) { out.push(MLS_PXBD[mlsBdTurn % MLS_PXBD.length]); mlsBdTurn++; }
+    if (isMls && MLS_PXBD.length) { push(MLS_PXBD[mlsBdTurn % MLS_PXBD.length]); mlsBdTurn++; }
   }
-  if (out.length < 3) {
-    for (const px of VIDY_OK.keys()) { if (out.indexOf(px) < 0) out.push(px); if (out.length >= 4) break; }
-    for (const c of POOL) { if (c && c.px && out.indexOf(c.px) < 0) out.push(c.px); if (out.length >= 4) break; }
+  if (!isMls && out.length < 4) {
+    try { for (const px of spoolPick('m4u', 2)) { push(px); if (out.length >= 4) break; } } catch (_) {}
+  }
+  if (out.length < 4) {
+    for (const px of VIDY_OK.keys()) { push(px); if (out.length >= 4) break; }
+    for (const c of POOL) { if (c && c.px) push(c.px); if (out.length >= 4) break; }
   }
   return out;
 }
@@ -3868,7 +3872,7 @@ async function mlsPxDiscoverFresh() {
 async function mlsPxTrain() {
   if (mlsPxBusy || process.env.MLSPXTRAIN === '0') return; mlsPxBusy = true;
   try {
-    if (typeof process.uptime === 'function' && process.uptime() < 15) return;
+    if (typeof process.uptime === 'function' && process.uptime() < 4) return;
     if (Date.now() - LAST_STREAM_AT < 1500) return;                                  // সার্ভিং চললে ব্যাকগ্রাউন্ড-চাপ নয়
     await mlsPxDiscoverFresh().catch(() => {});
     const now = Date.now();
@@ -3881,9 +3885,11 @@ async function mlsPxTrain() {
       .sort((a,b) => (a[1].checkAt || 0) - (b[1].checkAt || 0)).slice(0, 3);
     for (const [, e] of due) e.checkAt = now;
     if (due.length) await Promise.all(due.map(([px]) => mlsPxCheck(px).catch(() => false)));
-    if (mlsPxBest(99, false).length >= Number(process.env.MLSPXTGT || 16)) return;
-    const N = Math.max(1, Number(process.env.MLSPXSCAN || 18));
-    const limit = Math.max(1, Math.min(24, Number(process.env.MLSPXBATCH || 6) || 6));
+    const readyN = mlsPxBest(99, false).length;
+    if (readyN >= Number(process.env.MLSPXTGT || 16)) return;
+    const N = Math.max(1, Number(process.env.MLSPXSCAN || 24));
+    const defaultBatch = readyN < 6 ? 14 : 6;
+    const limit = Math.max(1, Math.min(24, Number(process.env.MLSPXBATCH || defaultBatch) || defaultBatch));
     const batch = []; let examined = 0;
     while (examined < Math.min(N, MLS_PX_CANDS.length) && batch.length < limit) {
       const px = MLS_PX_CANDS[(mlsPxCursor + examined) % MLS_PX_CANDS.length];
@@ -3896,7 +3902,7 @@ async function mlsPxTrain() {
     if (DBG) console.error('[mlspx] tried=' + batch.length + ' ok=' + res.filter(Boolean).length + ' have=' + mlsPxBest(99, false).length + '/' + MLS_PX_CANDS.length);
   } catch (e) { } finally { mlsPxBusy = false; }
 }
-setTimeout(() => { mlsPxTrain(); setInterval(() => { mlsPxTrain(); }, Number(process.env.MLSPXNI || 45000)).unref?.(); }, 25000).unref?.();
+setTimeout(() => { mlsPxTrain(); setInterval(() => { mlsPxTrain(); }, Number(process.env.MLSPXNI || 45000)).unref?.(); }, 6000).unref?.();
 
 let MLS_CURL_OK = null;
 // ★ v1.28.5d: execFileSync → **async execFile**। sync-curl পুরো ইভেন্ট-লুপ আটকে দিত
@@ -3995,7 +4001,15 @@ function mlsOkHtml(t) {
 function mlsPoolFetch(u, ms, accept) {
   const key = 'mls:' + pxsKeyOf(u), n = Number(process.env.MLSPX || 8);
   const own = spoolPick(srcKeyFor(key), n);
-  const cands = [...new Set(own.concat(pxsPick(key, n)))].slice(0, Math.max(n, 8));
+  const cands = [...new Set(own.concat(pxsPick(key, n)))];
+  if (cands.length < 4) {
+    try { for (const px of mlsPxBest(4, false)) if (!cands.includes(px)) cands.push(px); } catch (_) {}
+    try { for (const px of spoolPick('m4u', 4)) if (!cands.includes(px)) cands.push(px); } catch (_) {}
+    try { for (const px of spoolPick('hd', 4)) if (!cands.includes(px)) cands.push(px); } catch (_) {}
+    for (const px of VIDY_OK.keys()) { if (cands.length >= Math.max(n, 8)) break; if (!cands.includes(px)) cands.push(px); }
+    for (const c of POOL) { if (cands.length >= Math.max(n, 8)) break; if (c && c.px && !cands.includes(c.px)) cands.push(c.px); }
+  }
+  cands.length = Math.min(cands.length, Math.max(n, 8));
   if (!cands.length) return Promise.resolve('');
   return new Promise(resolve => {
     let done = false, fails = 0;
@@ -4537,15 +4551,35 @@ async function mlsGdPoll(tokUrl, cloud, ms, px) {
       try { fin = new URL(String(pj.redirect).replace(/\\\//g, '/'), cloud).href; } catch (e) { fin = ''; }
       if (!fin) return { ok: false, route: 'redirect-bad' };
       const fp = px ? await mlsCurl(fin, { ms: 3200, proxy: px, referer: cloud }) : await mlsGet(fin, { ms: 3200 });
-      const grab = re => (re.exec(String((fp && fp.body) || '')) || [])[0] || '';
-      const direct = require('./tools/mls-index-lab/gd_resume').find((fp && fp.body) || '', true)
+      const fpBody = String((fp && fp.body) || '');
+      const grab = re => (re.exec(fpBody) || [])[0] || '';
+      const cands = typeof mlsGdExtractAll === 'function' ? mlsGdExtractAll(fpBody) : [];
+      const direct = require('./tools/mls-index-lab/gd_resume').find(fpBody, true)
         || grab(/https:\/\/cloud-dl\.[a-z0-9]+\.workers\.dev\/[^\s"'<>\\]+/i)
         || grab(/https:\/\/pub-[a-z0-9]+\.r2\.dev\/[^\s"'<>\\]+/i)
         || grab(/https:\/\/instant\.[a-z0-9.]+\/[^\s"'<>\\]+/i);
-      if (!direct) return { ok: false, route: 'nodirect' };   // v1.34.62: transient (final-page shape/session) -- NOT done-poison
-      const pv = await mlsProve(direct, 2600);
-      if (DBG) console.error('[mlsd] gd-fin direct=' + String(direct).slice(0, 90) + ' pv=' + JSON.stringify(pv).slice(0, 120));
-      return pv && pv.ok ? { ok: true, direct: direct, size: pv.size || 0, ct: pv.ct || '', route: 'cloud' } : { ok: false, route: 'unproven' };   // v1.34.62: prove-fail is transient (Beamup-edge flake), no done
+      if (direct && !cands.some(c => c.u === direct)) cands.unshift({ u: direct, srv: 'gdflix·worker' });
+      if (!cands.length) return { ok: false, route: 'nodirect' };   // v1.34.62: transient (final-page shape/session) -- NOT done-poison
+      const proveOne = async c => {
+        let target = c.u;
+        if (c.busycdn) {
+          let loc = '';
+          try {
+            const rLoc = await fetch(c.u, { method: 'HEAD', headers: { Referer: fin }, redirect: 'manual', signal: AbortSignal.timeout(2600) });
+            loc = rLoc.headers.get('location') || '';
+            try { rLoc.body && rLoc.body.cancel && rLoc.body.cancel(); } catch (_) {}
+          } catch (_) {}
+          if (!loc && typeof mlsRedirectLoc === 'function') loc = await mlsRedirectLoc(c.u, fin, 2800).catch(() => '');
+          if (!loc) return null;
+          try { const lu = new URL(loc, c.u); target = lu.searchParams.get('url') || lu.href; } catch (_) { target = loc; }
+          if (!/^https:\/\//i.test(target) || /busycdn\.instadl\.rest/i.test(target)) return null;
+        }
+        const pv = await mlsProve(target, 2600);
+        if (DBG) console.error('[mlsd] gd-fin direct=' + String(target).slice(0, 90) + ' pv=' + JSON.stringify(pv).slice(0, 120));
+        return (pv && pv.ok) ? { ok: true, direct: target, size: pv.size || 0, ct: pv.ct || '', srv: c.srv, route: 'cloud' } : null;
+      };
+      const proved = (await Promise.all(cands.slice(0, 4).map(proveOne))).filter(Boolean);
+      return proved.length ? Object.assign({}, proved[0], { all: proved }) : { ok: false, route: 'unproven' };   // v1.34.62: prove-fail is transient (Beamup-edge flake), no done
     }
     if (pj && pj.done && !pj.redirect) return { ok: false, route: 'done-noredirect' };   // v1.34.62: session quirk, retry later -- no done-poison
     await new Promise(r => setTimeout(r, 1000));
@@ -9787,7 +9821,7 @@ const MLBD_LINK_PATS = [
   [/https?:\/\/buzzheavier\.com\/[A-Za-z0-9]+/gi, 'BuzzHeavier'],
   [/https?:\/\/video-downloads\.googleusercontent\.com\/[^"'\s<>]+/gi, 'Google'],
   [/https?:\/\/[a-z0-9.-]+\.r2\.cloudflarestorage\.com\/[^"'\s<>]+/gi, 'FSL'],
-  [/https?:\/\/fsl\.[a-z0-9-]+\.workers\.dev\/[^"'\s<>]+/gi, 'FSL Worker'],
+  [/https?:\/\/fsl(?:[.-][a-z0-9-]+)*\.workers\.dev\/[^"'\s<>]+/gi, 'FSL Worker'],
   [/https?:\/\/pixeldrain\.com\/(?:u|api\/file)\/[A-Za-z0-9]+/gi, 'Pixeldrain'],
   [/https?:\/\/instantcloud\.org\/file\/[A-Za-z0-9]+/gi, 'InstantCloud'],
   [/https?:\/\/hubcloud\.[a-z.]+\/drive\/[A-Za-z0-9_-]+/gi, 'HubCloud'],
@@ -10812,9 +10846,9 @@ async function hdEpisodePage(url, ms) {
 
 // A 200 challenge/stub is not an episode wrapper. Retry once in the same tap.
 async function hdEpisodeWrapper(url, ms) {
-  const useful = r => /https:\/\/(?:hubdrive\.(?:bar|blog)\/file|hubcloud\.[a-z]+\/drive)\/[A-Za-z0-9_-]+/i.test(String((r && r.t)||''));
+  const useful = r => /https:\/\/(?:hubdrive\.(?:bar|blog)\/file\/|hubcloud\.[a-z]+\/drive\/(?!search-recover\.php))[A-Za-z0-9_-]+/i.test(String((r && r.t)||''));
   const first = await hdText(url, HD_BASE + '/', ms).catch(() => ({st:0,t:''}));
-  if (useful(first) || /hubcloud\.[a-z]+\/drive\//i.test(url)) return first;
+  if (useful(first) || /hubcloud\.[a-z]+\/drive\/(?!search-recover\.php)/i.test(url)) return first;
   const retry = await hdText(url, HD_BASE + '/', Math.min(ms,1800)).catch(() => ({st:0,t:''}));
   return useful(retry) ? retry : first;
 }
@@ -10924,7 +10958,7 @@ async function hdSeries(imdb, title, s, e, origin, maxh, opts) {
     const packW = hdPackWraps(String(pg.t || '')).slice(0, 3);
     const collector = hdCollector(deadline - 80, maxh, SE, EP);
     const hubsSeen = new Set(), midsSeen = new Set();
-    const hubLinks = text => [...new Set(String(text || '').match(/https:\/\/hubcloud\.[a-z]+\/drive\/[A-Za-z0-9_-]+/g) || [])];
+    const hubLinks = text => [...new Set(String(text || '').match(/https:\/\/hubcloud\.[a-z]+\/drive\/(?!search-recover\.php)[A-Za-z0-9_-]+/g) || [])];
     const add = (hub, ttl, lab, hint) => {
       if (!hub || hubsSeen.has(hub) || hubsSeen.size >= 6 || left() < 100) return;
       const text = String(ttl || '') + ' ' + String(lab || '');
@@ -10947,7 +10981,7 @@ async function hdSeries(imdb, title, s, e, origin, maxh, opts) {
       if (left() < 100) return;
       const text = String(page.t || ''), ttl = (text.match(/<title>([^<]*)<\/title>/i) || [])[1] || '';
       const labeled = new Set();
-      for (const m of text.matchAll(/<a\b[^>]*href="(https:\/\/hubcloud\.[a-z]+\/drive\/[A-Za-z0-9_-]+)"[^>]*>([\s\S]{0,160}?)<\/a>/gi)) {
+      for (const m of text.matchAll(/<a\b[^>]*href="(https:\/\/hubcloud\.[a-z]+\/drive\/(?!search-recover\.php)[A-Za-z0-9_-]+)"[^>]*>([\s\S]{0,160}?)<\/a>/gi)) {
         const lab = m[2].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
         labeled.add(m[1]); add(m[1], ttl, lab, w.lab);
       }
@@ -11018,13 +11052,13 @@ async function hdStreams(imdb, title, type, s, e, origin, maxh, opts) {
     const pg = await hdText(postUrl, HD_BASE + '/', Math.min(2600, left()));
     const html = await hdUnwrapGreenmotorsHtml(String(pg.t || ''), postUrl, Math.min(2400, left()));
     const wraps = [...new Set(html.match(/https:\/\/(?:hblinks\.lol\/archives|hubdrive\.(?:bar|blog)\/file)\/[A-Za-z0-9]+/g) || [])].slice(0, 7);
-    const direct = [...new Set(html.match(/https:\/\/hubcloud\.[a-z]+\/drive\/[A-Za-z0-9_-]+/g) || [])].slice(0, 5);
+    const direct = [...new Set(html.match(/https:\/\/hubcloud\.[a-z]+\/drive\/(?!search-recover\.php)[A-Za-z0-9_-]+/g) || [])].slice(0, 5);
     const collector = hdCollector(deadline - 80, maxh, 0, 0), seen = new Set();
     const add = (hub, ttl) => {
       if (!hub || seen.has(hub) || seen.size >= 12) return;
       seen.add(hub); collector.add({ hub, ttl });
     };
-    const hubs = text => [...new Set(String(text || '').match(/https:\/\/hubcloud\.[a-z]+\/drive\/[A-Za-z0-9_-]+/g) || [])];
+    const hubs = text => [...new Set(String(text || '').match(/https:\/\/hubcloud\.[a-z]+\/drive\/(?!search-recover\.php)[A-Za-z0-9_-]+/g) || [])];
     const readWrapper = async w => {
       if (left() < 100) return;
       const page = await hdText(w, HD_BASE + '/', Math.min(2400, left())).catch(() => ({ t: '' }));

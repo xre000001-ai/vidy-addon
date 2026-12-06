@@ -617,7 +617,7 @@ function startPoolTrainer() {
   if (_hmTrainerStarted || process.env.HM_TRAIN === '0') return;
   _hmTrainerStarted = true;
   poolLoad();
-  setTimeout(() => { poolTrain().catch(() => {}); }, 4000).unref?.();
+  setTimeout(() => { poolTrain().catch(() => {}); }, 1500).unref?.();
   setInterval(() => { poolTrain().catch(() => {}); }, 60000).unref?.();
 }
 if (process.env.HM_AUTO_TRAIN !== '0' && !/test/i.test(path.basename(process.argv[1] || ''))) startPoolTrainer();
