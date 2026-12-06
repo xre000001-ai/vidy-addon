@@ -78,7 +78,7 @@ async function tap(label, url, checks) {
     const html = await (await fetch(BASE + '/configure')).text();
     ok(!/nethex/i.test(html), 'configure: no legacy "nethex" text');
     ok(html.includes('MovieBox'), 'configure: MovieBox named');
-    ok(html.includes('pvVh') && html.includes('srvGrid'), 'configure: preview headers + servers grid (v2 tabbed page)');
+    ok(html.includes('srcGrid') && html.includes('srvGrid') && html.includes('cjGrid'), 'configure: source + server + CineJoy grids');
   } catch (e) { ok(false, 'configure fetch: ' + e.message); }
 
   // ── 1) English movie: resolution resolved (no Auto), audio = English, MB original present ──
@@ -88,7 +88,7 @@ async function tap(label, url, checks) {
     ok(v.length && v.every(c => audioOf(c) === 'English'), 'vidy audio = English');
     ok(v.length && v.every(c => !srvOf(c) || SERVER_WORDS.includes(srvOf(c))), 'vidy servers = known names');
     ok(mb.length === 0 || mb.some(c => audioOf(c) === 'English'), 'moviebox: original audio present (English)');
-    ok(s.every(c => !c.bingeGroup || /^(mbxr|mm|tw|rt|dtd|dt|m4u|peng|sky|vsp|ott|az|hd|mlb|mls|hm)\|/.test(String(c.bingeGroup))), 'bingeGroup: known-source prefix'); // v1.15.71: vsp=Vidsrc; v1.15.72: ott=AsianTV; v1.15.76: az=AniZone; v1.26.6: hd=HDHub4u
+    ok(s.every(c => !c.bingeGroup || /^(vl|mbxr|nx|mm|tw|rt|dtd|dt|m4u|peng|sky|vsp|ott|az|hd|mlb|mls|hm|cj|nex|tx|lx|p4u|nm|vn|ap|ra|ak|bb|kh|as|mr|cn|vg|fl)\|/.test(String(c.bingeGroup))), 'bingeGroup: known-source prefix');
     ok(mb.length === 0 || mb.every(c => c.bingeGroup && String(c.bingeGroup).indexOf('mbxr|') === 0), 'moviebox cards carry bingeGroup');
     ok(s.every(c => !c.behaviorHints || typeof c.behaviorHints === 'object'), 'behaviorHints sane');
     ok(v.every(c => !Array.isArray(c.subtitles) || c.subtitles.every(u2 => u2 && typeof u2.url === 'string')), 'vidy cards: subs shape sane (embedded subs retired — /subtitles resource serves them)');

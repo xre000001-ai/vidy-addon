@@ -14,9 +14,9 @@ function section(src, from, to) {
 function harness(src = source(), remoteCards = [], options = {}) {
   const timers = new Set(), calls = [];
   const ctx = {
-    console, Buffer, URL, Map, Set, Promise, Date, Math, Object, String, Number, Array,
+    console, Buffer, URL, Map, Set, Promise, Date, Math, Object, String, Number, Array, Intl,
     process: { env: {} }, DBG: false, UA: 'fixture-user-agent', LR: { sr: [] },
-    NEXDBG_LOG: [], NEXS_LOG: [], SRES_RAW: new Map(),
+    NEXREMOTE: {}, NEXDBG_LOG: [], NEXS_LOG: [], SRES_RAW: new Map(),
     setTimeout(fn, ms) { const t = setTimeout(fn, ms); timers.add(t); return t; },
     clearTimeout(t) { clearTimeout(t); timers.delete(t); },
     async directGet(url, ms) { calls.push({ url, ms }); if (options.remoteError) throw new Error('remote unavailable'); return JSON.stringify({ streams: plain(remoteCards) }); },
@@ -30,6 +30,7 @@ function harness(src = source(), remoteCards = [], options = {}) {
     gwStamp: body => body, bgStreamFetch: () => {},
   };
   const chunks = [
+    section(src, 'const NEXA_REMOTE_SOURCES =', 'const DEFAULT_CFG ='),
     section(src, 'const FMT_JUNK =', 'const YEAR_CACHE ='),
     section(src, 'const NEXA_ADDON_DEFAULT =', 'const UNIFY_SRV ='),
     section(src, 'const UNIFY_SRV =', 'const STREAM_RES_CACHE ='),

@@ -41,8 +41,8 @@ function m4u(names,extra={}){
  return {src,clock,ctx,api:ctx.api};
 }
 function hd(extra={}){
- const src=source(),clock=new Clock(),ctx=base(clock,{racePool:async()=>{throw Error('Unexpected pool');},pdProbe:async()=>({alive:true,total:1e9}),...extra});
- const a=src.indexOf('const HD_BASE ='),b=src.indexOf('// ★★ v1.27.2 (ইউজার: "Movies4u',a);
+ const src=source(),clock=new Clock(),ctx=base(clock,{process:{env:{HD_BASE:'https://hdhubinfo.com'}},racePool:async()=>{throw Error('Unexpected pool');},pdProbe:async()=>({alive:true,total:1e9}),...extra});
+ const m=/\b(?:const|let)\s+HD_BASE\s*=/.exec(src),a=m?m.index:-1,b=src.indexOf('// ★★ v1.27.2 (ইউজার: "Movies4u',a);
  vm.createContext(ctx);
  vm.runInContext(common(src)+'\n'+src.slice(a,b)+`\nglobalThis.api={hdStreams,hdSeries,hdProbe,hdProbeD,hdEpisodeConsistent,hdMirrorKey,hdPickMirrors,HD_S,setMocks(m){if(m.text){hdText=m.text;hdTextFast=m.text;}if(m.search)hdSearch=m.search;if(m.drive)hdDrive=m.drive;if(m.probe){hdProbe=m.probe;hdWkGate=m.probe;}if(m.name)hdImdbName=m.name;}};`,ctx);
  ctx.api.setMocks({search:async()=>({url:'https://hdhubinfo.com/example/',title:'Example (2020) WEB-DL'}),name:async()=> 'Example',probe:async()=>({ok:true,cr:'bytes 0-1023/1000000000'})});

@@ -28,7 +28,8 @@ async function catalog(client, previous = {}, { now = Date.now, concurrency = 4,
  }
  const isOngoing = show => (show.seasons || []).some(se => /ongoing|airing/i.test(se.status || ''));
  const showTtl = show => isOngoing(show) ? Math.min(ttl, 3 * 3600000) : ttl;
- const dueShow = show => !(show.metaComplete !== false && show.checkedAt > 0 && now() - show.checkedAt < showTtl(show)) && !(show.nextAt > now());
+ const hasBackoff = item => Boolean(item && (item.failures > 0 || item.lastError) && item.nextAt > now());
+ const dueShow = show => !hasBackoff(show) && !(show.metaComplete !== false && show.checkedAt > 0 && now() - show.checkedAt < showTtl(show));
  for (const a of listed.values()) {
   const old = prior.get(a.slug);
   const show = old ? structuredClone(old) : { slug: a.slug, type: a.type || 'tv', name: a.anime_name || a.slug, seasons: [], root: false, complete: false, metaComplete: false, checkedAt: 0 };
@@ -42,7 +43,7 @@ async function catalog(client, previous = {}, { now = Date.now, concurrency = 4,
   for (const se of show.seasons || []) {
    if (!se.n) { se.episodes = []; se.complete = true; continue; }
    const key = show.slug + '|' + se.s, seTtl = /ongoing|airing/i.test(se.status || '') ? Math.min(ttl, 3 * 3600000) : ttl;
-   if (queuedSeasons.has(key) || inflightSeasons.has(key) || se.nextAt > now() || se.complete === true && Array.isArray(se.episodes) && se.checkedAt > 0 && now() - se.checkedAt < seTtl) continue;
+   if (queuedSeasons.has(key) || inflightSeasons.has(key) || hasBackoff(se) || se.complete === true && Array.isArray(se.episodes) && se.checkedAt > 0 && now() - se.checkedAt < seTtl) continue;
    queuedSeasons.add(key); seasonQueue.push({ slug: show.slug, s: se.s, key });
   }
  }
@@ -77,7 +78,7 @@ async function catalog(client, previous = {}, { now = Date.now, concurrency = 4,
       seasonNumbers.add(s); const old = oldSeasons.get(s), same = old?.n === n;
       seasons.push({ ...(old || {}), s, n, status: String(raw.status || ''), episodes: old?.episodes || [], complete: same && old?.complete === true, ...(same ? {} : { nextAt: 0, episodeOffset: 0 }) });
      }
-     Object.assign(show, { type: j.type || a.type || show.type || 'tv', name: j.anime_name || a.anime_name || show.name || task.slug, year: parseInt(j.release_date, 10) || 0, seasons, root: (j.links || []).length > 0 || (j.type || a.type) === 'movie', checkedAt: now(), metaComplete: true, failures: 0, nextAt: now() + ttl });
+     Object.assign(show, { type: j.type || a.type || show.type || 'tv', name: j.anime_name || a.anime_name || show.name || task.slug, year: parseInt(j.release_date, 10) || 0, seasons, root: (j.links || []).length > 0 || (j.type || a.type) === 'movie', checkedAt: now(), metaComplete: true, failures: 0, nextAt: now() + showTtl({ seasons }) });
      delete show.lastError; enqueueSeasons(show);
     } catch (e) {
      errors++; show.failures = (show.failures || 0) + 1; show.nextAt = Math.max(now() + backoff(show.failures), e.retryAt || 0); show.lastError = errorInfo(e);
@@ -94,7 +95,8 @@ async function catalog(client, previous = {}, { now = Date.now, concurrency = 4,
      if (episodes.some(e => !Number.isInteger(e) || e < 0)) throw Error('Invalid episode inventory');
      // Keep the real IDs even for a temporarily incomplete inventory. Never
      // fabricate 1..count or infer missing episode links from a timeout/404.
-     Object.assign(se, { episodes, checkedAt: now(), complete: episodes.length === se.n, failures: 0, nextAt: now() + ttl });
+     const seTtl = /ongoing|airing/i.test(se.status || '') ? Math.min(ttl, 3 * 3600000) : ttl;
+     Object.assign(se, { episodes, checkedAt: now(), complete: episodes.length === se.n, failures: 0, nextAt: now() + seTtl });
      if (!se.complete) { errors++; se.nextAt = now() + 15 * 60000; se.lastError = { status: 0, message: 'Episode inventory/count mismatch' }; } else delete se.lastError;
     } catch (e) {
      errors++; se = show.seasons.find(s => s.s === task.s);

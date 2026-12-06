@@ -158,9 +158,11 @@ def select_mirror_ids(rows,last,attempts,now,limit,retry_seconds=3600,refresh_se
    candidates.append(key)
  def sort_key(x):
   att=attempts.get(x,0)
-  if att==0:return (0,0,prio.get(x,2),last.get(x,0))
-  tier=0 if (x not in last and row_rank.get(x,0)<500) else 1
-  return (1,tier,att,prio.get(x,2),last.get(x,0))
+  if att==0:return (0,0,prio.get(x,2),row_rank.get(x,0),last.get(x,0))
+  if x not in last:
+   tier=0 if row_rank.get(x,0)<500 else 1
+   return (1,tier,att,prio.get(x,2),row_rank.get(x,0))
+  return (2,0,att,prio.get(x,2),last.get(x,0))
  candidates.sort(key=sort_key)
  return candidates[:max(0,limit)]
 
@@ -212,7 +214,7 @@ def main():
  last={k:v for k,v in db.execute('SELECT id,checked FROM mirrors')}
  attempts={k:v for k,v in db.execute('SELECT id,attempted FROM mirror_attempts')}
  refresh_sec=max(86400,int(a.mirror_refresh_days)*86400)
- ids=select_mirror_ids((r[0] for r in db.execute('SELECT links FROM posts ORDER BY date DESC')),last,attempts,time.time(),a.mirror_limit,refresh_seconds=refresh_sec)
+ ids=select_mirror_ids((r[0] for r in db.execute("SELECT links FROM posts ORDER BY COALESCE(NULLIF(modified,''), date) DESC")),last,attempts,time.time(),a.mirror_limit,refresh_seconds=refresh_sec)
  with concurrent.futures.ThreadPoolExecutor(max_workers=max(1,min(24,a.workers))) as pool:
   futures={pool.submit(fetchmirror,x):x for x in ids}
   for f in concurrent.futures.as_completed(futures):

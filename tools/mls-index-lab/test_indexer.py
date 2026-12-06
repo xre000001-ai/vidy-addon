@@ -9,6 +9,11 @@ class Test(unittest.TestCase):
   self.assertEqual(chosen,['fresh','joya9links.com/Joy','old'])
   chosen=m.select_mirror_ids(rows,{'ok':now-1},{'failed':now-4000},now,10)
   self.assertEqual(chosen,['fresh','old','joya9links.com/Joy','failed'])
+ def test_unresolved_links_always_precede_periodic_refresh_of_resolved_mirrors(self):
+  now=2000000
+  rows=[json.dumps([{'id':'resolved_old','quality':1080}])]+[json.dumps([]) for _ in range(520)]+[json.dumps([{'id':'missing_old','quality':1080}])]
+  chosen=m.select_mirror_ids(rows,{'resolved_old':now-20*86400},{'resolved_old':now-20*86400,'missing_old':now-5000},now,10)
+  self.assertEqual(chosen,['missing_old','resolved_old'])
  def test_quality_episode(self):
   x=m.extract_post('<p>Episode 12</p><a class="Dbtn" href="https://savelinks.me/view/AbC123">Download 1080p</a>');self.assertEqual((x[0]['episode'],x[0]['quality']),(12,1080))
  def test_joya9_and_savelinks_distinct_hosts(self):

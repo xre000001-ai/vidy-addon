@@ -34,6 +34,7 @@ class Session{
     // No browser account cookies, auth, Host override, or forwarded client identity.
     for(const k of Object.keys(headers))if(/^(?:cookie|authorization|host|x-forwarded-for|proxy-authorization)$/i.test(k))delete headers[k];
     const r=await this.requestFn(url,{dispatcher:this.dispatcher,method,body,headers,signal,maxRedirections:0,headersTimeout:options.timeout||this.timeout,bodyTimeout:options.timeout||this.timeout});
+    if(r.body&&typeof r.body.on==='function')r.body.on('error',()=>{});
     const status=r.statusCode;
     if([301,302,303,307,308].includes(status)&&r.headers.location){r.body.destroy();url=safeURL(new URL(r.headers.location,url).href,this);if(status===303){method='GET';body=undefined;}continue;}
     const maxBytes=options.maxBytes||1024*1024;const chunks=[];let n=0,truncated=false;
@@ -52,6 +53,7 @@ class Session{
    }
    throw new PKError('BAD_REDIRECTS','Too many upstream redirects');
   })();
+  work.catch(()=>{});
   try{return await Promise.race([work,aborted]);}
   catch(e){if(signal.aborted)throw signal.reason||new PKError('ABORTED');throw e;}
   finally{clearTimeout(timeout);signal.removeEventListener('abort',onAbort);}

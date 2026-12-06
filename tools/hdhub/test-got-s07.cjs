@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
-const src=fs.readFileSync('server.js','utf8'),block=src.slice(src.indexOf('const HD_BASE ='),src.indexOf('// ★★ v1.27.2 (ইউজার:',src.indexOf('const HD_BASE =')));
-const ctx={URL,AbortSignal,fetch,process,console,setTimeout,clearTimeout,DBG:false,NOCACHE:true,UA:'test',_shrink(){},racePool:async()=>{throw Error('unused')},pdProbe:async()=>({alive:true,total:1000})};
+const src=fs.readFileSync('server.js','utf8'),hdIdx=src.search(/\b(?:const|let)\s+HD_BASE\s*=/),block=src.slice(hdIdx,src.indexOf('// ★★ v1.27.2 (ইউজার:',hdIdx));
+const ctx={URL,AbortSignal,Buffer,fetch,process:{...process,env:{...process.env,HD_BASE:'https://hdhubinfo.com'}},console,setTimeout,clearTimeout,DBG:false,NOCACHE:true,UA:'test',_shrink(){},racePool:async()=>{throw Error('unused')},pdProbe:async()=>({alive:true,total:1000})};
 vm.runInNewContext(block+'\nglobalThis.api={hdEpMap,hdSeries,setMocks:(t,d)=>{hdText=t;hdTextFast=t;hdProbe=async()=>({ok:true});hdWkGate=async()=>({ok:true});hdDrive=d;}}',ctx);
 const page=fs.readFileSync('tools/hdhub/fixtures/got-s07.html','utf8'),drive=fs.readFileSync('tools/hdhub/fixtures/got-s07e02-drive.html','utf8');
 const map=ctx.api.hdEpMap(page);assert.equal(map[1][0].u,'https://hubdrive.blog/file/1699264830');assert.equal(map[2][0].u,'https://hubdrive.blog/file/1699264831');assert.equal(Object.keys(map).length,7);

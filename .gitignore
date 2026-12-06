@@ -1,5 +1,9 @@
 phoenix_logo.png
 node_modules/
+__pycache__/
+*.pyc
+.venv/
+.pool_daemon.pid
 
 # স্থানীয় ব্যাকআপ/স্ক্র্যাচ — git-এ নয়
 server.js.*.bak
@@ -20,3 +24,5 @@ vidly_streams.json
 
 # CineJoy owns this mutable pool/lock; never share Vidy/HM/MovieBox state.
 cinejoy-data/
+tools/mls-index-lab/live_index_overlay.json
+

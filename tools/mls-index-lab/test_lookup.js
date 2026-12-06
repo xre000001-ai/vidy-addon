@@ -20,6 +20,7 @@ assert.equal(find([row('VisionQuest Extra (2026) S01E08',[{id:'a',q:1080,ep:6,ep
 console.log('VisionQuest previous episode / watch quality fixture passed');
 
 assert.equal(find([row('[PG-13] Superman Returns (2006) Dual Audio', [{id:'A',q:720}])],q('Superman Returns','movie',0,0,2006)).length,1);
+assert.equal(find([row('[18+] Tigang (2026) Tagalong Vivamax WEB-DL', [{id:'A',q:1080}])],q('Tigang','movie',0,0,2026)).length,1);
 assert.equal(find([row('[PG-13] Superman Returns (2006) Dual Audio', [{id:'A',q:720}])],q('Superman','movie',0,0,2006)).length,0);
 assert.equal(find([row('The Batman (2022) Dual Audio',[{id:'A',q:1080}])],q('Batman','movie',0,0,2022)).length,0);
 console.log('rating prefixes and wrong-title safeguards passed');

@@ -1,6 +1,6 @@
 'use strict';
 function canonicalMirror(candidate,fallback){
- try{const u=new URL(candidate);if(u.protocol==='https:' && !u.username && !u.password && !u.port && /^(?:[a-z0-9]{4,12}\.)?movielinkbd\.(?:com|at|app|cc)$/i.test(u.hostname))return u.origin;}catch(_){}return fallback;
+ try{const u=new URL(candidate);if(u.protocol==='https:' && !u.username && !u.password && !u.port && /^(?:[a-z0-9]{4,12}\.)?movielinkbd\.(?:com|at|app|cc|de|tv)$/i.test(u.hostname))return u.origin;}catch(_){}return fallback;
 }
 function valid(body,url){
  const s=String(body||'');if(s.length<200||/just a moment|enable javascript and cookies|_cf_chl_opt|cf-error-details|access denied/i.test(s.slice(0,5000)))return false;
