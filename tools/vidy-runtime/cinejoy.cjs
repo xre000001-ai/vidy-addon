@@ -76,7 +76,7 @@ class CineJoy {
     this.root = root; this.env = env; this.log = log; this.engine = engine || null; this.refiller = refiller || null;
     this.metadata = new Metadata(getMetadataJSON); this.active = new Map(); this.controllers = new Set();
     this.started = false; this.closed = false; this.closing = null; this.initialError = null;
-    this.refillTimer = null; this.discoveryTimer = null; this.discoveryKick = null; this.discoveryWork = null; this.discoveryController = null;
+    this.refillTimer = null; this.refillKick = null; this.discoveryTimer = null; this.discoveryKick = null; this.discoveryWork = null; this.discoveryController = null;
     this.events = []; this.requests = 0; this.lastDiscovery = null; this.lifecycle = null;
   }
   bindLifecycle(server, owner = process) {
@@ -101,7 +101,7 @@ class CineJoy {
         pool.save();
       }
       this.engine = new Engine({ pool, sessionFactory: proxy => new Session(proxy, { timeout: 4000 }) });
-      this.refiller = new Refiller(this.engine, { target: 4, parallel: 2 });
+      this.refiller = new Refiller(this.engine, { target: 4, parallel: 6, limit: 36, intervalMs: 60000, refreshBeforeMs: 150000 });
     } catch (e) { pool.close(); throw e; }
   }
   start() {
@@ -110,11 +110,17 @@ class CineJoy {
     catch (e) { this.initialError = publicError(e); this.log('[cinejoy] startup: ' + this.initialError.code); return; }
     if (this.env.CINEJOY_REFILL !== '0') {
       const refill = () => { if (!this.closed && (this.requests === 0 || this.refiller.enterForeground)) (this.refiller.tick ? this.refiller.tick() : this.refiller.run()).catch(e => this.event({ type: 'refill-error', code: e.code || e.name })); };
-      refill(); this.refillTimer = setInterval(refill, 60000); this.refillTimer.unref?.();
+      refill();
+      this.refillTimer = setInterval(refill, 60000); this.refillTimer.unref?.();
     }
     if (this.env.CINEJOY_DISCOVERY !== '0') {
-      const discover = () => this.discover().catch(e => this.event({ type: 'discovery-error', code: e.code || e.name }));
-      this.discoveryKick = setTimeout(discover, 20000); this.discoveryKick.unref?.();
+      const discover = () => this.discover().then(d => {
+        if (d && this.env.CINEJOY_REFILL !== '0' && !this.closed && this.refiller && SERVERS.some(s => this.refiller.need(s) && !this.engine.pool.ready(s).length)) {
+          (this.refiller.tick ? this.refiller.tick() : this.refiller.run()).catch(() => {});
+        }
+        return d;
+      }).catch(e => this.event({ type: 'discovery-error', code: e.code || e.name }));
+      this.discoveryKick = setTimeout(discover, 5000); this.discoveryKick.unref?.();
       this.discoveryTimer = setInterval(discover, 1800000); this.discoveryTimer.unref?.();
     }
   }
@@ -150,13 +156,15 @@ class CineJoy {
   async resolveOne(server, sample, signal, deadline) {
     let last, attempts = 0;
     const tried = new Set(), firstBudget = Math.min(4000, Math.max(20, Math.floor((deadline - Date.now()) / 2)));
+    const warmDeadline = Math.min(deadline, Date.now() + 2500);
     while (!signal.aborted && Date.now() < deadline && attempts < 2) {
       if (!this.engine.pool.ready(server).some(n => !tried.has(n.id))) {
         // A fresh endpoint may be leased, or OUR already-running verification
         // can make one ready on this tap. Keep the same absolute deadline and
         // require a fresh server-specific proof before taking any serving lease.
         const busyFresh = this.engine.pool.ready(server, { includeBusy: true }).some(n => !tried.has(n.id) && this.engine.pool.busy.has(n.id));
-        const warming = this.refiller?.warming?.(server, tried);
+        const cooled = !!this.refiller?.serverCooled?.(server);
+        const warming = !cooled && Date.now() < warmDeadline && this.refiller?.warming?.(server, tried);
         if (!busyFresh && !warming) throw last || new PKError('NO_READY_PROXY');
         await wait(Math.min(100, Math.max(1, deadline - Date.now())), signal); continue;
       }
@@ -193,7 +201,7 @@ class CineJoy {
     this.active.set(key, work); return work;
   }
   async _streams(identity, origin, config, c) {
-    const configured = Number(this.env.CINEJOY_BUDGET_MS), budget = Number.isFinite(configured) && configured >= 100 && configured <= 8000 ? configured : 7800;
+    const configured = Number(this.env.CINEJOY_BUDGET_MS), budget = Number.isFinite(configured) && configured >= 100 && configured <= 10000 ? configured : 9200;
     const began = Date.now(), deadline = began + budget, ctrl = new AbortController(); this.controllers.add(ctrl); this.requests++;
     const timer = setTimeout(() => ctrl.abort(new PKError('LOCAL_DEADLINE')), budget); timer.unref?.();
     // The refiller can yield just a refresh holding a needed valid proof, while
@@ -240,7 +248,7 @@ class CineJoy {
   }
   close() {
     if (this.closing) return this.closing;
-    this.closed = true; clearInterval(this.refillTimer); clearInterval(this.discoveryTimer); clearTimeout(this.discoveryKick); this.refillTimer = null;
+    this.closed = true; clearInterval(this.refillTimer); clearTimeout(this.refillKick); clearInterval(this.discoveryTimer); clearTimeout(this.discoveryKick); this.refillTimer = null; this.refillKick = null;
     if (this.lifecycle) {
       const { server, owner, onClose, onExit } = this.lifecycle;
       server.removeListener('close', onClose); owner.removeListener('exit', onExit); this.lifecycle = null;

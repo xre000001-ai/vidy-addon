@@ -24,3 +24,5 @@ vidly_streams.json
 
 # CineJoy owns this mutable pool/lock; never share Vidy/HM/MovieBox state.
 cinejoy-data/
+tools/mls-index-lab/live_index_overlay.json
+

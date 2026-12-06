@@ -345,6 +345,7 @@ function filterStreams(streams, searchParams) {
 }
 const manifest = { id: 'community.nethex', version: VERSION, name: 'MovieBox', logo: `${PUBLIC_BASE}/logo.png`, description: 'Direct multi-language MP4 streams (movies, series, dubs, subtitles) with quality & audio filters. API rides the proxy pool; playback is direct CDN.', resources: ['stream', 'subtitles'], types: ['movie', 'series'], idPrefixes: ['tt'], catalogs: [], behaviorHints: { configurable: true, configurationRequired: false } };
 function send(res, status, body) { const s = JSON.stringify(body); res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store, no-cache, must-revalidate', 'Pragma': 'no-cache', 'Access-Control-Allow-Origin': '*' }); res.end(s); }
+const INFLIGHT_RESOLVE = new Map();
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   try {
@@ -400,37 +401,43 @@ const server = http.createServer(async (req, res) => {
         // v2.9.4 WALL: answer within 11.5s (CF cuts ~12s).  A cold
         // resolve keeps running and fills the cache — tap-2 is instant.
         const box = {};
-        const p = resolve(m[1], imdb, season, episode)
-          .then(x => {
-            box.s = x;
-            // v2.4.1: empties live 60s and ONE background re-resolve
-            // fires at 45s — a churn-window miss heals by itself; a
-            // positive shelf lives 90min (sign urls ~2h).
-            // v2.6.0: a THIN bench (boot/churn window) must never write
-            // a negative cache — the next tap re-resolves on fresh exits
-            if (x.length) cacheSet(key, x, POS_TTL); // v2.10.3: শুধু-ধনাত্মক-ক্যাশ — খালি-ক্যাশ-লিখলে-MB-সাইট-ঢেউ-ভাঙা-৬০সে-মেমো-হয়ে-যেত (r57-নীতি)
-            // v2.9.2 BINGE PREWARM: a successful series tap quietly resolves
-            // the NEXT 3 episodes into the cache — the next tap is a cache hit
-            // (1.2s-class) instead of a cold chain.  Pool untouched.
-            if (x.length && m[1] === 'series') {
-              setTimeout(() => {
-                for (let e = episode + 1; e <= episode + 3; e++) {
-                  resolve('series', imdb, season, e)
-                    .then(y => { if (y.length) cacheSet(`${m[1]}:${imdb}:${season}:${e}`, y, POS_TTL); })
+        let p = INFLIGHT_RESOLVE.get(key);
+        if (!p) {
+          p = resolve(m[1], imdb, season, episode)
+            .then(x => {
+              box.s = x;
+              // v2.4.1: empties live 60s and ONE background re-resolve
+              // fires at 45s — a churn-window miss heals by itself; a
+              // positive shelf lives 90min (sign urls ~2h).
+              // v2.6.0: a THIN bench (boot/churn window) must never write
+              // a negative cache — the next tap re-resolves on fresh exits
+              if (x.length) cacheSet(key, x, POS_TTL); // v2.10.3: শুধু-ধনাত্মক-ক্যাশ — খালি-ক্যাশ-লিখলে-MB-সাইট-ঢেউ-ভাঙা-৬০সে-মেমো-হয়ে-যেত (r57-নীতি)
+              // v2.9.2 BINGE PREWARM: a successful series tap quietly resolves
+              // the NEXT 3 episodes into the cache — the next tap is a cache hit
+              // (1.2s-class) instead of a cold chain.  Pool untouched.
+              if (x.length && m[1] === 'series') {
+                const epNum = Number(episode) || 1;
+                setTimeout(() => {
+                  for (let e = epNum + 1; e <= epNum + 3; e++) {
+                    resolve('series', imdb, season, e)
+                      .then(y => { if (y.length) cacheSet(`${m[1]}:${imdb}:${season}:${e}`, y, POS_TTL); })
+                      .catch(() => {});
+                  }
+                }, 1500).unref?.();
+              }
+              if (!x.length) {
+                setTimeout(() => {
+                  resolve(m[1], imdb, season, episode)
+                    .then(y => { if (y.length) cacheSet(key, y); })
                     .catch(() => {});
-                }
-              }, 1500).unref?.();
-            }
-            if (!x.length) {
-              setTimeout(() => {
-                resolve(m[1], imdb, season, episode)
-                  .then(y => { if (y.length) cacheSet(key, y); })
-                  .catch(() => {});
-              }, 45000).unref?.();
-            }
-            return x;
-          })
-          .catch(() => []);
+                }, 45000).unref?.();
+              }
+              return x;
+            })
+            .catch(() => [])
+            .finally(() => { if (INFLIGHT_RESOLVE.get(key) === p) INFLIGHT_RESOLVE.delete(key); });
+          INFLIGHT_RESOLVE.set(key, p);
+        }
         streams = await Promise.race([
           p,
           new Promise(r => setTimeout(() => r(null), 30000)),

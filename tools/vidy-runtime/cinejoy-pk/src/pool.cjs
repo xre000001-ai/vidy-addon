@@ -92,7 +92,7 @@ class Pool{
  }
  save(){
   this.writable();const name=this.file+'.'+process.pid+'.tmp',fd=fs.openSync(name,'w',0o600);
-  try{fs.writeFileSync(fd,JSON.stringify(this.snapshot(),null,2));fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
+  try{fs.writeFileSync(fd,JSON.stringify(this.snapshot()));}finally{fs.closeSync(fd);}
   fs.renameSync(name,this.file);
  }
  close(){if(this.closed)return;try{if(!this.readOnly)this.save();}finally{this.unlock();this.closed=true;}}

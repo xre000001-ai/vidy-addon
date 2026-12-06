@@ -47,12 +47,12 @@ test('card text: both 1080 alternatives and all playable fields stay intact thro
 test('card text: remote offloading, path encoding, timeout and disabled-remote semantics are unchanged', async t => {
   const h = open(t, fixture.series);
   await h.ingest('series', 'tt0944947', 5, 10, 'Game of Thrones');
-  assert.deepEqual(h.calls, [{ url: 'https://3404d3c5dc63-nexa.baby-beamup.club/stream/series/tt0944947:5:10.json', ms: 9000 }]);
+  assert.deepEqual(h.calls, [{ url: 'https://3404d3c5dc63-nexa.baby-beamup.club/stream/series/tt0944947:5:10.json?tmo=7600', ms: 8600 }]);
   h.ctx.process.env.NEXA_ADDON = 'off';
   assert.deepEqual(plain(await h.ingest()), []); assert.equal(h.calls.length, 1);
   h.ctx.process.env.NEXA_ADDON = 'https://child.example/custom///';
   await h.ingest('movie', 'id with / slash');
-  assert.equal(h.calls[1].url, 'https://child.example/custom/stream/movie/id%20with%20%2F%20slash.json');
+  assert.equal(h.calls[1].url, 'https://child.example/custom/stream/movie/id%20with%20%2F%20slash.json?tmo=7600');
 });
 
 test('card text: an empty or failed child never invents a card or falls back to a local extractor', async t => {

@@ -48,9 +48,19 @@ let FETCHING = false;
 function agentFor(u) {
   let a = AGENTS.get(u);
   if (!a) {
-    // v1.34.127: AGENTS age chirokal barto (proti candidate-er agent rekhe jeto) —
-    // bench-er baire thaka agent chhete feli, naile boro bench-e memory fule othe
-    if (AGENTS.size > 2400) { for (const k of [...AGENTS.keys()]) if (!POOL.includes(k)) AGENTS.delete(k); }
+    // Evict and close non-bench ProxyAgents so undici dispatchers/sockets do not leak.
+    const maxAgents = Math.max(128, BENCH_MAX + 32);
+    if (AGENTS.size > maxAgents) {
+      for (const [k, ag] of [...AGENTS.entries()]) {
+        if (!POOL.includes(k)) { AGENTS.delete(k); try { ag && ag.close && ag.close(); } catch {} }
+      }
+      while (AGENTS.size > maxAgents) {
+        const first = AGENTS.entries().next().value;
+        if (!first) break;
+        AGENTS.delete(first[0]);
+        try { first[1] && first[1].close && first[1].close(); } catch {}
+      }
+    }
     a = new ProxyAgent(u); AGENTS.set(u, a);
   }
   return a;
@@ -361,19 +371,15 @@ export async function poolOnce(force = false) {
     //   মধ্যে বেঞ্চে ওঠে ২৭) পুরো পাসকে ~৯০সে ধরে রাখত, আর ওই সময়ে চেকার-ঢেউ (FETCHING-গার্ড)
     //   একটাও চলত না ⇒ বেঞ্চ যাচাই-হীন হয়ে পড়ে থাকত। বাকিগুলো পরের চেকার-ঢেউয়ে ধীরে যাচাই হয়।
     const SEED_BUDGET = Math.max(8000, Number(process.env.NX_SEED_BUDGET || 0) || 25000);
-    const tBoot = Date.now();
-    // v1.34.67: seed-order — generic-ms-krome datacenter-exit age (MB-er jonno sabcheye kharap);
-    //   prothom 60 druto, bakita shuffle. Bench khub patla (<12) hole fresh scrape age —
-    //   ar scrape-pass-o budget-baddho (lomba pass checker-ke thamiye LASTOK-cut dakto).
     const seedOrdered = seedList.slice(0, 60).concat(seedList.slice(60).sort(() => Math.random() - 0.5));
     const SCRAPE_BUDGET = Math.max(10000, Number(process.env.NX_SCRAPE_BUDGET || 0) || 45000);
-    const lists = POOL.length < 12 ? [[scrapeList, false], [seedOrdered, true]] : [[seedOrdered, true], [scrapeList, false]];
+    const lists = [[seedOrdered, true], [scrapeList, false]];
     for (const [list, isSeed] of lists) {
       if (!list.length) continue;
       const tList = Date.now();
       await runLimited(list, async (u) => {
         if (POOL.length >= BOOT_TARGET) return;
-        if (isSeed && Date.now() - tBoot > SEED_BUDGET) return;   // লেজ-কাটা
+        if (isSeed && Date.now() - tList > SEED_BUDGET) return;   // লেজ-কাটা
         if (!isSeed && Date.now() - tList > SCRAPE_BUDGET) return; // v1.34.67: scrape-o budget-baddho
         const r = await verifyOne(u, isSeed);
         if (r) tested.push(r);
@@ -397,8 +403,8 @@ export async function poolOnce(force = false) {
     }
     console.log(`[pool] bench=${POOL.length} healthy=${poolStats().healthy}`);
     benchSave();
-    // thin bench right after boot -> more passes immediately (up to 3)
-    if (POOL.length < 48 && POOL.__passes < 3) {
+    // thin bench right after boot -> one immediate retry if very thin
+    if (POOL.length < 16 && POOL.__passes < 2) {
       POOL.__passes = (POOL.__passes || 0) + 1;
       FETCHING = false;
       TS = 0;
@@ -427,7 +433,7 @@ async function checkerWave() {
   //   blind/403 হয়ে বেঞ্চ-দুলুনি। এখন: ঢেউ-প্রতি **স্লাইস** (বেঞ্চের ১/৬, সর্বনিম্ন ১৬, সর্বোচ্চ ৩২),
   //   সবচেয়ে-পুরনো-প্রমাণ আগে, প্রতি-exit-গ্যাপ ≥ `NX_VERIFY_GAP` (ডিফল্ট ৬০সে) + সীমিত-সমান্তরালতা।
   const GAP = Math.max(20000, Number(process.env.NX_VERIFY_GAP || 0) || 60000);
-  const sliceN = Math.max(16, Math.min(160, Math.ceil(POOL.length / 4))); // v1.34.65: bench 480-scale — wave slice cap 32 -> 96 // v1.34.127: 900-scale-e cap 160 (600s-proof-window-er bhetore puro bench ghore)
+  const sliceN = Math.max(12, Math.min(32, Math.ceil(POOL.length / 4)));
   const wave = POOL.filter(u => { const b = BAD.get(u); return !b || b <= now; })
     .filter(u => now - (LASTOK.get(u) || 0) >= GAP)
     .sort((a, b) => (LASTOK.get(a) || 0) - (LASTOK.get(b) || 0))
@@ -444,19 +450,19 @@ async function checkerWave() {
   const t2 = Date.now();
   let cut = 0;
   for (let i = POOL.length - 1; i >= 0 && POOL.length > 12; i--) { // r-20261016k: ফ্লোর ৮→১২ (বেঞ্চ-সর্বদা-মোটা)
-    if (t2 - (LASTOK.get(POOL[i]) || t2) > 600000) { const du = POOL.splice(i, 1)[0]; LASTOK.delete(du); STATS.delete(du); AGENTS.delete(du); BAD.delete(du); cut++; } // ৬০০সে-কোনো-প্রমাণ-নেই // v1.34.127: agent/ban-map-o porishkar
+    if (t2 - (LASTOK.get(POOL[i]) || t2) > 600000) { const du = POOL.splice(i, 1)[0]; LASTOK.delete(du); STATS.delete(du); const ag = AGENTS.get(du); AGENTS.delete(du); try { ag && ag.close && ag.close(); } catch {} BAD.delete(du); cut++; } // ৬০০সে-কোনো-প্রমাণ-নেই
   }
   // কাটা-ইচ্ছাকৃতভাবে-ফাইলে-লেখা-হয়-না: NX_POOL_FILE=vidy-র-মূল-vidy_proxy_pool.json — লিখলে-দুই-পুল-মিশে-যেত;
   // কাটা-মেম্বার-পরের-রিফিল-পাসে-আবার-পূর্ণ-যাচাই-দিয়ে-ফিরতে-পারে (রেজলভার-গ্রোয়ার-সমতুল্য দ্বিতীয়-সুযোগ)
   const usable = POOL.filter(u => { const b = BAD.get(u); return !b || b <= Date.now(); }).length;
-  if ((usable < BENCH_MAX && Date.now() - TS > 45000) || POOL.length < 20) poolOnce().catch(() => {}); // r-20261016m: ফসল-গেট ৯০→৪৫সে (ম্যাক্স-দিকে-দ্রুত), ফ্লোর ১২→২০
+  if ((usable < BENCH_MAX && Date.now() - TS > 120000) || POOL.length < 20) poolOnce().catch(() => {});
   if (cut || CHK % 15 === 1) console.log(`[mbchk] wave=${wave.length} ok=${cok} blind=${cblind} dead=${cdead} bench=${POOL.length} cut=${cut} hits=${HITS}`);
   benchSave();
   } finally { chkBusy = false; }
 }
 export function checkerStats() { return { waves: CHK }; } // v2.10.2: CHK-তাল-বাইরে-দৃশ্যমান (server.js-/health-এর-জন্য)
 function checkerStart() {
-  const loop = () => { setTimeout(() => { Promise.resolve(checkerWave()).catch(() => {}).finally(loop); }, 5000); }; // r-20261016m2: gap ৮→৫সে (ঢেউ-চক্র ~৮-১১সে → সর্বোচ্চ-কম্পাঙ্ক)
+  const loop = () => { setTimeout(() => { Promise.resolve(checkerWave()).catch(() => {}).finally(loop); }, Number(process.env.NX_CHK_MS || 15000)); };
   loop();
 }
 

@@ -37,8 +37,10 @@ async function route(t, pathname, kind, s = 0, e = 0, enabled = true) {
 }
 const cases = [
   ['/stream/movie/tmdb49521.json', 'movie', 0, 0],
+  ['/stream/movie/tmdb:49521.json', 'movie', 0, 0],
   ['/stream/movie/tt0770828.json', 'movie', 0, 0],
   ['/stream/series/tmdb1399:5:10.json', 'series', 5, 10],
+  ['/stream/series/tmdb:1399:5:10.json', 'series', 5, 10],
   ['/stream/series/tmdb1399.json', 'series', 1, 1],
   ['/stream/series/tt0944947:5:10.json', 'series', 5, 10],
   ['/stream/series/tt0944947.json', 'series', 1, 1],
@@ -49,7 +51,9 @@ for (const [pathname, kind, s, e] of cases) test('card text: real Nexa-only rout
   assert.equal(response.streams.length, kind === 'movie' ? 3 : 2);
   assert.equal(h.calls.length, 1);
   assert(h.calls[0].url.includes('/stream/' + kind + '/'));
-  if (kind === 'series') assert(h.calls[0].url.endsWith(':' + s + ':' + e + '.json'));
+  const parsedUrl = new URL(h.calls[0].url);
+  assert.equal(parsedUrl.searchParams.get('tmo'), '7600');
+  if (kind === 'series') assert(parsedUrl.pathname.endsWith(':' + s + ':' + e + '.json'));
   assert.deepEqual(response.streams.map(c => c.url), remote.filter(c => !c.name.includes('360')).map(c => c.url));
   for (const c of response.streams) {
     assert.match(c.title, /^⧉ (?:Man of Steel \| 2013 \||Game of Thrones \| 2011 \|)/);
