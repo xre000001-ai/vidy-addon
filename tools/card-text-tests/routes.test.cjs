@@ -63,3 +63,26 @@ test('card text: disabling Nexa on the real route does no remote or local source
   const { h, response } = await route(t, '/stream/movie/tt0770828.json', 'movie', 0, 0, false);
   assert.equal(response.status, 200); assert.deepEqual(response.streams, []); assert.equal(h.calls.length, 0);
 });
+test('card text: IMDb route with DEFAULT_CFG bf=1 and BF_ENABLED=false does not force findTmdbInfo when TMDB sources are off', async t => {
+  const src = source(), h = harness(src, plain(fixture.movie), { title: 'Man of Steel', year: 2013 });
+  t.after(() => h.close());
+  let done; const sent = new Promise(r => { done = r; });
+  const config = { ...off, bf: 1, nex: 1, p4u: 1 };
+  const routeCode = 'async function route(req,res){const cfg=config,p=pathname;let m;' + section(src, "    if ((m = p.match(/^\\/stream\\/movie\\/tmdb", '    // ── subtitles-রিসোর্স') + '}\nglobalThis.route=route;';
+  Object.assign(h.ctx, {
+    config, pathname: '/stream/movie/tt0770828.json', RVA: 'test', SDL_MS: 11400, BF_ENABLED: false, TWBASE: '', RTBASE: '', NEX: null,
+    suggName: async () => 'Man of Steel',
+    findTmdbInfo: () => assert.fail('disabled BF_ENABLED must not trigger findTmdbInfo'),
+    cjPFor: () => null, txPFor: () => null, lxPFor: () => null, kickSubs: () => {}, twRtPrewarm: () => {}, dtPrewarm: () => {}, nxPrewarm: () => {},
+    mlbdOn: () => false, mlsOn: () => false, dtOn: () => false,
+    withSources: async (cardsP, srcs) => (await Promise.all(srcs.filter(x => x.p).map(x => x.p))).flat(),
+    withDeadline: p => p, raceObjP: async p => p ? await p : null,
+    sendStreams: (res, skey, p, ms, cards) => done(h.send(cards)),
+    sendJson: (res, status, obj) => done({ status, streams: obj.streams || [] }),
+  });
+  require('node:vm').runInContext(routeCode, h.ctx);
+  await h.ctx.route({ url: '/stream/movie/tt0770828.json', headers: { host: '3404d3c5dc63-vidy.baby-beamup.club' } }, {});
+  const out = await sent;
+  assert.equal(out.status, 200);
+  assert.equal(out.streams.length, 3);
+});

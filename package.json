@@ -11,7 +11,7 @@
     "test:vidy": "for f in tools/vidy-tests/test_*.cjs; do node \"$f\" || exit 1; done",
     "test:hdhub": "for f in tools/hdhub/test-*.cjs; do timeout 45s node \"$f\" || exit 1; done",
     "test:streams": "for f in tools/stream-tests/*.cjs; do node \"$f\" || exit 1; done",
-    "test:mls": "for f in tools/mls-index-lab/test-*.cjs tools/mls-index-lab/test_*.js; do node \"$f\" || exit 1; done",
+    "test:mls": "for f in tools/mls-index-lab/test-*.cjs tools/mls-index-lab/test_*.cjs tools/mls-index-lab/test_*.js; do node \"$f\" || exit 1; done",
     "test:mlbd": "for f in tools/mlbd-index/test_*.cjs; do node \"$f\" || exit 1; done",
     "test:live": "node test.js",
     "postinstall": "node nexa-browser.js install && node nexa-libs.js install"

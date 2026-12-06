@@ -19,6 +19,11 @@ test('HM budget review: only HindMovie can finish after the old 8.6-equivalent s
 test('HM budget review: disabling HindMovie preserves every other source cutoff',async()=>{
  const run=scheduler(),began=Date.now(),out=await run(Promise.resolve([]),[{key:'cj',p:delay(25,[{url:'cinejoy'}])},{key:'dt',p:delay(450,[{url:'other-late'}])}],{hm:0},began,'',null);assert.deepEqual(Array.from(out,c=>c.url),['cinejoy']);assert(Date.now()-began<400);
 });
+test('MLSBD resolution cap (mlsr) filters higher resolutions in withSources while retaining matching and Auto cards',async()=>{
+ const run=scheduler(),began=Date.now(),mlsCards=[{url:'mls-2160',quality:'2160'},{url:'mls-1080',quality:'1080'},{url:'mls-720',quality:'720'},{url:'mls-auto',quality:''}];
+ const out=await run(Promise.resolve([]),[{key:'mls',p:Promise.resolve(mlsCards)}],{hm:0,mlsr:720},began,'',null);
+ assert.deepEqual(Array.from(out,c=>c.url),['mls-720','mls-auto']);
+});
 test('HM budget review: a hanging HindMovie still has a strict same-request ceiling',async()=>{
  const run=scheduler(),began=Date.now(),out=await run(Promise.resolve([{url:'vidy'}]),[{key:'hm',p:new Promise(()=>{})}],{},began,'',null);assert.deepEqual(Array.from(out,c=>c.url),['vidy']);assert(Date.now()-began>=550);assert(Date.now()-began<1000);
 });
