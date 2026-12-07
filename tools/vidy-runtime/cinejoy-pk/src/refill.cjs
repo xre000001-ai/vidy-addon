@@ -10,11 +10,12 @@ class Refiller{
  noteServerOk(server){this.serverHadSuccess.add(server);this.serverHealth.set(server,{streak:0,coolUntil:0});}
  noteServerFail(server,err){
   const code=String(err&&err.code||'');
-  if(!/^HTTP_5\d\d$/.test(code)&&code!=='LOCAL_DEADLINE')return;
+  // Proxy-tunnel timeouts/502s on unverified public candidates are proxy faults,
+  // never evidence that the upstream CineJoy server should pause for 15 minutes.
+  if(!this.serverHadSuccess.has(server)||err?.stage!=='api'||!err?.sourceStatus||!/^HTTP_5\d\d$/.test(code))return;
   const now=this.engine.pool.clock(),h=this.serverHealth.get(server)||{streak:0,coolUntil:0};
   h.streak+=1;
-  const threshold=this.serverHadSuccess.size>0?3:3;
-  if(h.streak>=threshold)h.coolUntil=now+900000;
+  if(h.streak>=10){h.streak=0;h.coolUntil=now+45000;}
   this.serverHealth.set(server,h);
  }
  youngMs(){const p=this.engine.pool;return p.freshMs-Math.min(this.refreshBeforeMs,p.freshMs/2);}
@@ -51,19 +52,23 @@ class Refiller{
   return {yielded,release:()=>{if(!released){released=true;this.foregrounds.delete(request);}}};
  }
  jobs(){
-  const pool=this.engine.pool,now=pool.clock(),needed=SERVERS.filter(s=>this.need(s)),known=[],unknown=[];
+  const pool=this.engine.pool,now=pool.clock(),needed=SERVERS.filter(s=>this.need(s)),known=[],freshFeed=[],unknown=[];
   for(const id of this.lastTried.keys())if(!pool.nodes[id])this.lastTried.delete(id);
   for(const n of Object.values(pool.nodes)){
    if(pool.busy.has(n.id)||(n.globalCoolUntil||0)>now||!needed.some(s=>this.due(n,s,now)))continue;
-   (Object.values(n.servers).some(b=>b.proof)?known:unknown).push(n);
+   if(Object.values(n.servers).some(b=>b.proof))known.push(n);
+   else if(Array.isArray(n.sources)&&n.sources.includes('fresh public candidate feed')&&!Object.values(n.servers).some(b=>b.fail>0)&&!this.lastTried.has(n.id))freshFeed.push(n);
+   else unknown.push(n);
   }
+  const totalUnknown=freshFeed.length+unknown.length;
   const speed=n=>Math.min(...Object.values(n.servers).map(b=>b.ewmaMs||1e9));
   known.sort((a,b)=>(this.lastTried.get(a.id)||0)-(this.lastTried.get(b.id)||0)||speed(a)-speed(b));
   // Reserve exploration slots, including an early slot before slow known nodes
-  // can exhaust the batch deadline. Cursor rotation is over addresses only.
-  const explore=unknown.length?Math.min(unknown.length,known.length?(this.limit===1?this.singleTurn++%2:Math.max(1,Math.floor(this.limit/3))):this.limit):0;
-  const selectedKnown=known.slice(0,this.limit-explore),take=Math.min(unknown.length,this.limit-selectedKnown.length),selectedUnknown=[];
-  for(let i=0;i<take;i++)selectedUnknown.push(unknown[(this.cursor+i)%unknown.length]);this.cursor+=take;
+  // can exhaust the batch deadline. Untested live-feed addresses go before static seeds.
+  const explore=totalUnknown?Math.min(totalUnknown,known.length?(this.limit===1?this.singleTurn++%2:Math.max(1,Math.floor(this.limit/3))):this.limit):0;
+  const selectedKnown=known.slice(0,this.limit-explore),take=Math.min(totalUnknown,this.limit-selectedKnown.length),selectedUnknown=freshFeed.slice(0,take);
+  const rem=take-selectedUnknown.length;
+  for(let i=0;i<rem&&unknown.length;i++)selectedUnknown.push(unknown[(this.cursor+i)%unknown.length]);this.cursor+=rem;
   const jobs=[];while(selectedKnown.length||selectedUnknown.length){if(selectedKnown.length)jobs.push(selectedKnown.shift());if(selectedUnknown.length)jobs.push(selectedUnknown.shift());}
   return jobs;
  }
@@ -91,7 +96,7 @@ class Refiller{
       if(signal.aborted||(n.globalCoolUntil||0)>pool.clock())break;
       if(pool.busy.has(n.id)||!this.need(server)||!this.due(n,server)||this.protected(n,server))continue;
       const task={node:n,server,refresh:pool.fresh(n,server),controller:new AbortController()};this.active.set(n.id,task);this.lastTried.set(n.id,++this.sequence);
-      const probeTimeout=this.verifyTimeoutMs||(pool.ready(server,{includeBusy:true}).length?10000:6000);
+      const probeTimeout=this.verifyTimeoutMs||(pool.ready(server,{includeBusy:true}).length?10500:9000);
       try{const proof=await this.engine.verify(n.proxy,server,SAMPLES[0],{signal:AbortSignal.any([signal,task.controller.signal]),timeout:probeTimeout});this.noteServerOk(server);row.servers[server]={verified:true,ms:proof.ms};}
       catch(e){this.noteServerFail(server,e);row.servers[server]={verified:false,...publicError(e)};}
       finally{this.active.delete(n.id);}

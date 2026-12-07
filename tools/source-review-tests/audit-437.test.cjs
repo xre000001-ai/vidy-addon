@@ -12,8 +12,9 @@ const serverSrc = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
 const pkgJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 
 test('437 version sync and cold-boot trainer/prewarm scheduling invariants', () => {
-  assert.equal(pkgJson.version, '1.34.437');
-  assert.ok(serverSrc.includes("const VERSION = '1.34.437';"));
+  assert.match(pkgJson.version, /^1\.34\.\d+$/);
+  assert.ok(Number(pkgJson.version.split('.')[2]) >= 437);
+  assert.ok(serverSrc.includes(`const VERSION = '${pkgJson.version}';`));
   assert.match(serverSrc, /process\.uptime\(\) < Number\(process\.env\.SPBOOT \|\| 3\)/);
   assert.match(serverSrc, /Number\(process\.env\.SPBOOT_DELAY \|\| 3500\)/);
   assert.match(serverSrc, /Number\(process\.env\.PXBOOT_DELAY \|\| 5000\)/);

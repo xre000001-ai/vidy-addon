@@ -97,11 +97,11 @@ class CineJoy {
     const pool = new Pool({ file: path.join(directory, 'cinejoy_pk_pool.json') });
     try {
       if (!Object.keys(pool.nodes).length) {
-        pool.add(JSON.parse(fs.readFileSync(path.join(__dirname, 'cinejoy-pk/data/candidates.json'), 'utf8')), 'CineJoy address-only seed');
+        pool.add(JSON.parse(fs.readFileSync(path.join(__dirname, 'cinejoy-pk/data/candidates.json'), 'utf8')).slice(0, 1200), 'CineJoy address-only seed');
         pool.save();
       }
-      this.engine = new Engine({ pool, sessionFactory: proxy => new Session(proxy, { timeout: 4000 }) });
-      this.refiller = new Refiller(this.engine, { target: 4, parallel: 8, limit: 36, intervalMs: 60000, refreshBeforeMs: 150000 });
+      this.engine = new Engine({ pool, sessionFactory: proxy => new Session(proxy, { timeout: 5500 }) });
+      this.refiller = new Refiller(this.engine, { target: 6, parallel: 10, limit: 48, intervalMs: 60000, refreshBeforeMs: 150000 });
     } catch (e) { pool.close(); throw e; }
   }
   start() {
@@ -109,30 +109,35 @@ class CineJoy {
     try { this.init(); this.started = true; this.initialError = null; }
     catch (e) { this.initialError = publicError(e); this.log('[cinejoy] startup: ' + this.initialError.code); return; }
     if (this.env.CINEJOY_REFILL !== '0') {
-      const refill = () => {
+      let warmBurst = 0;
+      const refill = (fromInterval = false) => {
+        if (fromInterval) warmBurst = 0;
         if (this.closed || (this.requests !== 0 && !this.refiller.enterForeground)) return;
         const p = (this.refiller.tick ? this.refiller.tick() : this.refiller.run());
         p.then(() => {
           if (this.closed || !this.refiller || this.refillKick) return;
+          const minReserve = this.env.CINEJOY_DISCOVERY !== '0' ? Math.min(4, this.refiller.target || 4) : 1;
           const cold = SERVERS.some(s => !(this.refiller.serverCooled && this.refiller.serverCooled(s)) && !this.engine.pool.ready(s).length);
-          if (cold) {
-            this.refillKick = setTimeout(() => { this.refillKick = null; refill(); }, 2000);
+          const lowReserve = minReserve > 1 && warmBurst < 10 && SERVERS.some(s => !(this.refiller.serverCooled && this.refiller.serverCooled(s)) && this.engine.pool.ready(s, { includeBusy: true }).length < minReserve);
+          if (cold || lowReserve) {
+            if (!cold) warmBurst++;
+            this.refillKick = setTimeout(() => { this.refillKick = null; refill(false); }, cold ? 1500 : 2500);
             this.refillKick.unref?.();
           }
         }).catch(e => this.event({ type: 'refill-error', code: e.code || e.name }));
       };
-      refill();
-      this.refillTimer = setInterval(refill, 60000); this.refillTimer.unref?.();
+      refill(true);
+      this.refillTimer = setInterval(() => refill(true), 60000); this.refillTimer.unref?.();
     }
     if (this.env.CINEJOY_DISCOVERY !== '0') {
       const discover = () => this.discover().then(d => {
-        if (d && this.env.CINEJOY_REFILL !== '0' && !this.closed && this.refiller && SERVERS.some(s => this.refiller.need(s) && !this.engine.pool.ready(s).length)) {
+        if (d && this.env.CINEJOY_REFILL !== '0' && !this.closed && this.refiller && SERVERS.some(s => this.refiller.need(s))) {
           (this.refiller.tick ? this.refiller.tick() : this.refiller.run()).catch(() => {});
         }
         return d;
       }).catch(e => this.event({ type: 'discovery-error', code: e.code || e.name }));
-      this.discoveryKick = setTimeout(discover, 1500); this.discoveryKick.unref?.();
-      this.discoveryTimer = setInterval(discover, 1800000); this.discoveryTimer.unref?.();
+      this.discoveryKick = setTimeout(discover, 150); this.discoveryKick.unref?.();
+      this.discoveryTimer = setInterval(discover, 600000); this.discoveryTimer.unref?.();
     }
   }
   discover() {
@@ -141,22 +146,40 @@ class CineJoy {
     return this.discoveryWork;
   }
   async _discover() {
-    if (this.closed || this.requests) return null;
+    if (this.closed) return null;
     this.init(); const pool = this.engine.pool, ctrl = new AbortController(); this.discoveryController = ctrl;
     const timer = setTimeout(() => ctrl.abort(new PKError('LOCAL_DEADLINE')), 20000); timer.unref?.();
-    const session = new Session(null, { discovery: true, timeout: 6000 }), addresses = [], feeds = [];
+    const session = new Session(null, { discovery: true, timeout: 6000 }), addresses = [];
+    const feedUrls = [
+      'https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt',
+      'https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/http/data.txt',
+      'https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt',
+      'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000'
+    ];
     try {
-      for (const url of ['https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt', 'https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/http/data.txt', 'https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt']) {
+      const fetched = await Promise.all(feedUrls.map(async url => {
         try {
           const r = await session.get(url, { signal: ctrl.signal, maxBytes: 2 * 1024 * 1024, expectedStatus: [200] });
           const found = r.body.toString().match(/\b\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}\b/g) || [];
-          addresses.push(...found); feeds.push({ ok: true, count: found.length });
-        } catch (e) { feeds.push({ ok: false, code: e.code || e.name }); }
+          return { ok: true, count: found.length, found };
+        } catch (e) { return { ok: false, code: e.code || e.name, found: [] }; }
+      }));
+      const feeds = fetched.map(({ ok, count, code }) => ok ? { ok, count } : { ok, code });
+      const lists = fetched.map(x => x.found).filter(x => x.length);
+      const maxLen = lists.reduce((m, x) => Math.max(m, x.length), 0);
+      for (let i = 0; i < maxLen && addresses.length < 3600; i++) {
+        for (const list of lists) if (i < list.length) addresses.push(list[i]);
       }
       ctrl.signal.throwIfAborted();
       if (addresses.length) {
-        // Rotate only old, never-proven candidates in OUR pool. Existing source proofs survive.
-        const disposable = Object.values(pool.nodes).filter(n => !pool.busy.has(n.id) && !Object.values(n.servers).some(b => b.proof)).slice(-1000);
+        // Rotate only old, never-proven candidates in OUR pool (static seeds first). Existing source proofs survive.
+        const currentCount = Object.keys(pool.nodes).length;
+        const neededRoom = Math.max(1000, Math.min(2500, currentCount + Math.min(addresses.length, 2500) - 5000));
+        const isSeed = n => Array.isArray(n.sources) && n.sources.length === 1 && n.sources[0] === 'CineJoy address-only seed';
+        const disposable = Object.values(pool.nodes)
+          .filter(n => !pool.busy.has(n.id) && !Object.values(n.servers).some(b => b.proof))
+          .sort((a, b) => (isSeed(b) ? 1 : 0) - (isSeed(a) ? 1 : 0) || (a.discoveredAt || 0) - (b.discoveredAt || 0))
+          .slice(0, neededRoom);
         for (const node of disposable) delete pool.nodes[node.id];
         const added = pool.add(addresses, 'fresh public candidate feed'); pool.save();
         this.lastDiscovery = { at: Date.now(), added, feeds };
@@ -166,9 +189,12 @@ class CineJoy {
   }
   async resolveOne(server, sample, signal, deadline) {
     let last, attempts = 0;
-    const tried = new Set(), firstBudget = Math.min(4400, Math.max(20, Math.floor((deadline - Date.now()) / 2)));
-    const warmDeadline = Math.min(deadline, Date.now() + 4500);
-    while (!signal.aborted && Date.now() < deadline && attempts < 2) {
+    const tried = new Set(), windowMs = Math.max(20, deadline - Date.now());
+    const maxAttempts = windowMs >= 4000 ? 3 : 2;
+    const firstBudget = Math.min(windowMs >= 4000 ? 3400 : 4400, Math.max(20, Math.floor(windowMs / 2)));
+    const secondBudget = Math.min(3200, Math.max(20, Math.floor(windowMs * 0.4)));
+    const warmDeadline = Math.min(deadline, Date.now() + 5500);
+    while (!signal.aborted && Date.now() < deadline && attempts < maxAttempts) {
       if (!this.engine.pool.ready(server).some(n => !tried.has(n.id))) {
         // A fresh endpoint may be leased, or OUR already-running verification
         // can make one ready on this tap. Keep the same absolute deadline and
@@ -181,10 +207,12 @@ class CineJoy {
       }
       attempts++;
       try {
-        // Reserve part of our existing budget for a distinct verified backup. A slow
-        // primary must not consume all 7.8 seconds and silently prevent failover.
+        // Reserve part of our existing budget for distinct verified backups. A slow
+        // primary must not consume the whole window and silently prevent failover.
         const remaining = Math.max(20, deadline - Date.now());
-        const result = await this.engine.resolve(server, sample, { signal, budgetMs: attempts === 1 ? Math.min(firstBudget, remaining) : Math.min(30000, remaining), maxLanes: 1, excludeProxyIds: [...tried] });
+        const hasAnotherBackup = attempts === 2 && maxAttempts === 3 && this.engine.pool.ready(server, { includeBusy: true }).filter(n => !tried.has(n.id)).length >= 2;
+        const attemptBudget = attempts === 1 ? Math.min(firstBudget, remaining) : (hasAnotherBackup ? Math.min(secondBudget, remaining) : Math.min(30000, remaining));
+        const result = await this.engine.resolve(server, sample, { signal, budgetMs: attemptBudget, maxLanes: 1, excludeProxyIds: [...tried] });
         if (attempts > 1) this.engine.pool.metrics.failovers++;
         return result;
       } catch (e) {
