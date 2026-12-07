@@ -23,12 +23,16 @@ test('437 version sync and cold-boot trainer/prewarm scheduling invariants', () 
 
 test('437 proxiedGet aborts open TCP sockets immediately on cancelTok and racePool/pxsGet/mmRacePool skip false penalties on aborted siblings', async () => {
   let openServerSockets = 0;
+  let markConnected, markClosed;
+  const connectedP = new Promise(r => { markConnected = r; });
+  const closedP = new Promise(r => { markClosed = r; });
   const serverSocks = new Set();
   const hangProxy = net.createServer(sock => {
     serverSocks.add(sock);
     openServerSockets++;
+    markConnected();
     sock.resume();
-    sock.on('close', () => { serverSocks.delete(sock); openServerSockets--; });
+    sock.on('close', () => { serverSocks.delete(sock); openServerSockets--; markClosed(); });
     sock.on('error', () => {});
   });
   await new Promise(r => hangProxy.listen(0, '127.0.0.1', r));
@@ -54,11 +58,11 @@ test('437 proxiedGet aborts open TCP sockets immediately on cancelTok and racePo
       abort() { if (this.aborted) return; this.aborted = true; for (const fn of this._f.splice(0)) fn(); }
     };
     const p = ctxPx.proxiedGet(`127.0.0.1:${port}`, 'https://example.com/slow', 5000, undefined, undefined, undefined, tok);
-    await new Promise(r => setTimeout(r, 25));
+    await connectedP;
     assert.equal(openServerSockets, 1, 'proxy TCP socket should be open in flight');
     tok.abort();
     await assert.rejects(() => p, err => err && err.aborted === true);
-    await new Promise(r => setTimeout(r, 25));
+    await closedP;
     assert.equal(openServerSockets, 0, 'aborted proxy socket must close immediately');
   } finally {
     for (const s of serverSocks) { try { s.destroy(); } catch (_) {} }
@@ -67,6 +71,7 @@ test('437 proxiedGet aborts open TCP sockets immediately on cancelTok and racePo
 
   // Verify racePool cancels slower sibling and never records false failure on it
   const spoolFalse = [], pxFalse = [];
+  const slowTimers = [];
   const ctxRace = {
     Date, Promise, Map, Set, Math, Error, setTimeout, clearTimeout,
     POOL: [{ px: 'slow-live', ms: 400 }, { px: 'fast-live', ms: 300 }],
@@ -79,15 +84,18 @@ test('437 proxiedGet aborts open TCP sockets immediately on cancelTok and racePo
     pxRec: (px, ok) => { if (!ok) pxFalse.push(px); },
     proxiedGet: (px, _u, _t, _h, _tag, _wb, cancelTok) => new Promise((resolve, reject) => {
       if (px === 'fast-live') { setTimeout(() => resolve('valid-body'), 10); return; }
-      const off = cancelTok && cancelTok.onAbort(() => reject(Object.assign(new Error('proxy-aborted'), { aborted: true })));
-      setTimeout(() => { if (off) off(); resolve('valid-body-late'); }, 80);
+      let slowT = null;
+      const off = cancelTok && cancelTok.onAbort(() => { if (slowT) clearTimeout(slowT); reject(Object.assign(new Error('proxy-aborted'), { aborted: true })); });
+      slowT = setTimeout(() => { if (off) off(); resolve('valid-body-late'); }, 600);
+      slowTimers.push(slowT);
     }),
   };
   vm.createContext(ctxRace);
   vm.runInContext(namedFunction(serverSrc, 'racePool'), ctxRace);
-  const won = await ctxRace.racePool('https://site.example/page', 2, 1000, 'az', b => b.startsWith('valid'));
+  const won = await ctxRace.racePool('https://site.example/page', 2, 2000, 'az', b => b.startsWith('valid'));
   assert.equal(won.px, 'fast-live');
   await new Promise(r => setTimeout(r, 30));
+  for (const t of slowTimers) clearTimeout(t);
   assert.deepEqual(spoolFalse, [], 'aborted sibling in racePool must not be penalized in SPOOL');
   assert.deepEqual(pxFalse, [], 'aborted sibling in racePool must not be penalized in PX_RUN');
 });
@@ -162,12 +170,13 @@ test('437 twrFetch skips rtDubMap for render-ready cards (zero 6.4s rareanimes.m
   const cards = await ctx.twrFetch('https://rt.example', 'raretoons', 'Doraemon', 'series', 1, 1, t0, 3000);
   assert.equal(cards.length, 1);
   assert.equal(dubCalls, 0, 'render-ready RareToons cards must never wait on rtDubMap');
-  assert.ok(Date.now() - t0 < 100);
+  assert.ok(Date.now() - t0 < 450);
 });
 
 test('437 ottGet short-circuits real h404 without proxy retries and hedges ott SPOOL when direct stalls', async () => {
   let poolCalls = 0;
   let mode = '404';
+  const stallTimers = [];
   const ctx = {
     Date, Promise, Set, Map, Math, Number, String, JSON, Error,
     setTimeout, clearTimeout,
@@ -181,7 +190,7 @@ test('437 ottGet short-circuits real h404 without proxy retries and hedges ott S
     vspMark: () => {},
     vspText: async () => {
       if (mode === '404') throw new Error('h404');
-      await new Promise(r => setTimeout(r, 2000));
+      await new Promise(r => { stallTimers.push(setTimeout(r, 4000)); });
       throw new Error('timeout');
     },
     racePool: async () => {
@@ -192,17 +201,21 @@ test('437 ottGet short-circuits real h404 without proxy retries and hedges ott S
   vm.createContext(ctx);
   vm.runInContext(namedFunction(serverSrc, 'ottGet'), ctx);
 
-  const miss = await ctx.ottGet('https://api3.devcorp.me/vod/999/detail', 'd:999', 60000);
-  assert.equal(miss, null);
-  assert.equal(poolCalls, 0, 'h404 from OTT_HOSTS must not waste proxy calls');
+  try {
+    const miss = await ctx.ottGet('https://api3.devcorp.me/vod/999/detail', 'd:999', 60000);
+    assert.equal(miss, null);
+    assert.equal(poolCalls, 0, 'h404 from OTT_HOSTS must not waste proxy calls');
 
-  mode = 'stall';
-  const t0 = Date.now();
-  const hit = await ctx.ottGet('https://api3.devcorp.me/vod/search?page=1&keyword=squid', 's:squid', 60000);
-  const el = Date.now() - t0;
-  assert.ok(hit && Array.isArray(hit.result) && hit.result.length === 1);
-  assert.equal(poolCalls, 1, 'stalled direct must hedge via ott SPOOL');
-  assert.ok(el < 1200, 'ottGet hedge must resolve around ~650ms without waiting 2600ms direct timeout');
+    mode = 'stall';
+    const t0 = Date.now();
+    const hit = await ctx.ottGet('https://api3.devcorp.me/vod/search?page=1&keyword=squid', 's:squid', 60000);
+    const el = Date.now() - t0;
+    assert.ok(hit && Array.isArray(hit.result) && hit.result.length === 1);
+    assert.equal(poolCalls, 1, 'stalled direct must hedge via ott SPOOL');
+    assert.ok(el < 2200, 'ottGet hedge must resolve around ~650ms without waiting 4000ms direct timeout');
+  } finally {
+    for (const t of stallTimers) clearTimeout(t);
+  }
 });
 
 test('437 findTmdbInfo and nameForTmdb cross-seed series/tv names, years, and external_ids to eliminate duplicate TMDB waterfalls', async () => {

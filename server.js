@@ -8959,7 +8959,9 @@ function vspPick(ent, avoidSet) { // /24-সামঞ্জস্য-নির�
   }
   const alive = group.filter(c => now - (VSP_BAD.get(c.px) || 0) > 300000);
   const cand = (alive.length ? alive : group).slice().sort((a, b) => (b.fresh || 0) - (a.fresh || 0) || (a.ms || 2000) - (b.ms || 2000));
-  return cand[Math.floor(Math.random() * Math.min(cand.length, 6))] || null;
+  const freshTop = cand.filter(c => (c.fresh || 0) > 0);
+  const pool = freshTop.length ? freshTop : cand;
+  return pool[Math.floor(Math.random() * Math.min(pool.length, 6))] || null;
 }
 const VSP_TOKS = new Map(); const VSP_JWT = new Map(); let VSP_PUB = '';
 const VSP_MEMO = new Map(); // key→{urls, fileName, ts} — ৩০মিনিট-চেইন-মেমো (vidsrc-রেট-প্রতিরোধ)
@@ -9140,7 +9142,6 @@ async function vspChain(tmdbId, type, s, e, ent) { // পূর্ণ-চেই�
     if (dirCooled) launch();
     else {
       hT = setTimeout(launch, 950);
-      if (hT && hT.unref) hT.unref();
       dirP.catch(() => { if (hT) { clearTimeout(hT); hT = null; launch(); } });
     }
   });
@@ -9344,7 +9345,6 @@ async function ottGet(u, mkey, mttl) { // সরাসরি-fetch + ott-SPOOL/V
     if (dirCooled) launch();
     else {
       hT = setTimeout(launch, 650);
-      if (hT && hT.unref) hT.unref();
       dirP.catch(() => {
         if (hT) { clearTimeout(hT); hT = null; }
         if (only404) return reject(new Error('ott-404'));
@@ -9522,7 +9522,6 @@ async function azGet(u, mkey, mttl, tmo, att) { // পুল-অনলি-রে
       runs.push(new Promise((resolve, reject) => {
         const launch = () => { if (settledAz) return reject(Error('az-settled')); racePool(u, att || 8, Math.max(1200, timeout - (Date.now() - started)), 'az', bodyOK).then(resolve, reject); };
         hT = setTimeout(launch, 280);
-        if (hT && hT.unref) hT.unref();
         warmP.catch(() => { if (hT) { clearTimeout(hT); hT = null; launch(); } });
       }));
     } else {
