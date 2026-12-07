@@ -37,15 +37,32 @@ const CAP_TTL = Number(process.env.NEXA_CAP_TTL || 1800000);
    আর উত্তর তার আগেই কেটে যায়। তাই সফল-ক্যাপচার ডিস্কে রাখি (URL-এ টোকেন থাকে — তাই কেবল
    CAP_TTL-এর ভিতরে, আর ফাইল /tmp-এ); বুটে ফিরিয়ে আনি ⇒ কার্ড প্রায় সাথে সাথে। */
 const CAP_DISK = process.env.NEXA_CAP_DISK || '/tmp/nexa-cap-cache.json';
-function capDiskSave() {
+let _capDiskTmr = null;
+function capDiskFlush() {
+  _capDiskTmr = null;
   try {
-    const now = Date.now(); const o = {};
+    const now = Date.now(), rows = [];
     for (const [k, v] of CAP_CACHE) {
       if (!v || v.bad || !v.val || now - v.at >= CAP_TTL) continue;
-      o[k] = { at: v.at, val: v.val };
+      rows.push([k, { at: v.at, val: v.val }]);
     }
-    require('fs').writeFileSync(CAP_DISK, JSON.stringify(o).slice(0, 4 * 1024 * 1024));
+    rows.sort((a, b) => b[1].at - a[1].at);
+    const o = {}; let approxBytes = 2;
+    for (let i = 0; i < rows.length && i < 300; i++) {
+      const [k, rec] = rows[i];
+      const sz = k.length + JSON.stringify(rec).length + 6;
+      if (approxBytes + sz > 4 * 1024 * 1024) break;
+      o[k] = rec;
+      approxBytes += sz;
+    }
+    const fsp = require('fs').promises, tmp = CAP_DISK + '.' + process.pid + '.tmp';
+    fsp.writeFile(tmp, JSON.stringify(o)).then(() => fsp.rename(tmp, CAP_DISK)).catch(() => { fsp.unlink(tmp).catch(() => {}); });
   } catch (e) { }
+}
+function capDiskSave() {
+  if (_capDiskTmr) return;
+  _capDiskTmr = setTimeout(capDiskFlush, 1200);
+  if (_capDiskTmr && _capDiskTmr.unref) _capDiskTmr.unref();
 }
 function capDiskLoad() {
   try {
