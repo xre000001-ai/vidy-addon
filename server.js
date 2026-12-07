@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.439';
+const VERSION = '1.34.440';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -685,6 +685,7 @@ async function mmReelCheck(v1, vLeft) { // v1.15.97+99: স্ট্রিমি
                     resolve('real');
                   }
                 }
+                if (vt.length > 460000) { try { await rdr.cancel(); } catch { } break; }   // ★ v1.34.440 byte-cap — endless/huge reel আর বাড়বে না (mmPut তবু <450000-এই ক্যাশ করে)
               }
               vt += dec.decode();
               if (vt.indexOf('#EXTM') >= 0 && !mmLooksReel(vt) && vt.length < 450000) mmPut(MM_WC, v1, vt);
@@ -1253,7 +1254,7 @@ function proxiedGet(px, url, timeoutMs, hdrs, tag, wantBuf, cancelTok) {   // v1
       if (settled) return;
       buf = Buffer.concat([buf, d]);
       const i = buf.indexOf('\r\n\r\n');
-      if (i < 0) return;
+      if (i < 0) { if (buf.length > 65536) return bail(new Error('proxy-too-large')); return; }   // ★ v1.34.440 CONNECT-header 64KB byte-cap
       sock.removeListener('data', onData);
       const head = buf.slice(0, i).toString('latin1');
       if (!/^HTTP\/1\.[01] 200/.test(head)) return bail(new Error('proxy-refused'));
@@ -1272,17 +1273,22 @@ function proxiedGet(px, url, timeoutMs, hdrs, tag, wantBuf, cancelTok) {   // v1
         const chunks = [];
         let headTxt = '';
         let hdrDone = false;
+        let bsize = 0;   // ★ v1.34.440 body byte-cap (wantBuf-কলারা playlist/JSON-সাইজের — 8MB প্রচুর)
         tl.on('data', d2 => {
           if (settled) return;
           if (!hdrDone) { // হেডার-দুই-রেকর্ডে-ভাগ-হলেও-ঠিক (আগে: !headTxt-চেকে ২য়-অংশ-বডিতে-গুলে-যেত)
             headTxt += d2.toString('latin1');
+            if (headTxt.length > 65536) return bail(new Error('proxy-too-large'));   // ★ v1.34.440 TLS-header 64KB byte-cap
             const j = headTxt.indexOf('\r\n\r\n');
             if (j < 0) return;
             hdrDone = true;
-            chunks.push(Buffer.from(headTxt.slice(j + 4), 'latin1'));
+            const b0 = Buffer.from(headTxt.slice(j + 4), 'latin1');
+            chunks.push(b0); bsize += b0.length;
             headTxt = headTxt.slice(0, j);
             return;
           }
+          bsize += d2.length;
+          if (bsize > 8388608) return bail(new Error('proxy-too-large'));   // ★ v1.34.440 body byte-cap
           chunks.push(d2);
         });
         tl.on('close', () => {
@@ -1416,7 +1422,7 @@ function ptunReq(ent, url, tmo, hdrs, firstTmo) { // এক টানেলে �
     let hx = 'GET ' + (u.pathname + u.search) + ' HTTP/1.1\r\nHost: ' + APIH + '\r\nUser-Agent: ' + UA +
       '\r\nAccept: */*\r\nConnection: keep-alive\r\nReferer: ' + VIDY_REFERER + '\r\nOrigin: https://www.vidy.st\r\n';
     if (hdrs) for (const k of Object.keys(hdrs)) hx += k + ': ' + hdrs[k] + '\r\n';
-    let buf = Buffer.alloc(0), head = null, hm = {}, done = false, to1 = null;
+    let buf = Buffer.alloc(0), parts = null, blen = 0, tail = '', head = null, hm = {}, done = false, to1 = null;   // ★ v1.34.440 parts: body chunk-list — একবারে concat (O(n)), 4MB cap
     let fin = function (e, v) {
       if (done) return; done = true; clearTimeout(to); if (to1) clearTimeout(to1);
       try { s.removeListener('data', onD); } catch (e2) { }
@@ -1429,21 +1435,30 @@ function ptunReq(ent, url, tmo, hdrs, firstTmo) { // এক টানেলে �
     if (firstTmo) to1 = setTimeout(() => { if (!head) fin(new Error('tun-stale')); }, Math.max(500, firstTmo));
     const onC = () => fin(new Error('tun-closed'));
     const onD = d => {
-      buf = Buffer.concat([buf, d]);
       if (!head) {
-        const i = buf.indexOf('\r\n\r\n'); if (i < 0) return;
-        head = buf.slice(0, i).toString('latin1'); buf = buf.slice(i + 4);
+        buf = Buffer.concat([buf, d]);
+        const i = buf.indexOf('\r\n\r\n');
+        if (i < 0) { if (buf.length > 4194304) fin(new Error('tun-too-large')); return; }   // ★ v1.34.440 header byte-cap
+        head = buf.slice(0, i).toString('latin1');
+        const rest = buf.slice(i + 4);
+        buf = Buffer.alloc(0);
         head.split('\r\n').slice(1).forEach(l => { const j = l.indexOf(':'); if (j > 0) hm[l.slice(0, j).toLowerCase()] = l.slice(j + 1).trim(); });
         ent.hm = hm;
+        if (hm['content-length'] != null && Number(hm['content-length']) > 4194304) { fin(new Error('tun-too-large')); return; }   // ★ v1.34.440 declared >4MB — নামার আগেই বাইল
+        parts = [rest]; blen = rest.length; tail = rest.toString('latin1').slice(-512);
+      } else {
+        parts.push(d); blen += d.length;
+        tail = (tail + d.toString('latin1')).slice(-512);
       }
       const code = parseInt((head.split(' ')[1] || '0'), 10);
       let bodyOk = false;
       if (code === 204 || code === 304) bodyOk = true;
-      else if (/chunked/i.test(hm['transfer-encoding'] || '')) bodyOk = /(?:^|\r\n)0\r\n(?:[\s\S]*?\r\n)?\r\n$/.test(buf.subarray(Math.max(0, buf.length - 512)).toString('latin1'));
-      else if (hm['content-length'] != null) bodyOk = buf.length >= Number(hm['content-length']);
+      else if (/chunked/i.test(hm['transfer-encoding'] || '')) bodyOk = /(?:^|\r\n)0\r\n(?:[\s\S]*?\r\n)?\r\n$/.test(tail);
+      else if (hm['content-length'] != null) bodyOk = blen >= Number(hm['content-length']);
       else bodyOk = true;
-      if (!bodyOk) return;
-      const body = (/chunked/i.test(hm['transfer-encoding'] || '') ? dechunk(buf) : buf).toString('utf8');
+      if (!bodyOk) { if (blen > 4194304) fin(new Error('tun-too-large')); return; }   // ★ v1.34.440 body byte-cap (chunked/no-CL endless stream)
+      const raw = Buffer.concat(parts);
+      const body = (/chunked/i.test(hm['transfer-encoding'] || '') ? dechunk(raw) : raw).toString('utf8');
       fin(null, { code: code, body: body, keepAlive: /keep-alive/i.test(hm.connection || '') });
     };
     s.on('data', onD); s.once('close', onC);
@@ -1881,6 +1896,7 @@ setInterval(() => {
         else if (e.ts && Date.now() - e.ts > Number(process.env.SPKEEP || 3600000)) { m.delete(px); cut++; }
       }
     }
+    for (const [sk, sv] of [...SPOOL_TRIED]) if (Date.now() - sv > 600000) SPOOL_TRIED.delete(sk);   // ★ v1.34.440 SPOOL_TRIED 10min-TTL (read@usable-এর cooldown-এর সমান ⇒ expired≡ absent; spoolSave-এ যায় না)
     if (cut) { spoolSave(); TST.pruned = (TST.pruned || 0) + cut; if (DBG) console.error('[prune] source pools -' + cut + ' junk nodes'); }
   } catch (e) { }
 }, 60000).unref?.();
@@ -2014,7 +2030,9 @@ function vidyVMerge() {
     return add;
   } catch (e) { return 0; }
 }
+let VSV_LAST = 0;   // ★ v1.34.440 save-throttle state (vidyVKey-slice-এর ভিতরে — test-VM-ও দেখবে)
 function vidyVSave() {
+  if (Date.now() - VSV_LAST < 15000) return;   // ★ v1.34.440 ~15s মিন-ইন্টারভ্যাল — আগে প্রতি sweep-এ (৮–৬০সে) পুরো JSON লেখা হত, এখন সর্বোচ্চ ~৪/min  VSV_LAST = Date.now();
   try {
     let o = {};
     try { o = JSON.parse(require('fs').readFileSync(vidyVPath(), 'utf8')) || {}; } catch (e) { }
@@ -2066,6 +2084,51 @@ function vidyPrune() {
   return cut;
 }
 setInterval(() => { try { vidyPrune(); } catch (e) { } }, 60000).unref?.();
+// ★ v1.34.440 (ইউজার: "no unbounded collections — addon-এর ওপর অকারণ চাপ বাড়ছে"): ধীরে-বাড়ার সাইড-টেবিলগুলো প্রতি ৬০সে সাফ।
+//   শুধু মেয়াদ-শেষ এন্ট্রি কাটা হয় — read-path-এর TTL-এর সমান বয়সে expired≡ absent, তাই প্রুন-সেফ।
+//   ★ কোনোটিতে `_prune` নয়: সেটা `v.ts||v.t||0` পড়ে — raw-ts ম্যাপে (HUB_DEAD/MM_RESOLVE_*/RT_WARMED/VLEAD...) পুরো ম্যাপই মুছে দেয়!
+function sideTablesPrune() {
+  const now = Date.now();
+  let cut = 0;
+  try { // VIDY_TRIED: ব্যর্থ-প্রোব কুলডাউন — read@vidyFetch (VY_TRIED_TTL) ও refill (VYTRIEDR) দুটোই expired≡ absent
+    const ttl = Math.max(VY_TRIED_TTL(), Number(process.env.VYTRIEDR || 300000));
+    for (const [k, v] of [...VIDY_TRIED]) if (now - v > ttl) { VIDY_TRIED.delete(k); cut++; }
+  } catch (e) { }
+  try { // VLEAD: TTL-স্টেল/মৃত non-inflight (inflight রাখা হয় — single-flight ভাঙবে না)
+    const ldTtl = Number(process.env.PXLDTTL || 18000);
+    for (const [k, v] of [...VLEAD]) if (v && !v.inflight && (v.dead || now - (v.ts || 0) > ldTtl)) { VLEAD.delete(k); cut++; }
+  } catch (e) { }
+  try { // VIDY_DROP: FIFO 40k (membership gate — পুরনো drop গেলে পরে আবার পড়তে পারে, নতুনকরে fail হবে)
+    if (VIDY_DROP.size > 40000) {
+      const n = VIDY_DROP.size - 40000; let i = 0;
+      for (const k of VIDY_DROP) { VIDY_DROP.delete(k); if (++i >= n) break; }
+      cut += i;
+    }
+  } catch (e) { }
+  try { // HUB_DEAD: ৩০মিন gate — expired≡ gate খোলা (values raw numeric ts ⇒ custom loop)
+    for (const [k, v] of [...HUB_DEAD]) if (now - v > 30 * 60 * 1000) { HUB_DEAD.delete(k); cut++; }
+  } catch (e) { }
+  try { // M4U_TD_NEG: read-এর ৫মিন উইন্ডো — expired≡ absent
+    for (const [k, v] of [...M4U_TD_NEG]) if (now - v > 5 * 60 * 1000) { M4U_TD_NEG.delete(k); cut++; }
+  } catch (e) { }
+  try { // RT_WARMED: read-এর RTWT উইন্ডো — expired≡ re-warm (সেটাই লক্ষ্য)
+    const rtw = Number(process.env.RTWT || 300000);
+    for (const [k, v] of [...RT_WARMED]) if (now - v > rtw) { RT_WARMED.delete(k); cut++; }
+  } catch (e) { }
+  try { // MM_RESOLVE_OK/CHECKED: ১০মিন read-window — expired≡ unchecked (sort-key 0 = আগেই চেক হয়)
+    for (const [k, v] of [...MM_RESOLVE_OK]) if (now - v > 600000) { MM_RESOLVE_OK.delete(k); cut++; }
+    for (const [k, v] of [...MM_RESOLVE_CHECKED]) if (now - v > 600000) { MM_RESOLVE_CHECKED.delete(k); cut++; }
+  } catch (e) { }
+  try { // M4U_TD_BG: FIFO 5000 (পুরনো key পুড়লে counter reset — doneKey retry আরো ২ বার, bounded)
+    if (M4U_TD_BG.size > 5000) {
+      const n = M4U_TD_BG.size - 5000; let i = 0;
+      for (const k of M4U_TD_BG.keys()) { M4U_TD_BG.delete(k); if (++i >= n) break; }
+      cut += i;
+    }
+  } catch (e) { }
+  return cut;
+}
+setInterval(() => { try { const c = sideTablesPrune(); if (c) TST.stp = (TST.stp || 0) + c; } catch (e) { } }, 60000).unref?.();
 async function vidySession(px) { // এক IP-তে seed+sources — সত্যিকারের কন্ডিশন-পাস
   const t0 = Date.now();
   const b = await proxiedGet(px, API + '/seed?mediaId=278', 4500, null, 'sweep');
@@ -2120,7 +2183,7 @@ async function vidySweep(n) {
       }
       return;
     }
-    if (!loopOk()) { vidyVSave(); return; }   // v1.34.259: no probing on a lagging loop
+    if (!loopOk()) { return; }   // ★ v1.34.440 (v1.34.259): lagging-loop-এ probe বন্ধ — কিন্তু save বাদ: probe-storm-এর সাথে save-storm লাগত নয়
     // v1.25.1 (user: 'always active scanning'): no pause during traffic. Tunnel probes are quota-free and
     // the ledger now charges every API call, so scanning can never steal a serving session's budget.
     if (false) return;
@@ -2923,7 +2986,7 @@ async function vidyLeader(tmdbId) {
         .filter(px => !snBanned(px) && ptunAllowed(px) && vpxLeft(px) >= 1)
         .slice(0, Number(process.env.PXLC || 3));
     } catch (e) { }
-    if (!cands.length) { rec.dead = true; return null; }
+    if (!cands.length) { rec.dead = true; Promise.resolve().then(() => { if (rec.inflight) rec.inflight = null; }); return null; }   // ★ v1.34.440: সেটল-হওয়া inflight খালি — নইলে রেকর্ড চিরতরে stuck (prune-অযোগ্য) + কী retry করতে পারবে না (!win-পাথের মতো)
     const TMO = Number(process.env.PXLSTMO || 2600);
     const win = await new Promise(resolve => {
       let left = cands.length, done = false;
@@ -7618,6 +7681,7 @@ async function mmVarProbe(vUri, ref, ms, skipPmt) {
                         resolve({ ok: true, st: r.status, t, fast: true });
                       }
                     }
+                    if (t.length > 460000) { try { await rdr.cancel(); } catch { } break; }   // ★ v1.34.440 byte-cap
                   }
                   t += dec.decode();
                   if (/#EXTM/i.test(t) && !mmLooksReel(t) && t.length < 450000) {
@@ -7790,6 +7854,7 @@ async function mmTrkProbe(u, ref, ms) {
                     resolve({ v: 'full', st: r.status, cf });
                   }
                 }
+                if (tx.length > 460000) { try { await rdr.cancel(); } catch { } break; }   // ★ v1.34.440 byte-cap
               }
               tx += dec.decode();
               if (/#EXTM/i.test(tx) && /#EXT-X-ENDLIST/i.test(tx) && tx.length < 450000) {
@@ -19676,7 +19741,7 @@ function pxplBad(srv, px) { const e = PXPL.get(srv + '|' + px); return !!(e && !
 function pxplGoodAny(n) { const agg = new Map(); for (const [k, e] of PXPL) { if (!(e.ok > 0) || e.ok < e.fail || Date.now() - e.ts >= 30 * 60 * 1000) continue; const px = k.slice(k.indexOf('|') + 1); const a2 = agg.get(px) || { ok: 0, fail: 0, ts: 0 }; a2.ok += e.ok; a2.fail += e.fail; a2.ts = Math.max(a2.ts, e.ts); agg.set(px, a2); } return [...agg.entries()].sort((x, y) => ((y[1].ok - y[1].fail) - (x[1].ok - x[1].fail)) || (y[1].ts - x[1].ts)).slice(0, n).map(z => z[0]); }   // v1.34.106: single-egress প্রমাণিত নোড (সেশন জিতলেই playlist-ও আসবে)
 const VHG = { mint: 0, aff: 0, sib: 0, pool: 0, dir: 0, none: 0, remintOk: 0, remintNo: 0, serveOk: 0, serveFail: 0 };   // v1.34.112: sib = sibling-session diye serve-joy   // ★ v1.34.95: কোন strategy জেতে/সব মরে কিনা — /_health.vhg
 // ★ v1.34.98: playlist-body (Buffer|string) -> text; gzip-magic থাকলে decompress (CDN gzip না দিলে যেমন-আছে)
-function plUnzip(b) { try { const buf = Buffer.isBuffer(b) ? b : Buffer.from(String(b == null ? '' : b), 'utf8'); if (buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b) return require('zlib').gunzipSync(buf).toString('utf8'); return buf.toString('utf8'); } catch (e) { return ''; } }
+function plUnzip(b) { try { const buf = Buffer.isBuffer(b) ? b : Buffer.from(String(b == null ? '' : b), 'utf8'); if (buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b) return require('zlib').gunzipSync(buf, { maxOutputLength: 16777216 }).toString('utf8'); return buf.toString('utf8'); } catch (e) { return ''; } }   // ★ v1.34.440 zip-bomb cap 16MB (oversize → ERR_BUFFER_TOO_LARGE → catch → '')
 async function plFetchVia(apx, url, ms, hdr) {   // v1.34.109: '@direct' session-er playlist direct-fetch (proxiedGet('@direct') = DNS-fail, prod-diag-proved); bakider proxiedGet, shesh-e unzip
   if (apx === '@direct') {
     try {
