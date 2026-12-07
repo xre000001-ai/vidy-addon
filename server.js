@@ -28,11 +28,11 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.434';
+const VERSION = '1.34.435';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
-  getMetadataJSON: endpoint => tmdbGet(endpoint, 2500).then(body => JSON.parse(body))
+  getMetadataJSON: endpoint => tmdbGet(endpoint, 3600).then(body => JSON.parse(body))
 });
 function cjPFor(type, id, season, episode, req, cfg) {
   if (cfg && cfg.cj === 0) return null;
@@ -1073,8 +1073,9 @@ function memoGet(k, ttl) { const h = memo.get(k); return h && (Date.now() - h.ts
 function memoSet(k, v) { memo.set(k, { ts: Date.now(), v }); if (memo.size > 3000) _shrink(memo, 0.5); }
 function dedupe(k, fn) {
   const ex = pending.get(k);
-  if (ex) return ex;
-  const p = fn().finally(() => pending.delete(k));
+  if (ex && Date.now() - (ex.__ts || 0) < 25000) return ex;
+  const p = Promise.resolve().then(fn).finally(() => { if (pending.get(k) === p) pending.delete(k); });
+  p.__ts = Date.now();
   pending.set(k, p);
   return p;
 }
@@ -1145,32 +1146,55 @@ const HAGENTP = new http.Agent({ keepAlive: false, maxSockets: 16 }); // প্�
 const SAGENTP = new https.Agent({ keepAlive: false, maxSockets: 16 });
 function directGet(url, timeoutMs, _re, _hop, _ag) {
   return new Promise((resolve, reject) => {
-    const u = new URL(url);
+    let settled = false;
+    const tmo = Math.max(200, Number(timeoutMs) || 8000);
+    let req = null;
+    const hardTo = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { if (req) req.destroy(new Error('timeout')); } catch (_) {}
+      reject(new Error('timeout'));
+    }, tmo);
+    if (hardTo && typeof hardTo.unref === 'function') hardTo.unref();
+    const ok = v => { if (settled) return; settled = true; clearTimeout(hardTo); resolve(v); };
+    const fail = e => { if (settled) return; settled = true; clearTimeout(hardTo); reject(e); };
+    let u;
+    try { u = new URL(url); } catch (e) { return fail(e); }
     const mod = u.protocol === 'http:' ? http : https;
     // ★★ v1.21.4 (মাপা, ২৩-১০-২০২৬): vidy-API (`api.wecollege.net`) এখন **Referer/Origin ছাড়া ৪০৩**
     //   (Cloudflare ব্লক-পেজ)। হেডার-সহ: ডিরেক্টে ২০০ seed; ১২টি verified-নোডের ৭টি ২০০, ১টি timeout
     //   (আগে হেডার-ছাড়া ০/১২)। এটাই ছিল "প্রথম চেষ্টায় আসে না / proxy eto kom"-এর আসল কারণ।
     const _vh = (u.hostname === 'api.wecollege.net') ? { 'Referer': VIDY_REFERER, 'Origin': 'https://www.vidy.st' } : null;
-    const req = mod.get(url, { headers: Object.assign({ 'User-Agent': UA, 'Accept': '*/*' }, _vh || {}), timeout: timeoutMs, agent: _ag || (u.protocol === 'http:' ? HAGENT : SAGENT) }, res => {
+    req = mod.get(url, { headers: Object.assign({ 'User-Agent': UA, 'Accept': '*/*' }, _vh || {}), timeout: tmo, agent: _ag || (u.protocol === 'http:' ? HAGENT : SAGENT) }, res => {
+      if (settled) { try { res.resume(); } catch (_) {} return; }
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume();
-        if ((_hop || 0) >= 4) return reject(Object.assign(new Error('redirect-loop'), { code: 310 })); // লুপিং-রিডাইরেক্ট-স্টপ
-        return resolve(directGet(new URL(res.headers.location, url).toString(), timeoutMs, _re, (_hop || 0) + 1, _ag));
+        if ((_hop || 0) >= 4) return fail(Object.assign(new Error('redirect-loop'), { code: 310 })); // লুপিং-রিডাইরেক্ট-স্টপ
+        clearTimeout(hardTo); settled = true;
+        return directGet(new URL(res.headers.location, url).toString(), tmo, _re, (_hop || 0) + 1, _ag).then(resolve, reject);
       }
       const chunks = [];
-      res.on('data', d => chunks.push(d));
+      res.on('data', d => { if (!settled) chunks.push(d); });
+      res.on('aborted', () => fail(new Error('aborted')));
+      res.on('error', e => fail(e));
       res.on('end', () => {
+        if (settled) return;
+        if (res.complete === false) return fail(new Error('incomplete-body'));
         const body = Buffer.concat(chunks).toString('utf8');
-        if (res.statusCode === 429) return reject(Object.assign(new Error('rate_limited'), { code: 429 }));
-        if (res.statusCode !== 200) return reject(Object.assign(new Error('http_' + res.statusCode), { code: res.statusCode }));
-        resolve(body);
+        if (res.statusCode === 429) return fail(Object.assign(new Error('rate_limited'), { code: 429 }));
+        if (res.statusCode !== 200) return fail(Object.assign(new Error('http_' + res.statusCode), { code: res.statusCode }));
+        ok(body);
       });
     });
     req.on('timeout', () => { req.destroy(new Error('timeout')); });
     req.on('error', e => {
+      if (settled) return;
       // keep-alive-সকেট-নিঃশব্দে-মরলে (NAT/মিডলবক্স) নতুন-সকেট-দিয়ে-এক-বার-অটো-পুনঃচেষ্টা:
-      if (req.reusedSocket && !_re && (e.code === 'ECONNRESET' || e.code === 'EPIPE')) return resolve(directGet(url, timeoutMs, 1, 0, _ag));
-      reject(e);
+      if ((req.reusedSocket || e.code === 'ERR_SOCKET_CLOSED') && !_re && (e.code === 'ECONNRESET' || e.code === 'EPIPE' || e.code === 'ERR_SOCKET_CLOSED' || /socket hang up/i.test(String((e && e.message) || '')))) {
+        clearTimeout(hardTo); settled = true;
+        return directGet(url, tmo, 1, _hop || 0, _ag || (u.protocol === 'http:' ? false : SAGENTP)).then(resolve, reject);
+      }
+      fail(e);
     });
   });
 }
@@ -1200,6 +1224,7 @@ function proxiedGet(px, url, timeoutMs, hdrs, tag, wantBuf) {   // v1.34.98: wan
     const bail = e => { if (settled) return; settled = true; clearTimeout(hardTo); try { if (tl) tl.destroy(); } catch (e2) {} try { sock.destroy(); } catch (e2) {} reject(e); };
     const _tgtHostPort = u.hostname + ':' + (u.port || 443);
     sock.once('error', bail);
+    sock.once('close', () => { if (!tl && !settled) bail(new Error('proxy-closed')); });
     sock.once('connect', () => sock.write('CONNECT ' + _tgtHostPort + ' HTTP/1.1\r\nHost: ' + _tgtHostPort + '\r\n\r\n'));
     let buf = Buffer.alloc(0);
     const onData = d => {
@@ -1241,12 +1266,15 @@ function proxiedGet(px, url, timeoutMs, hdrs, tag, wantBuf) {   // v1.34.98: wan
         tl.on('close', () => {
           if (settled) return;
           clearTimeout(hardTo);
+          if (!hdrDone) return bail(new Error('proxy-no-headers'));
           const raw = Buffer.concat(chunks);
           const rawB = (/chunked/i.test(headTxt) ? dechunk(raw) : raw);
           const body = rawB.toString('utf8');   // v1.34.98
           const code = parseInt((headTxt.split('\r\n')[0] || '').split(' ')[1] || '0', 10);
           if (code === 429) { settled = true; return reject(Object.assign(new Error('rate_limited'), { code: 429 })); }
           if (code !== 200 && code !== 204) return bail(new Error('http_' + code)); // v1.15.0: ২০৪-ও-সাফল্য (generate_204-প্রোব-টার্গেট)
+          const clM = headTxt.match(/\r\ncontent-length:\s*(\d+)/i);
+          if (code === 200 && clM && rawB.length < parseInt(clM[1], 10)) return bail(new Error('proxy-short'));
           settled = true;
           resolve(wantBuf ? rawB : body);   // v1.34.98
         });
@@ -3157,7 +3185,7 @@ function tmdbSearchPick(name, year, type) { // keyless-search → বছর-ম�
 function findTmdbInfo(imdb, type) {
   const key = 'find:' + imdb + ':' + type;
   const hit = memoGet(key, 86400000);
-  if (hit) return Promise.resolve(hit);
+  if (hit && hit.id > 0) return Promise.resolve(hit);
   // v1.34.430: প্রথম-ট্যাপে ১১.৫সে-র মধ্যে সব সোর্স চালু করতে তিনটে স্বাধীন মেটা-পথ হেজড রেসে (আগে ১০সে+১২সে সিরিয়ালে সব সোর্স আটকে যেত)
   const cinemetaMeta = ms => pooledGet(CINEMETA + '/meta/' + type + '/' + encodeURIComponent(imdb) + '.json', ms).then(b2 => {
     const meta = JSON.parse(b2).meta || {};
@@ -3186,10 +3214,10 @@ function findTmdbInfo(imdb, type) {
     const name = m.name || '';
     if (!name) throw new Error('cinemeta-empty');
     const cy = parseInt(String(m.releaseInfo || m.year || '').slice(0, 4), 10) || 0;
-    return tmdbSearchPick(name, String(m.releaseInfo || m.year || ''), type).then(v => { v.year = cy || v.year || 0; memoSet(key, v); return v; });
+    return tmdbSearchPick(name, String(m.releaseInfo || m.year || ''), type).then(v => { v.year = cy || v.year || 0; if (v.id > 0) memoSet(key, v); return v; });
   });
   const suggFlow = () => new Promise((res, rej) => { const t = setTimeout(res, 350); if (t.unref) t.unref(); () => rej; })
-    .then(() => suggMeta().then(m2 => tmdbSearchPick(m2.name, m2.year, type).then(v => { v.year = parseInt(m2.year, 10) || v.year || 0; memoSet(key, v); return v; })));
+    .then(() => suggMeta().then(m2 => tmdbSearchPick(m2.name, m2.year, type).then(v => { v.year = parseInt(m2.year, 10) || v.year || 0; if (v.id > 0) memoSet(key, v); return v; })));
   return dedupe(key, () => Promise.any([tmdbDirectFind(), cinemetaFlow(), suggFlow()])
     .catch(() => pooledGet(TMDBP + '/find/' + encodeURIComponent(imdb) + '?external_source=imdb_id', 3200).then(body => {
       const j = JSON.parse(body);
@@ -3199,8 +3227,8 @@ function findTmdbInfo(imdb, type) {
     }))
     .catch(() => Promise.any([cinemetaMeta(2800), suggMeta()]).then(m5 => {
       const v = { id: 0, name: m5.name || '', year: parseInt(String(m5.releaseInfo || m5.year || '').slice(0, 4), 10) || 0 };
-      if (v.name) memoSet(key, v);
-      return v;
+      if (v.name && !memoGet('snm:' + imdb, 86400000)) memoSet('snm:' + imdb, v.name);
+      return v; // v1.34.435: কখনো id:0 ২৪ঘণ্টা মেমো-পিন নয় — পরের ট্যাপেই TMDB আইডি পুনরুদ্ধার হবে
     }).catch(() => ({ id: 0, name: '' })))
   ); // কখনো-থ্রো-নয় — id:0 মানে vidy-সোর্স-স্কিপ কিন্তু নাম-ভিত্তিক সোর্স চলবে
 }
@@ -3240,13 +3268,13 @@ function nameForTmdb(tmdbId, type) {
   const key = 'nm:' + type + ':' + tmdbId;
   const hit = memoGet(key, 86400000);
   if (hit) return Promise.resolve(hit);
-  if (memoGet(key + ':neg', 600000)) return Promise.resolve(''); // ব্যর্থ-লুকআপ-মাত্র-১০মিন — দিনভর-'Vidy'-টাইটেল-নয়
+  if (memoGet(key + ':neg', 15000)) return Promise.resolve(''); // v1.34.435: ক্ষণিক নেটওয়ার্ক-ত্রুটিতে ১০মিনিট ব্ল্যাকআউট নয় — শুধু সত্যিকারের 404/খালিতে ১৫সে
   return dedupe(key, () => tmdbGet('/' + (type === 'series' || type === 'tv' ? 'tv/' : 'movie/') + tmdbId, 10000).then(b => { // v1.15.71: 'tv'-ও-গ্রহণ (Vidsrc-কলার)
     const j = JSON.parse(b);
     const v = j.name || j.title || '';
-    memoSet(key, v);
+    if (v) memoSet(key, v); else memoSet(key + ':neg', 1);
     return v;
-  }).catch(() => { memoSet(key + ':neg', 1); return ''; }));
+  }).catch(e => { if (/http_404/.test(String((e && e.message) || ''))) memoSet(key + ':neg', 1); return ''; }));
 }
 
 // ---------- seed (direct-first → 429-এ pool-race) ----------
@@ -3448,7 +3476,7 @@ async function tmdbToImdb(tmdbId, type) { // NetHex is tt-only — translate tmd
   const k = 't2i:' + type + ':' + tmdbId;
   const hit = memoGet(k, 86400000);
   if (hit) return hit;
-  if (memoGet(k + ':neg', 600000)) return ''; // ব্যর্থ-অনুবাদ-মাত্র-১০মিন — প্রতি-ট্যাপে-১০সে-টাইমআউট-পোড়ানো-নয়
+  if (memoGet(k + ':neg', 30000)) return ''; // v1.34.435: ক্ষণিক-ব্যর্থতায় ১০মিনিট নয় — মাত্র ৩০সে
   const fl = T2IFLIGHT.get(k);
   if (fl) return fl;
   const pr = (async () => {
@@ -3503,6 +3531,24 @@ const raceObjP = (pr, ms) => Promise.race([Promise.resolve(pr).catch(() => null)
 //   **শূন্য-ফলের grace**: প্রথম কাটে ফল না এলে foreground-এ আরও `SDLGRACE` (২.২সে) অপেক্ষা
 //   (মোট ≤ ৯সে ⇒ এজ-গেটওয়ের ~১২সে-র নিরাপদ নিচে)। bg-ফেচে grace নেই (নিজের ১১.৫সে বাজেট)।
 const DL_NONE = Symbol('dl-none');
+const WS_SNAP = new Map();
+function _wsRescue(tag) {
+  try {
+    const st = (typeof FG_CONTEXT !== 'undefined' && FG_CONTEXT && typeof FG_CONTEXT.getStore === 'function') ? FG_CONTEXT.getStore() : null;
+    if (st && typeof st.__wsSnap === 'function') {
+      const r = st.__wsSnap();
+      if (Array.isArray(r) && r.length) return r;
+    }
+    const arr = tag ? WS_SNAP.get(tag) : null;
+    if (Array.isArray(arr)) {
+      for (let i = arr.length - 1; i >= 0; i--) {
+        const r = arr[i]();
+        if (Array.isArray(r) && r.length) return r;
+      }
+    }
+  } catch (_) {}
+  return null;
+}
 function withDeadline(pr, ms, tag, grace) { // ঠান্ডা-স্পাইকে-গেটওয়ে-HTML-কাট (~12সে)-যেন-কখনো-ছোঁয়া-না-লাগে — আগে-ই-আংশিক/খালি-JSON
   let to;
   const _t=Date.now();
@@ -3510,9 +3556,9 @@ function withDeadline(pr, ms, tag, grace) { // ঠান্ডা-স্পা�
   const _g = Number(grace || 0);
   const w = Promise.resolve(_first).then(v => {
     if (v !== DL_NONE) return v;
-    if (!(_g > 0)) return null;
+    if (!(_g > 0)) return _wsRescue(tag);
     let to2;
-    return Promise.race([Promise.resolve(pr), new Promise(r => { to2 = setTimeout(() => { if (DBG) console.error('[deadline] ' + tag + ' grace exhausted +' + _g + 'ms'); r(null); }, _g); })]).then(x => { clearTimeout(to2); return x; });
+    return Promise.race([Promise.resolve(pr), new Promise(r => { to2 = setTimeout(() => { if (DBG) console.error('[deadline] ' + tag + ' grace exhausted +' + _g + 'ms'); r(DL_NONE); }, _g); })]).then(x => { clearTimeout(to2); return x !== DL_NONE ? x : _wsRescue(tag); });
   });
   if (DBG) Promise.resolve(pr).then(() => console.error('[wd] pr resolved after ' + (Date.now() - _t) + 'ms'), () => console.error('[wd] pr rejected after ' + (Date.now() - _t) + 'ms'));
   Promise.resolve(pr).catch(() => {}).then(() => clearTimeout(to)); // v1.14.5: কাজ-শেষে-টাইমার-মুছো — ইভেন্ট-লুপ-পরিষ্কার
@@ -5128,8 +5174,7 @@ async function mlsTask(nameP, infoP, type, s, e, requestId) {
     } catch (e2) { if (DBG) console.error('[mlsd] addCard-err ' + ((e2 && e2.message) || e2)); }
   };
   const work = (async () => {
-    const info = infoP ? await Promise.race([infoP.catch(() => null), new Promise(r => setTimeout(() => r(null), 900))]) : null;
-    const year = (info && (info.year || info.releaseInfo)) ? (parseInt(String(info.year || info.releaseInfo), 10) || 0) : 0;
+    let info = infoP ? await Promise.race([infoP.catch(() => null), new Promise(r => setTimeout(() => r(null), 900))]) : null;
     // ★ v1.28.5e: মেটা-প্রোভাইডার মাঝে মাঝে ফাইলের বদলে এপিসোড-লেবেল দেয়
     //   (মাপা: tt1517953 ⇒ info.name = "Episode #1.44" ⇒ সার্চ ফাঁকা)। তাই দুই নাম-উৎস
     //   (info.name + Cinemeta-টাইটেল) একসাথে রাখি, আবর্জনা বাদ দিই, দুটোই সার্চে চেষ্টা করি।
@@ -5139,7 +5184,15 @@ async function mlsTask(nameP, infoP, type, s, e, requestId) {
     let nmPx = '';
     const pxWait = !junkNm(nmInfo) ? 100 : 1800; // Start indexed discovery promptly when a usable primary name exists.
     try { nmPx = cleanNm(await Promise.race([Promise.resolve(nameP).catch(() => ''), new Promise(r => setTimeout(() => r(''), pxWait))])); } catch (e) { nmPx = ''; }
-    const names = [...new Set([nmInfo, nmPx].filter(v => !junkNm(v)))];
+    let names = [...new Set([nmInfo, nmPx].filter(v => !junkNm(v)))];
+    if (!names.length && (infoP || nameP)) { // v1.34.435: প্রথম কোল্ড-ট্যাপে মেটা ২.৬সে ছাড়ালেও MLSBD যেন অকালে বাদ না পড়ে
+      const cands = [];
+      if (infoP) cands.push(Promise.resolve(infoP).then(x => { const n = cleanNm(x && x.name); if (junkNm(n)) throw new Error('junk'); info = x; return n; }));
+      if (nameP) cands.push(Promise.resolve(nameP).then(x => { const n = cleanNm(x); if (junkNm(n)) throw new Error('junk'); return n; }));
+      const lateNm = await Promise.race([Promise.any(cands).catch(() => ''), new Promise(r => setTimeout(() => r(''), 2200))]);
+      if (lateNm && !junkNm(lateNm)) names = [lateNm];
+    }
+    const year = (info && (info.year || info.releaseInfo)) ? (parseInt(String(info.year || info.releaseInfo), 10) || 0) : 0;
     if (!names.length) { if (DBG) console.error('[mlsd] no-name info=' + nmInfo + ' px=' + nmPx); return []; }
     const name = names[0];
     INFO = info || null; NAME = name;
@@ -5848,8 +5901,15 @@ async function dtTask(nameP, infoP, type, s, e, origin) {
     INFO = infoP ? await Promise.race([infoP.catch(() => null), new Promise(r => setTimeout(() => r(null), 800))]) : null;
     const nmInfo = cleanNm(INFO && INFO.name);
     let nmPx = '';
-    try { nmPx = cleanNm(await Promise.race([Promise.resolve(nameP).catch(() => ''), new Promise(r => setTimeout(() => r(''), nmInfo ? 150 : 1800))])); } catch (e) { nmPx = ''; }
-    const names = [...new Set([nmInfo, nmPx].filter(v => !junkNm(v)))];
+    try { nmPx = cleanNm(await Promise.race([Promise.resolve(nameP).catch(() => ''), new Promise(r => setTimeout(() => r(''), !junkNm(nmInfo) ? 150 : 1800))])); } catch (e) { nmPx = ''; }
+    let names = [...new Set([nmInfo, nmPx].filter(v => !junkNm(v)))];
+    if (!names.length && (infoP || nameP)) { // v1.34.435: কোল্ড মেটা-লুকআপে DeadToons অকালে বাদ পড়বে না
+      const cands = [];
+      if (infoP) cands.push(Promise.resolve(infoP).then(x => { const n = cleanNm(x && x.name); if (junkNm(n)) throw new Error('junk'); INFO = x; return n; }));
+      if (nameP) cands.push(Promise.resolve(nameP).then(x => { const n = cleanNm(x); if (junkNm(n)) throw new Error('junk'); return n; }));
+      const lateNm = await Promise.race([Promise.any(cands).catch(() => ''), new Promise(r => setTimeout(() => r(''), 2200))]);
+      if (lateNm && !junkNm(lateNm)) names = [lateNm];
+    }
     if (!names.length) return [];
     const name = names[0]; NAME = name;
     const year = (INFO && (INFO.year || INFO.releaseInfo)) ? (parseInt(String(INFO.year || INFO.releaseInfo), 10) || 0) : 0;
@@ -13835,7 +13895,7 @@ async function m4uStreams(tmdbId, title, type, s, e, origin, maxh, opts) { // ma
         if (DBG) console.error('[m4u] modpro-mirrors dead @' + (Date.now() - t3) + 'ms');
       }
       if (DBG) console.error('[m4u] no-m4ulinks after ' + tries.length + ' hit(s) @' + (Date.now() - t3) + 'ms');
-      if (M4U_NEG && M4U_NEG.set) M4U_NEG.set(String(tmdbId), Date.now());
+      if (srcPg && M4U_NEG && M4U_NEG.set) { if (M4U_NEG.size > 2000) _shrink(M4U_NEG, 0.5); M4U_NEG.set(String(tmdbId), Date.now()); }
       return [];
     }
     const out = []; // ফাইনাল-কার্ড-সারি (HLS-আগে, ফাইল-পরে)
@@ -14255,11 +14315,13 @@ async function skyDomRefresh(force) {
 const SKY_YEARS = new Map(); // tmdbId → বছর (মিল-বাড়াতে)
 function skyYear(tmdbId, isTv) { // v1.15.82: সিরিজ-বছর = first_air_date (মুভি = release_date)
   const k = (isTv ? 'tv:' : 'movie:') + tmdbId; // টাইপ-সহ-কী (একই-আইডি-দু-টাইপে-আলাদা)
-  if (SKY_YEARS.has(k)) return Promise.resolve(SKY_YEARS.get(k));
+  const hit = SKY_YEARS.get(k);
+  if (hit > 0) return Promise.resolve(hit);
   return tmdbGet('/' + (isTv ? 'tv' : 'movie') + '/' + tmdbId, 8000).then(b => {
     let y = 0; try { const j = JSON.parse(b); y = parseInt(((isTv ? j.first_air_date : j.release_date) || '').slice(0, 4), 10) || 0; } catch { }
-    SKY_YEARS.set(k, y); return y;
-  }).catch(() => { SKY_YEARS.set(k, 0); return 0; });
+    if (y > 0) { if (SKY_YEARS.size > 3000) _shrink(SKY_YEARS, 0.5); SKY_YEARS.set(k, y); }
+    return y;
+  }).catch(() => 0);
 }
 // ─── v1.15.82: সিরিজ-নির্ণায়ক (Sky + Movies4u — হাবক্লাউড-পাতার-শিরোনামেই ফাইলনাম) ───
 // প্রমাণ (১৯ অক্টো): sky → hubcloud.cx শিরোনাম "Breaking.Bad.S01E03.720p.HEVC.BluRay…mkv"
@@ -16934,7 +16996,7 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
     const SRC_CAP_MS = process.env.VSCAP ? Number(process.env.VSCAP) : (process.env.SCUT ? _scutDef : Math.min(_fgCut - 100, 10750));   /* fits cleanly inside SDL=11400 */;
     const reqLR = { at: Date.now(), path: '', sr: [], el: 0, total: 0, pend: false };   // ★ v1.34.139: শেষ-রিকোয়েস্টের ডায়াগনস্টিক (request-scoped)
     LR = reqLR;
-    const track = x => { // ★ v1.17.52: টাইমার ক্লিয়ার হয় — নইলে সেটেল হওয়া সোর্সের জন্যও ভুল '[srccap]' ছাপ পড়ত
+    const track = (x, _idx) => { // ★ v1.17.52: টাইমার ক্লিয়ার হয় — নইলে সেটেল হওয়া সোর্সের জন্যও ভুল '[srccap]' ছাপ পড়ত
       let _tm = null;
       // ★ v1.26.3 (আগের ফিক্সটা ভুল ছিল — লগ-প্রমাণ: `[srccap]` সবসময় base মানে ফায়ার করত):
       //   `_LK.ms` মাইক্রোটাস্কে সেট হয়, আর ক্যাপের মান ৪০–৬০ms পর **ফায়ার করার সময়** পড়া হয়।
@@ -16955,7 +17017,8 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
       }, 50); });
       return Promise.race([x.p, capP]).then(v => { clearInterval(_tm);
       if (v && v.$pend) pendFlag = true; // ★ v1.34.22: সোর্স বলছে "আরও কার্ড ব্যাকগ্রাউন্ডে আসছে" ⇒ full-cache নয়
-      if (v && v.length) lit += v.length;
+      if (v && v.length) { lit += v.length; _liveOuts[_idx] = v; }
+      else if (Array.isArray(v)) _liveOuts[_idx] = v;
       settled++; _doneSet.add(x.key);
       srcStatRec(x.key, (v || []).length, Date.now() - t0);   // v1.32.0: শেখা-ক্যাপের জন্য
       try { reqLR.sr.push([x.key, (v || []).length, Date.now() - t0]); } catch (e) { }   // ★ v1.34.139: প্রোডে "কোন সোর্স কত দেরি/কত কার্ড" — /_health.lastreq
@@ -16973,44 +17036,20 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
     if (SKEY) live.forEach(x => { try { x.p.then(v => stashPut(SKEY, x.key, v)).catch(() => { }); } catch (e) { } });
     // HM keeps its reviewed window. Only the two DDL providers under review
     // additionally get bounded same-request collection; CineJoy/others do not.
-    outsP = Promise.all(live.map(x => (x.key === 'hm' || x.key === 'm4u' || x.key === 'hd') && !LONGX ? track(x) : Promise.race([
-      track(x),
+    outsP = Promise.all(live.map((x, _idx) => (x.key === 'hm' || x.key === 'm4u' || x.key === 'hd') && !LONGX ? track(x, _idx) : Promise.race([
+      track(x, _idx),
       new Promise(r => setTimeout(() => r(null), uniLeft0)),
       (x.key === 'nx' ? nxCutP : _cutP).then(() => null)
     ]))).finally(() => clearInterval(_watch));
   }
-  // ★ v1.34.430: vidy ফোরগ্রাউন্ড বাজেট ১০.৭সে পর্যন্ত খোলা (দ্রুত সেটেল হলে সাথে সাথে ফেরে)
-  const _cScut = process.env.SCUT ? Number(process.env.SCUT || 9300) : Math.max(1000, Math.min(Number(process.env.FGCUT || 10850), (typeof SDL_MS === 'number' ? SDL_MS : Number(process.env.SDL || 11400)) - 550));
-  const cLeft = Math.max(500, Math.min(_cScut, Number(process.env.VPICK || 9800) + 900) + Math.min(_LK.ms, 800) - (Date.now() - t0));
-  const cards = await Promise.race([
-    cardsP.catch(e => { if (DBG) console.error('[srcdbg] cardsP died: ' + String(e && e.message || e).slice(0, 90)); return []; }),
-    new Promise(r => setTimeout(() => r([]), cLeft))
-  ]);
-  try { diag('vidy', 'foreground n=' + (cards || []).length + ' elapsed=' + (Date.now() - t0) + 'ms'); } catch (_) {}
-  if (DBG) console.error('[srcdbg] vidy-cards settled @' + (Date.now() - t0) + 'ms n=' + (cards || []).length);
-  if (!live.length) { if (_watch) clearInterval(_watch); return cards; } // সব-বন্ধ → শূন্য-অপেক্ষা
-  try {
-    const el = Date.now() - t0;
-    const uniLeft = Math.max(0, Math.min(NXDEADLINE, Number(process.env.SCUT || 9300)) - el);
-    // v1.15.3: সোর্স-ত্রুটি (রিবিল্ড/নেটওয়ার্ক) ≠ সত্যিকারের-খালি — আংশিক-গণ্য হোক (errFlag উপরে ঘোষিত)
-    if (DBG) console.error('[ws] RID=' + t0 + ' outs-await-start @' + (Date.now() - t0));
-    const outs = await outsP;
-    if (DBG) console.error('[ws] RID=' + t0 + ' outs-await-done @' + (Date.now() - t0) + ' n=' + (outs || []).length);
-    // ★ v1.26.1: যে-সোর্স এই কলে আসেনি, তার **গত ৪ মিনিটের জমা-ফল** বসাও (রিফ্রেশে ভরে যায়)
-    let _stN = 0;
-    if (SKEY) {
-      const _st = stashGet(SKEY);
-      if (_st) {
-        for (let _i = 0; _i < live.length; _i++) {
-          if ((!outs[_i] || !outs[_i].length) && _st[live[_i].key]) { outs[_i] = _st[live[_i].key].cards; _stN += outs[_i].length; }
-        }
-        if (_stN && DBG) console.error('[stash] +' + _stN + ' কার্ড (' + live.filter((x2, i2) => outs[i2] && _st[x2.key]).map(x2 => x2.key).join(',') + ')');
-      }
-    }
+  let _liveCards = [];
+  const _liveOuts = new Array(live.length).fill(null);
+  Promise.resolve(cardsP).then(c => { if (Array.isArray(c) && c.length) _liveCards = c; }).catch(() => {});
+  const _mergeCards = (baseCards, outsArr, recDiag) => {
     const seenFileU = new Set(); // v1.15.50: sky/m4u-একই-ফাইল-ডুপ-কাটার-সেট
-    let all = cards.slice();
+    let all = (baseCards || []).slice();
     for (let i = 0; i < live.length; i++) {
-      const v = outs[i];
+      const v = outsArr[i];
       if (!v || !v.length) continue;
       const _b4 = all.length; // ★ v1.34.23
       let _fi = ''; // ★ v1.34.25: ফিল্টার-শূন্যের কারণ (q-pass/lang-pass গণনা + নমুনা-কার্ড)
@@ -17022,7 +17061,7 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
         else { // v1.15.14 শিথিল-ফলব্যাক: কড়া-কম্বোয়-০-হলে কাছের-যা-আছে-তা-ই (উদ্ধৃত-কেস: একমাত্র-1080=কান্নাড়া, English/Hindi=শুধু-480p → আগে-পরম-শূন্য)
           const qOnly = v.filter(z => qPass(z, nxAllow));
           all = all.concat(qOnly.length ? qOnly : v);
-          if (DBG) console.error('[nxFALLBACK] strict=0 -> ' + (qOnly.length ? 'quality-only ' + qOnly.length : 'raw ' + v.length) + ' cards');
+          if (recDiag && DBG) console.error('[nxFALLBACK] strict=0 -> ' + (qOnly.length ? 'quality-only ' + qOnly.length : 'raw ' + v.length) + ' cards');
         }
       } else if (live[i].key === 'rt') {
         const rtSel = Array.isArray(cfg && cfg.rtl) ? cfg.rtl : [];
@@ -17105,8 +17144,71 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
           return qPass(z, allowQ) && rtLangPass(z, lSel);
         }));
       } else all = all.concat(v);
-      if (v.length && all.length === _b4) diag('flt', live[i].key + ' raw=' + v.length + ' ->0 ' + _fi); // ★ v1.34.25: কারণ-সহ (/_diag?g=flt)
+      if (recDiag && v.length && all.length === _b4) diag('flt', live[i].key + ' raw=' + v.length + ' ->0 ' + _fi); // ★ v1.34.25: কারণ-সহ (/_diag?g=flt)
     }
+    return all;
+  };
+  const _snapFn = () => {
+    const snapOuts = _liveOuts.slice();
+    if (SKEY) {
+      const _st0 = stashGet(SKEY);
+      if (_st0) for (let _i0 = 0; _i0 < live.length; _i0++) if ((!snapOuts[_i0] || !snapOuts[_i0].length) && _st0[live[_i0].key]) snapOuts[_i0] = _st0[live[_i0].key].cards;
+    }
+    const partial = _mergeCards(_liveCards, snapOuts, false);
+    if (partial.length) partial.$partial = true;
+    return partial;
+  };
+  const _fgStore = (typeof FG_CONTEXT !== 'undefined' && FG_CONTEXT && typeof FG_CONTEXT.getStore === 'function') ? FG_CONTEXT.getStore() : null;
+  if (_fgStore) _fgStore.__wsSnap = _snapFn;
+  if (SKEY && typeof WS_SNAP !== 'undefined' && WS_SNAP) {
+    const _arrS = WS_SNAP.get(SKEY) || [];
+    _arrS.push(_snapFn);
+    WS_SNAP.set(SKEY, _arrS);
+  }
+  const _cleanSnap = () => {
+    try { if (_fgStore && _fgStore.__wsSnap === _snapFn) delete _fgStore.__wsSnap; } catch (_) {}
+    try {
+      if (SKEY && typeof WS_SNAP !== 'undefined' && WS_SNAP) {
+        const _arrS = WS_SNAP.get(SKEY);
+        if (Array.isArray(_arrS)) {
+          const ix = _arrS.indexOf(_snapFn);
+          if (ix >= 0) _arrS.splice(ix, 1);
+          if (!_arrS.length) WS_SNAP.delete(SKEY);
+        }
+      }
+    } catch (_) {}
+  };
+  try {
+    // ★ v1.34.430 + v1.34.435: vidy ফোরগ্রাউন্ড বাজেট কখনোই _cScut (১০.৮৫সে) ছাড়াবে না যাতে ১১.৫সে দেয়াল না ছোঁয়
+    const _cScut = process.env.SCUT ? Number(process.env.SCUT || 9300) : Math.max(1000, Math.min(Number(process.env.FGCUT || 10850), (typeof SDL_MS === 'number' ? SDL_MS : Number(process.env.SDL || 11400)) - 550));
+    const _cMax = (cfg && cfg.__slow) ? Number(process.env.SCUTSLOW || 25000) : ((cfg && cfg.__bg) ? Number(process.env.SCUTBG || 11000) : _cScut);
+    const cLeft = Math.max(500, Math.min(_cMax, Number(process.env.VPICK || 9800) + 900 + Math.min(_LK.ms, 800)) - (Date.now() - t0));
+    const cards = await Promise.race([
+      cardsP.catch(e => { if (DBG) console.error('[srcdbg] cardsP died: ' + String(e && e.message || e).slice(0, 90)); return []; }),
+      new Promise(r => setTimeout(() => r([]), cLeft))
+    ]);
+    if (Array.isArray(cards) && cards.length) _liveCards = cards;
+    try { diag('vidy', 'foreground n=' + (cards || []).length + ' elapsed=' + (Date.now() - t0) + 'ms'); } catch (_) {}
+    if (DBG) console.error('[srcdbg] vidy-cards settled @' + (Date.now() - t0) + 'ms n=' + (cards || []).length);
+    if (!live.length) { if (_watch) clearInterval(_watch); return cards; } // সব-বন্ধ → শূন্য-অপেক্ষা
+    const el = Date.now() - t0;
+    const uniLeft = Math.max(0, Math.min(NXDEADLINE, Number(process.env.SCUT || 9300)) - el);
+    // v1.15.3: সোর্স-ত্রুটি (রিবিল্ড/নেটওয়ার্ক) ≠ সত্যিকারের-খালি — আংশিক-গণ্য হোক (errFlag উপরে ঘোষিত)
+    if (DBG) console.error('[ws] RID=' + t0 + ' outs-await-start @' + (Date.now() - t0));
+    const outs = await outsP;
+    if (DBG) console.error('[ws] RID=' + t0 + ' outs-await-done @' + (Date.now() - t0) + ' n=' + (outs || []).length);
+    // ★ v1.26.1: যে-সোর্স এই কলে আসেনি, তার **গত ৪ মিনিটের জমা-ফল** বসাও (রিফ্রেশে ভরে যায়)
+    let _stN = 0;
+    if (SKEY) {
+      const _st = stashGet(SKEY);
+      if (_st) {
+        for (let _i = 0; _i < live.length; _i++) {
+          if ((!outs[_i] || !outs[_i].length) && _st[live[_i].key]) { outs[_i] = _st[live[_i].key].cards; _stN += outs[_i].length; }
+        }
+        if (_stN && DBG) console.error('[stash] +' + _stN + ' কার্ড (' + live.filter((x2, i2) => outs[i2] && _st[x2.key]).map(x2 => x2.key).join(',') + ')');
+      }
+    }
+    const all = _mergeCards(cards, outs, true);
     try { LAST_SRC = { ts: Date.now(), el: el, cards: all.length, src: live.map((x2, i2) => x2.key + ':' + (outs[i2] ? outs[i2].length : 'cut')) }; } catch (e) { }
     _allOut = all;
     if (DBG) console.error('[srcdbg] RID=' + t0 + ' withSources el=' + el + 'ms uniLeft=' + uniLeft + 'ms → ' + all.length + ' কার্ড (partial=' + !!all.$partial + ') সোর্স=' + live.map((x2, i2) => x2.key + ':' + (outs[i2] ? outs[i2].length : 'কাটা')).join(','));
@@ -17134,11 +17236,11 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
     try {
       const SLOW = ['rt', 'mlb', 'mls', 'hm', 'vsp'];
       const _slowMiss = live.some((x2, i2) => SLOW.indexOf(x2.key) >= 0 && (!outs[i2] || !outs[i2].length));
-      if (VRC_TTL > 0 && _slowMiss && SKEY) {
-        const _k5 = '/stream/' + String(SKEY).replace(/^\/?(stream\/)?/, '');
+      if (VRC_TTL > 0 && _slowMiss && SKEY && typeof SLOW_RETRY !== 'undefined') {
+        const _srKey = (cfg && cfg.__reqUrl) ? String(cfg.__reqUrl) : ('/stream/' + String(SKEY).replace(/^\/?(stream\/)?/, ''));
         const _due = Date.now() + Number(process.env.SLOWRETRY || 15000);   // ★ v1.34.175: ৪৫সে খুব দেরি (রেজলভার-ক্যাশ ৬সে-তেই উষ্ণ)
-        SLOW_RETRY.set(SKEY, _due);
-        if (DBG) console.error('[slowretry] সেট ' + SKEY.slice(0, 46) + ' +' + Math.round((_due - Date.now()) / 1000) + 'সে (slowMiss)');   // ★ ডায়াগনস্টিক
+        SLOW_RETRY.set(_srKey, _due);
+        if (DBG) console.error('[slowretry] সেট ' + _srKey.slice(0, 46) + ' +' + Math.round((_due - Date.now()) / 1000) + 'সে (slowMiss)');   // ★ ডায়াগনস্টিক
         if (SLOW_RETRY.size > 300) for (const [k6, t6] of SLOW_RETRY) if (t6 < Date.now() - 60000) SLOW_RETRY.delete(k6);
       }
     } catch (eSR) { }   // ★ v1.34.164: cutFlag নয়, timedCut
@@ -17146,7 +17248,10 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
     return all;
   } catch (e) {
     console.error('[srcdbg] ERR!! ' + String(e && e.stack || e).slice(0, 600));   // ★ স্থায়ী সুরক্ষা-জাল: এক্সসেপশন হলে লগ হবে (আগে চুপচাপ শুধু-Vidy ফিরত)
-    return (_allOut && _allOut.length) ? _allOut : cards;
+    const snap = _snapFn();
+    return (_allOut && _allOut.length) ? _allOut : (snap && snap.length ? snap : _liveCards);
+  } finally {
+    _cleanSnap();
   }
 }
 
@@ -17954,10 +18059,8 @@ const reqLog = [];
 function logReq(path, ms, n, err, ua) {
   reqLog.push({ t: new Date().toISOString().slice(11, 19), path: path.slice(0, 60), ms, n, err: err || undefined, ua: (ua || '').split(')')[0].split('(')[1] || (ua || '').slice(0, 24) });
   if (String(path).indexOf('/stream/') === 0) {
-    LAST_STREAM_AT = Date.now(); // ★ v1.17.56: স্ক্যান-বিরতি
-    // ★ v1.21.2: সত্যিকারের in-flight গণনা (route-in = +1, উত্তর-লগ = -1)
-    if (err === 'route-in') INFLIGHT_STREAM++;
-    else INFLIGHT_STREAM = Math.max(0, INFLIGHT_STREAM - 1);
+    const _fgSt0 = (typeof FG_CONTEXT !== 'undefined' && FG_CONTEXT && typeof FG_CONTEXT.getStore === 'function') ? FG_CONTEXT.getStore() : null;
+    if (!(_fgSt0 && _fgSt0.__bg)) LAST_STREAM_AT = Date.now(); // ★ v1.17.56 + v1.34.435: শুধু ফোরগ্রাউন্ড ট্যাপে স্ক্যান-বিরতি
   }
   if (reqLog.length > 60) reqLog.shift();
 }
@@ -18285,11 +18388,13 @@ const stripCards = (cards, cfg) => {
 const YEAR_CACHE = new Map();
 function yearForTmdb(tmdbId, type) { // মুভি=release_date, সিরিজ=first_air_date — মেমোইজড (১ দিন):
   const k = (type === 'series' ? 'tv' : 'mv') + ':' + tmdbId;
-  if (YEAR_CACHE.has(k)) return Promise.resolve(YEAR_CACHE.get(k));
+  const hit = YEAR_CACHE.get(k);
+  if (hit > 0) return Promise.resolve(hit);
   return tmdbGet('/' + (type === 'series' ? 'tv/' : 'movie/') + tmdbId, 8000).then(b => {
-    let y = 0; try { y = parseInt(((JSON.parse(b).release_date || JSON.parse(b).first_air_date) || '').slice(0, 4), 10) || 0; } catch { }
-    YEAR_CACHE.set(k, y); return y;
-  }).catch(() => { YEAR_CACHE.set(k, 0); return 0; });
+    let y = 0; try { const j = JSON.parse(b); y = parseInt(((j.release_date || j.first_air_date) || '').slice(0, 4), 10) || 0; } catch { }
+    if (y > 0) { if (YEAR_CACHE.size > 3000) _shrink(YEAR_CACHE, 0.5); YEAR_CACHE.set(k, y); }
+    return y;
+  }).catch(() => 0);
 }
 const NEXDBG_LOG = [];   /* ★ v1.34.384: nexa-কার্ডের যাত্রাপথ (route → unify → fmt → strip → final) */
 const NEXS_LOG = [];   /* ★ v1.34.386: nexStreams-এর প্রতিটি ফলের সত্য-গণনা */
@@ -18596,12 +18701,12 @@ async function unifyCards(cards, meta) { // শুধু-টেক্সট-ব�
     //   T/Y-অপেক্ষার **সমান্তরালে** শুরু হয় ⇒ সাধারণত অতিরিক্ত সময় শূন্য; সর্বোচ্চ ৩০০ms-ক্যাপ।
     const epP = (meta.type === 'series' && meta.tmdbId)
       ? epMetaFor(String(meta.tmdbId), 'series', meta.s, meta.e).catch(() => null) : null;
-    // ★★ v1.33.3 (মাপা: ১১.২সে-কাটের পরেও উত্তর ১২.৪-১২.৭সে): নাম আর বছর **ক্রমিক** ৬০০ms-রেসে
-    //   অপেক্ষা করত ⇒ শেষ-মুহূর্তে কার্ড এলে আরও ১.২সে যোগ হতো। এখন দুটোই সমান্তরাল, বাজেট ৪০০ms।
+    // ★★ v1.33.3 + v1.34.435: নাম, বছর এবং এপিসোড-টাইটেল তিনটেই একসাথে ১৫০ms সমান্তরাল রেসে
     const _Tp = meta.tmdbId ? Promise.race([nameForTmdb(meta.tmdbId, meta.type).catch(() => ''), new Promise(r => setTimeout(() => r(''), 150))]) : Promise.resolve('');
     const _Yp = (parseInt(meta.year, 10) || 0) ? Promise.resolve(parseInt(meta.year, 10) || 0)
       : (meta.tmdbId ? Promise.race([yearForTmdb(meta.tmdbId, meta.type).catch(() => 0), new Promise(r => setTimeout(() => r(0), 150))]) : Promise.resolve(0));
-    const _TY = await Promise.all([_Tp, _Yp]);
+    const _Ep = epP ? Promise.race([epP, new Promise(r => setTimeout(() => r(null), 150))]) : Promise.resolve(null);
+    const _TY = await Promise.all([_Tp, _Yp, _Ep]);
     const T = _TY[0] || String(meta.title || '').trim();
     if (!T) return cards; // টাইটেল-না-পেলে পুরনো-লেখাই-থাকে (খালি-কখনো-নয়)
     const Y = _TY[1] || 0; // v1.15.52: imdb-রুটে Cinemeta-বছর-আগে (ম্যাপ-নিরপেক্ষ-সত্য)
@@ -18632,8 +18737,7 @@ async function unifyCards(cards, meta) { // শুধু-টেক্সট-ব�
       }
     }
     // ★ v1.27.11: সব-কার্ড নতুন ছাঁচে (⧉ / ⏣ / ⌘ + • সার্ভার, মুভিতে মাঝের লাইন বাদ) — এক-জায়গায়
-    let epT = '';
-    if (epP) { try { const m = await Promise.race([epP, new Promise(r => setTimeout(() => r(null), 150))]); epT = (m && m.epT) || ''; } catch (e) { } }
+    const epT = (_TY[2] && _TY[2].epT) || '';
     fmtCards(cards, { epT: epT });
     if (DBG) console.error('[unify] took=' + (Date.now() - _uT) + 'ms n=' + tcards.length + ' epT=' + JSON.stringify(epT));
     return cards;
@@ -19640,7 +19744,7 @@ const BGQ = { n: 0, last: new Map() };
 //   মাপা: কোল্ড ট্যাপে দরকারি সোর্সগুলো (mm/m4u/mlb/mls) ৫.৭–৭.০সে নেয় ⇒ ঠান্ডা-ওপেন ধীর হবেই;
 //   কিন্তু ফের-খোলা ও ক্যাশ-থাকা টাইটেল এখন **তাৎক্ষণিক** (৬–১৮ms)। তাই জনপ্রিয় টাইটেল গরম রাখি।
 const WARM_RING = new Map();
-function warmPut(pth) { try { if (!/^\/stream\/(movie|series)\//.test(pth)) return; const e = WARM_RING.get(pth) || {}; e.ts = Date.now(); WARM_RING.set(pth, e); if (WARM_RING.size > 60) WARM_RING.delete(WARM_RING.keys().next().value); } catch (e) { } }
+function warmPut(pth, sk) { try { if (!/^(?:\/cfg\/[^\/]+)?\/stream\/(movie|series)\//.test(String(pth || '').split('?')[0])) return; const e = WARM_RING.get(pth) || {}; e.ts = Date.now(); if (sk) e.sk = sk; WARM_RING.set(pth, e); if (WARM_RING.size > 60) WARM_RING.delete(WARM_RING.keys().next().value); } catch (e) { } }
 let slowTick = 0;
 setInterval(() => {
   try {
@@ -19670,15 +19774,23 @@ setInterval(() => {
     if (!list.length) return;
     for (let a = 0; a < Math.min(3, list.length); a++) {         // প্রতি ২৫সে-এ পরের ৩টি
       const [pth, v] = list[(warmTick + a) % list.length];
-      let fresh = false;                                          // ★ v1.34.149-fix: cfg-বিহীন কী কখনো মিলত না ⇒ সব টাইটেল প্রতি ২.৫মিনে নতুন harvest হতো
-      try { for (const [ck, cv] of STREAM_RES_CACHE) { if (cv && cv.ts && now - cv.ts < 120000 && ck.indexOf(pth + '|') === 0) { fresh = true; break; } } } catch (eF) { }
+      let fresh = false;                                          // ★ v1.34.149-fix + v1.34.435: আসল sresKey বা ডিকনফিগ পাথ-ম্যাচ
+      try {
+        if (v && v.sk) {
+          const cv0 = STREAM_RES_CACHE.get(v.sk);
+          if (cv0 && cv0.ts && now - cv0.ts < 120000) fresh = true;
+        } else {
+          const _plainP = String(pth).split('?')[0].replace(/^\/cfg\/[^\/]+/, '');
+          for (const [ck, cv] of STREAM_RES_CACHE) { if (cv && cv.ts && now - cv.ts < 120000 && ck.indexOf(_plainP + '|') === 0) { fresh = true; break; } }
+        }
+      } catch (eF) { }
       if (fresh) continue;
       if (now - (v.warm || 0) < 150000) continue;
       v.warm = now;
       /* ★★★ v1.34.138 (প্রোড-মাপা): প্রি-ওয়ার্মার ১১সে-উইন্ডোয় চলত ⇒ ১৪–২০সে-নেওয়া সোর্স
          (`mls` মাপা ১৪.৪সে, `hm` ৮–১৮সে, `rt` ১৩–২০সে) কখনোই ধরা পড়ত না ⇒ ক্যাশ কখনো পূর্ণ হতো না,
          ইউজার বারবার কম-কার্ড দেখত। এখন ধীর-উইন্ডো (`slow=1` → ২৬সে, তাড়াতাড়ি-কাট বন্ধ)। */
-      bgStreamFetch(pth + '?fresh=1&slow=1', 1, 1);
+      bgStreamFetch(pth + (pth.indexOf('?') >= 0 ? '&' : '?') + 'fresh=1&slow=1', 1, 1);
     }
     warmTick += 3;
   } catch (e) { }
@@ -19997,6 +20109,20 @@ const server = http.createServer((req, res) => FG_CONTEXT.run({ active: true }, 
       mmr: qs.get('mmr') || undefined, rtsrv: qs.get('rtsrv') ? qs.get('rtsrv').split(',') : undefined, rt: qs.get('rt') === '0' ? 0 : undefined, m4u: qs.get('m4u') === '0' ? 0 : undefined, m4ur: qs.get('m4ur') || undefined, sky: qs.get('sky') === '0' ? 0 : undefined, skyr: qs.get('skyr') || undefined, bf: qs.get('bf') === '0' ? 0 : undefined, bfr: qs.get('bfr') || undefined, mm: qs.get('mm') === '0' ? 0 : undefined, mmrelay: qs.get('mmrelay') === '1' ? 1 : undefined, mmdirect: qs.get('mmdirect') === '1' ? 1 : undefined, vsp: qs.get('vsp') === '0' ? 0 : undefined, vspq: qs.get('vspq') || undefined, ott: qs.get('ott') === '0' ? 0 : undefined, ottq: qs.get('ottq') || undefined, az: qs.get('az') === '0' ? 0 : undefined, azq: qs.get('azq') || undefined, rtl: qs.get('rtl') ? qs.get('rtl').split(',') : undefined, nxq: qs.get('nxq') || undefined, nxl: qs.get('nxl') ? qs.get('nxl').split(',') : undefined, rtq: qs.get('rtq') || undefined, mmq: qs.get('mmq') || undefined, m4uq: qs.get('m4uq') || undefined, skyq: qs.get('skyq') || undefined, bfq: qs.get('bfq') || undefined, twl: qs.get('twl') ? qs.get('twl').split(',') : undefined, mml: qs.get('mml') ? qs.get('mml').split(',') : undefined, m4ul: qs.get('m4ul') ? qs.get('m4ul').split(',') : undefined, skyl: qs.get('skyl') ? qs.get('skyl').split(',') : undefined, bfl: qs.get('bfl') ? qs.get('bfl').split(',') : undefined, vspl: qs.get('vspl') ? qs.get('vspl').split(',') : undefined, ottl: qs.get('ottl') ? qs.get('ottl').split(',') : undefined, azl: qs.get('azl') ? qs.get('azl').split(',') : undefined });
     }
     if (!cfg) cfg = Object.assign({}, DEFAULT_CFG, { g: [], srv: [] });
+    {
+      const _uStr = String(req.url || '');
+      const _bgOn = !!(req.headers['x-bg-fetch'] || /[?&]bgfull=1(?:&|$)/.test(_uStr));
+      const _slowOn = /[?&]slow=1(?:&|$)/.test(_uStr);
+      if (_bgOn) cfg.__bg = 1;
+      if (_slowOn) cfg.__slow = 1;
+      if (_bgOn || _slowOn) { fgCtx.active = false; fgCtx.__bg = true; }
+      try {
+        const _sp0 = new URL(_uStr, 'http://x').searchParams;
+        ['fresh', 'bgfull', 'slow', 'cb'].forEach(k0 => _sp0.delete(k0));
+        const _qs0 = _sp0.toString();
+        cfg.__reqUrl = (cm2 ? '/cfg/' + cm2[1] : '') + p + (_qs0 ? '?' + _qs0 : '');
+      } catch (_) { cfg.__reqUrl = (cm2 ? '/cfg/' + cm2[1] : '') + p; }
+    }
     if (CINEJOY.handle(req, res, p)) return; // CineJoy status and static manifests only; never media bytes.
     // Small text-only AniZone subtitle relay: source CDN sends an AniZone-only
     // CORS header and octet-stream, which prevents external web clients loading it.
@@ -20053,7 +20179,17 @@ const server = http.createServer((req, res) => FG_CONTEXT.run({ active: true }, 
     // ★ v1.17.43: ডায়াগনস্টিক বাইপাস — `?fresh=1` থাকলে /stream-ক্যাশ পড়া-লেখা দুটোই বন্ধ।
     //   (ক্যাশ-কী=pathname ⇒ `cb` দিয়ে আর ফ্রেশ-মাপা যেত না; আগের কিছু "ফ্রেশ" পরিমাপ আসলে ক্যাশ-হিট ছিল।)
     const FRESH = (() => { try { return new URL(req.url, 'http://x').searchParams.get('fresh') === '1'; } catch (e) { return false; } })();
-    try { if (VRC_TTL > 0 && !FRESH) warmPut(p); } catch (eW) { }   // ★ v1.34.149: প্রি-ওয়ার্মার-রিং
+    try { if (VRC_TTL > 0 && !FRESH && !(cfg && (cfg.__bg || cfg.__slow))) warmPut((cfg && cfg.__reqUrl) || p, sresKey(p, cfg)); } catch (eW) { }   // ★ v1.34.149 + v1.34.435: প্রি-ওয়ার্মার-রিং (/cfg/ ও sresKey সহ)
+    if (req.method === 'GET' && !(cfg && (cfg.__bg || cfg.__slow)) && /^\/(probe\/)?stream\/(movie|series|tv)\//.test(p)) {
+      INFLIGHT_STREAM++;
+      LAST_STREAM_AT = Date.now();
+      let _ifDone = false;
+      const _ifDec = () => { if (_ifDone) return; _ifDone = true; clearTimeout(_ifSafe); INFLIGHT_STREAM = Math.max(0, INFLIGHT_STREAM - 1); };
+      const _ifSafe = setTimeout(_ifDec, 20000);
+      if (_ifSafe && _ifSafe.unref) _ifSafe.unref();
+      res.once('finish', _ifDec);
+      res.once('close', _ifDec);
+    }
     if (!FRESH && req.method === 'GET' && (p.startsWith('/stream/') || p.startsWith('/probe/stream/'))) {
       const hit = sresGet(sresKey(p, cfg));
       if (hit) {
@@ -20122,20 +20258,16 @@ const server = http.createServer((req, res) => FG_CONTEXT.run({ active: true }, 
         return res.end(_cb);
       }
     }
-    // ★ v1.17.56: একই-URL-এর দ্বিতীয় অনুরোধ প্রথমটির সঙ্গে যোগ দেয় (কোটা-সাশ্রয়, ১১.৫সে-দেয়াল থেকে বাঁচা)
-    if (req.method === 'GET' && !FRESH && /^\/(probe\/)?stream\/(movie|series)\//.test(p)) {
-      // v1.17.57: chabi = path + decoded cfg (app-er dui install/dui query ek-i kaj milbe);
-      //   shudhu req.url dile prod-e jora-onurodh milto na (prod-test: onugami 9.4s alada-fol).
-      const kRT = p + '|' + JSON.stringify(cfg || {});
+    // ★ v1.17.56 + v1.34.435: ফোরগ্রাউন্ডে একই-টাইটেলের দ্বিতীয় অনুরোধ প্রথমটির সঙ্গে যোগ দেয়
+    //   (ব্যাকগ্রাউন্ড/slow হারভেস্ট আলাদা চলে — কখনো ১৫সে killer-এ ২৬সে slow কাটা পড়বে না)
+    if (req.method === 'GET' && !FRESH && !(cfg && (cfg.__bg || cfg.__slow)) && /^\/(probe\/)?stream\/(movie|series)\//.test(p)) {
+      const kRT = sresKey(p, cfg);
       const ex = RT_INFLIGHT.get(kRT);
-      // ★★ v1.21.14 (মাপা: prod-এ একই টাইটেলের অনুরোধ **৬০সে-ও বেশি ঝুলে** থাকত, `?fresh=1` ঠিক):
-      //   আগের একটা abort/ব্রেক হওয়া 'নেতা'-র promise RT_INFLIGHT-এ আটকে থাকলে পরের সব ক্লিক তার
-      //   সঙ্গে join করে চিরতরে ঝুলত। এখন: ২০সে-পুরোনো নেতা বাদ, আর অনুগামীর নিজের ১৩সে গার্ড।
-      if (ex && (Date.now() - (ex.ts || 0)) > 20000) { RT_INFLIGHT.delete(kRT); }
+      if (ex && (Date.now() - (ex.ts || 0)) > 20000) { if (RT_INFLIGHT.get(kRT) === ex) RT_INFLIGHT.delete(kRT); }
       else if (ex) { // অনুগামী
         if (DBG) console.error('[sf] join ' + p.slice(0, 42));
         let jdone = false;
-        const jtm = setTimeout(() => { if (jdone) return; jdone = true; RT_INFLIGHT.delete(kRT); try { sendJson(res, 200, { streams: [] }); } catch (_) { } }, 13000);
+        const jtm = setTimeout(() => { if (jdone) return; jdone = true; if (RT_INFLIGHT.get(kRT) === ex) RT_INFLIGHT.delete(kRT); try { sendJson(res, 200, { streams: [] }); } catch (_) { } }, 14500);
         if (jtm.unref) jtm.unref();
         ex.then(cap => { if (jdone) return; jdone = true; clearTimeout(jtm); try { rtReplay(res, cap, originOf(req)); } catch (_) { } },
                 () => { if (jdone) return; jdone = true; clearTimeout(jtm); try { sendJson(res, 200, { streams: [] }); } catch (_) { } });
@@ -20144,10 +20276,10 @@ const server = http.createServer((req, res) => FG_CONTEXT.run({ active: true }, 
       const realRes = res; // নেতা — লিপিবদ্ধ-প্রতিক্রিয়ায় লেখে, শেষে আসল res-এ পাঠানো হবে
       const { w, cap } = rtCapture(res);
       const pr = new Promise(r => { cap.onDone = () => r(cap); });
-      const killer = setTimeout(() => { if (!cap.done) { cap.done = true; if (cap.onDone) cap.onDone(); } }, 13500); // ঝুলে-থাকা-থেকে-বাঁচা
+      const killer = setTimeout(() => { if (!cap.done) { cap.done = true; if (cap.onDone) cap.onDone(); } }, 15000); // ঝুলে-থাকা-থেকে-বাঁচা
       if (killer.unref) killer.unref();
       const _ldrOrigin = originOf(req);
-      pr.then(cp => { clearTimeout(killer); RT_INFLIGHT.delete(kRT); rtReplay(realRes, cp, _ldrOrigin); });
+      pr.then(cp => { clearTimeout(killer); if (RT_INFLIGHT.get(kRT) === pr) RT_INFLIGHT.delete(kRT); rtReplay(realRes, cp, _ldrOrigin); });
       pr.ts = Date.now();
       RT_INFLIGHT.set(kRT, pr);
       res = w;

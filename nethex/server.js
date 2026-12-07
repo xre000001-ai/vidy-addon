@@ -160,8 +160,10 @@ async function resultsFor(q) {
   const w = n(q);
   const good = r.some(x => { const t = n(x.title); return t && (t === w || t.startsWith(w) || w.startsWith(t) || t.includes(w) || w.includes(t)); });
   const ttl = good ? SRQ_TTL : 45e3;
-  if (r.length && good) { if (srqCache.size >= 200) srqCache.delete(srqCache.keys().next().value); srqCache.set(k, { at: Date.now(), ttl, r }); }
-  else if (r.length) srqCache.set(k, { at: Date.now(), ttl, r });
+  if (r.length) {
+    if (!srqCache.has(k) && srqCache.size >= 200) srqCache.delete(srqCache.keys().next().value);
+    srqCache.set(k, { at: Date.now(), ttl, r });
+  }
   return r;
 }
 async function resolve(type, imdb, season, episode) {
