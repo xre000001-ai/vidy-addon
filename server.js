@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.431';
+const VERSION = '1.34.432';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -1446,7 +1446,13 @@ async function apiGetTRaw(px, url, tmo, hdrs, tag) {
     let ent = ptunLive(px), reused = !!(ent && !ent.busy && !PX_NORE.get(px));
     if (!reused) {
       try { ent = await ptunOpen(px, tmo); }
-      catch (e) { if (!/sock-gate/.test(String(e && e.message))) { TST.dead++; ptunConnectFailCool(px); } if (DBG && process.env.VJDBG) console.error('[tun] ✗ ' + px + ' ' + String(e && e.message)); throw e; }
+      catch (e) {
+        const _liveNow = ptunLive(px);
+        if (_liveNow && !_liveNow.busy && !PX_NORE.get(px) && attempt < 2) { TST.retry++; continue; }
+        if (!/sock-gate/.test(String(e && e.message)) && !_liveNow) { TST.dead++; ptunConnectFailCool(px, e && e.message); }
+        if (DBG && process.env.VJDBG) console.error('[tun] ✗ ' + px + ' ' + String(e && e.message));
+        throw e;
+      }
     }
     ent.busy = true; if (reused) TST.reuse++;
     let r;
@@ -1905,7 +1911,7 @@ function vidySessionP(px, o, tmo) {
     const _m = String((e && e.message) || '');
     if (e && e.__seedOk && /http_5\d\d|tun-read-timeout|tun-closed|short|decrypt|empty/.test(_m) && typeof o.onSourceFailure === 'function') o.onSourceFailure();
     if (!VIDY_OK.has(px)) { VY_EXPLORE_FAIL.set(px, Date.now() + 120000); if (VY_EXPLORE_FAIL.size > 5000) VY_EXPLORE_FAIL.delete(VY_EXPLORE_FAIL.keys().next().value); }
-    if (vidyNodeFault(_m)) vidyNodeBad(px); throw e;
+    if (vidyNodeFault(_m)) vidyNodeBad(px, _m); throw e;
   });
 }
 // ===== v1.17.54 (মাপা): vidy-API-এর নিজস্ব কন্ডিশন =====
@@ -1918,15 +1924,20 @@ const VIDY_OK = new Map();            // px -> {ms, ts, fails}  (verified: seed+
 const VIDY_FILE_TS = new Map();  // px -> ts (ফাইলে লেখা শেষ-যাচাই-সময়; রি-ভেরিফাইয়ের অগ্রাধিকার)
 const VIDY_TRIED = new Map();         // px -> ts (ব্যর্থ-চেষ্টার ৩০মিন-কুলডাউন, নইলে একই মৃতগুলোই ঘুরত)
 function vidyVKey() { return 'vidy_px_verified.json'; }
+function vidyMaxMsFor(rec) {
+  const base = Number(process.env.PXVMS || 3500);
+  const ses = Math.max(base, Number(process.env.PXVMS_SES || 5500));
+  return (rec && (rec.sessionProof || (rec.ok || 0) > 0)) ? ses : base;
+}
 function vidyVLoad() {
   try { const j = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, vidyVKey()), 'utf8'));
-    const VMS = Number(process.env.PXVMS || 3500);
     let slow = 0;
     for (const k of Object.keys(j || {})) {
-      const ms = j[k].ms || 3000;
-      if (ms > VMS) { slow++; continue; } // ★ v1.17.56: ধীর-নোড সার্ভিং-এ নয় (৩.৮সে-বাজেট)
-      VIDY_FILE_TS.set(k, j[k].ts || 0); // ★ v1.25.7: ফাইল-বয়স মনে রাখি — রি-ভেরিফাই এই বয়স দেখে চলে
-      VIDY_OK.set(k, { ms: ms, ts: j[k].ts || 0, fails: 0, ok: j[k].ok || 0, att: j[k].att || 0 });
+      const rec = j[k] || {};
+      const ms = rec.ms || 3000;
+      if (ms > vidyMaxMsFor(rec)) { slow++; continue; } // ★ v1.17.56 + v1.34.432: ২-কল সেশন-প্রমাণিত নোডের জন্য ≤5500ms, পিং-নোডে ≤3500ms
+      VIDY_FILE_TS.set(k, rec.ts || 0); // ★ v1.25.7: ফাইল-বয়স মনে রাখি — রি-ভেরিফাই এই বয়স দেখে চলে
+      VIDY_OK.set(k, { ms: ms, ts: rec.ts || 0, fails: 0, ok: rec.ok || 0, att: rec.att || 0, runAtt: 0, sessionProof: rec.sessionProof || 0 });
     }
     if (DBG) console.error('[vpx] লোড ' + VIDY_OK.size + ' verified' + (slow ? ' (ধীর-বাদ ' + slow + ')' : ''));
   } catch (e) { }
@@ -1940,13 +1951,13 @@ function vidyVPath() { return require('path').join(__dirname, vidyVKey()); }
 function vidyVMerge() {
   try {
     const f = JSON.parse(require('fs').readFileSync(vidyVPath(), 'utf8')) || {};
-    const VMS = Number(process.env.PXVMS || 3500); let add = 0;
+    let add = 0;
     for (const k of Object.keys(f)) {
       if (VIDY_OK.has(k) || VIDY_DROP.has(k)) continue;
-      const ms = (f[k] && f[k].ms) || 3000;
-      if (ms > VMS) continue;
       const _ff = f[k] || {};
-      VIDY_OK.set(k, { ms: ms, ts: _ff.ts || 0, fails: 0, ok: _ff.ok || 0, att: _ff.att || 0 }); add++;
+      const ms = _ff.ms || 3000;
+      if (ms > vidyMaxMsFor(_ff)) continue;
+      VIDY_OK.set(k, { ms: ms, ts: _ff.ts || 0, fails: 0, ok: _ff.ok || 0, att: _ff.att || 0, runAtt: 0, sessionProof: _ff.sessionProof || 0 }); add++;
     }
     if (add && DBG) console.error('[vpx] ফাইল→মেমরি +' + add + ' নোড (মোট ' + VIDY_OK.size + ')');
     return add;
@@ -1958,20 +1969,21 @@ function vidyVSave() {
     try { o = JSON.parse(require('fs').readFileSync(vidyVPath(), 'utf8')) || {}; } catch (e) { }
     // v1.25.3: only FRESH + useful nodes are written (junk is dropped from the file too, not just memory)
     const now2 = Date.now(), KEEP2 = Number(process.env.PXKEEP || 3600000);
+    const FILE_KEEP = Math.max(KEEP2, Number(process.env.PXFILEKEEP || 86400000)); // v1.34.432: idle restart-এর পরে ৬০সে-তেই পুরো বেঞ্চ মুছে ফেলা বন্ধ
     // ★★ v1.25.7: `for (const [k,v] of o)` — o হলো প্লেইন অবজেক্ট, তাই প্রতিবার TypeError হয়ে
     //   পুরো ফাংশনটাই চুপচাপ catch-এ মরে যেত ⇒ **পুল-ফাইল কখনোই লেখা হতো না** (v1.25.3 থেকে)।
     //   ফলে রিস্টার্টে সবসময় একটা পুরোনো, মরা-নোডের ফাইলই লোড হতো।
     for (const k of Object.keys(o)) {
       const v = o[k] || {};
       if (VIDY_DROP.has(k)) { delete o[k]; continue; }
-      if ((v.ms || 9999) > Number(process.env.PXVMS || 3500)) { delete o[k]; continue; }
-      if (!v.ts || now2 - v.ts > KEEP2) { delete o[k]; continue; }   // বয়স-অজানা/বাসি ⇒ ফাইলেও জঞ্জাল নয়
+      if ((v.ms || 9999) > vidyMaxMsFor(v)) { delete o[k]; continue; }
+      if (!v.ts || now2 - v.ts > FILE_KEEP) { delete o[k]; continue; }
     }
     for (const [k, v] of VIDY_OK) {
-      if ((v.ts && now2 - v.ts > KEEP2 && (v.att || 0) >= 3) || ((v.att || 0) >= 8 && (v.ok || 0) / Math.max(1, v.att) < 0.25)) continue;
+      if ((v.ts && now2 - v.ts > KEEP2 && (v.runAtt || 0) >= 3) || ((v.att || 0) >= 8 && (v.ok || 0) / Math.max(1, v.att) < 0.25)) continue;
       // ★ v1.25.7 (মাপা: পুল-ফাইলে `ts` ছিল না ⇒ রিস্টার্টে ৮৪১ নোডের বয়স হারিয়ে যেত, সবাই 'অজানা-পুরোনো'
       //   হয়ে যেত, আর কেউ আবার যাচাইও করত না ⇒ সেশন-সক্ষম নোডের হার ২৫%-এ নেমে যেত)
-      o[k] = { ms: v.ms, ts: v.ts || 0, ok: v.ok || 0, att: v.att || 0 };
+      o[k] = { ms: v.ms, ts: v.ts || 0, ok: v.ok || 0, att: v.att || 0, sessionProof: v.sessionProof || 0 };
     }
     let ks = Object.keys(o);
     const cap = Number(process.env.VPXMAX || 18000);   // ★ v1.34.298 (ইউজার: "bench proxy er space 3x koro") — ভেরিফায়েড-বেঞ্চের জায়গা ৩×
@@ -1981,7 +1993,7 @@ function vidyVSave() {
 }
 setInterval(() => { try { vidyVMerge(); } catch (e) { } }, 60000).unref?.();
 // ★★ v1.25.3 (user: 'junk proxies deleted, keep only fresh'): every 60s the verified pool is pruned —
-//   a node that has not produced a success in PXKEEP(45min) after >=3 attempts, or that converts below 25%,
+//   a node that has not produced a success in PXKEEP(45min) after >=3 attempts in this process, or that converts below 25%,
 //   is removed from memory AND from the file, so the pool stays lean and RAM does not grow with junk.
 TST.pruned = 0;
 function vidyPrune() {
@@ -1989,8 +2001,8 @@ function vidyPrune() {
   let cut = 0;
   for (const [px, e] of [...VIDY_OK.entries()]) {
     const age = e.ts ? now - e.ts : Infinity;                    // no success at all => Infinity
-    const att = e.att || 0, yieldRate = att ? (e.ok || 0) / att : 1;
-    const junk = (age > KEEP && att >= Number(process.env.PXKATTF || 3)) || (att >= Number(process.env.PXKATT || 8) && yieldRate < Number(process.env.PXKY || 0.25));
+    const att = e.att || 0, runAtt = e.runAtt || 0, yieldRate = att ? (e.ok || 0) / att : 1;
+    const junk = (age > KEEP && runAtt >= Number(process.env.PXKATTF || 3)) || (att >= Number(process.env.PXKATT || 8) && runAtt >= 2 && yieldRate < Number(process.env.PXKY || 0.25));
     if (junk) { VIDY_OK.delete(px); VIDY_DROP.add(px); cut++; }
   }
   // bounded side tables (RAM guard, no CPU cost)
@@ -2073,9 +2085,9 @@ async function vidySweep(n) {
       if (age < RVMIN || !ptunAllowed(px) || snBanned(px)) continue;
       rvCand.push([px, age]);
     }
-    rvCand.sort((a, b) => b[1] - a[1]);
+    rvCand.sort((a, b) => (_readyN < 18 ? ((VIDY_OK.get(a[0])?.ms || 3500) - (VIDY_OK.get(b[0])?.ms || 3500)) : (b[1] - a[1])));
     const rv = rvCand.slice(0, RV).map(x => x[0]);
-    if (rv.length && _readyN >= 18) {
+    if (rv.length) {
       let _rvo = 0, _rvk = 0;
       for (let i = 0; i < rv.length; i += 12) {
         await Promise.all(rv.slice(i, i + 12).map(async px => {
@@ -2087,10 +2099,13 @@ async function vidySweep(n) {
             const ms = await vidyPing(px);
             vidyNodeOk(px, ms); _rvo++;
           } catch (e) {
-            if (!/quota|gate-full|sock-gate/.test(String(e && e.message))) { _rvk++;   // v1.34.106: quota-kill bondho
-            if (age0 > rvMax) { // পুরোনো + ব্যর্থ ⇒ আর ভরসা নয় (fresh band-এ জায়গা খালি হয়)
-              VIDY_OK.delete(px); try { VIDY_DROP.add(px); } catch (e2) { } TST.pruned = (TST.pruned || 0) + 1;
-            } else if (vidyNodeFault(e && e.message)) vidyNodeBad(px); }
+            const _em = String((e && e.message) || '');
+            if (vidyNodeFault(_em)) {
+              _rvk++;
+              if (_readyN >= 18 && age0 > rvMax && ((VIDY_OK.get(px) || {}).runAtt || 0) >= 1) {
+                VIDY_OK.delete(px); try { VIDY_DROP.add(px); } catch (e2) { } TST.pruned = (TST.pruned || 0) + 1;
+              } else vidyNodeBad(px, _em);
+            }
           } finally { vyFree(); vpxFree(px); }   // ★ v1.25.7: vySlot-এর কাউন্টার ফেরত — নইলে গেট ভরে গিয়ে পুরো vidy-শাখা বন্ধ হয়ে যায়
         }));
       }
@@ -2157,7 +2172,7 @@ async function vidySweep(n) {
       if (!vpxTake(px)) return;
       try { await vySlot(2500); } catch (e) { vpxFree(px); return; }
       try { const ms = await vidyPing(px); vidyNodeOk(px, ms); }
-      catch (e) { if (vidyNodeFault(e && e.message)) { vidyNodeBad(px); if (!VIDY_OK.has(px) && DBG) console.error('[vpx] - ' + px); } }   // v1.34.106
+      catch (e) { if (vidyNodeFault(e && e.message)) { vidyNodeBad(px, e && e.message); if (!VIDY_OK.has(px) && DBG) console.error('[vpx] - ' + px); } }   // v1.34.106
       finally { vyFree(); vpxFree(px); }
     }));
     vidyVSave();
@@ -2172,14 +2187,18 @@ async function vidySweep(n) {
   }
 }
 vidyVLoad();
-// Dedicated VIDY_OK freshness trainer — throttled and skipped when ready pool is already healthy.
-setInterval(async () => {
+// Dedicated VIDY_OK freshness trainer — warms fastest persisted nodes on boot, then maintains fresh pool.
+let vidyFreshBusy = false;
+async function vidyFreshTick() {
+  if (vidyFreshBusy) return;
+  vidyFreshBusy = true;
   try {
     if (Date.now() < MMR_ACTIVE_UNTIL) return;
     if (INFLIGHT_STREAM > 0 || (Date.now() - LAST_STREAM_AT) < 5000 || !loopOk()) return;
-    if (vidyReadyCount() >= Number(process.env.VYTGT_FRESH || 80)) return;
+    const readyNow = vidyReadyCount();
+    if (readyNow >= Number(process.env.VYTGT_FRESH || 80)) return;
     const now = Date.now();
-    const stale = [...VIDY_OK.entries()].filter(([px, v]) => now - (v.ts || 0) > 120000 && ptunAllowed(px) && !snBanned(px)).sort((a, b) => (a[1].ts || 0) - (b[1].ts || 0)).slice(0, 16);
+    const stale = [...VIDY_OK.entries()].filter(([px, v]) => now - (v.ts || 0) > 120000 && ptunAllowed(px) && !snBanned(px)).sort((a, b) => readyNow < 18 ? ((Number(!!b[1].sessionProof) - Number(!!a[1].sessionProof)) || ((a[1].ms || 3500) - (b[1].ms || 3500))) : ((a[1].ts || 0) - (b[1].ts || 0))).slice(0, readyNow < 18 ? 24 : 16);
     for (let i = 0; i < stale.length; i += 8) {
       if (INFLIGHT_STREAM > 0 || !loopOk()) break;
       await Promise.all(stale.slice(i, i + 8).map(async ([px]) => {
@@ -2192,12 +2211,15 @@ setInterval(async () => {
           vidyNodeOk(px, ms);
           if (POOL.some(c => c.px === px)) PX_SITE.add(px);
         } catch (e) {
-          if (slot && vidyNodeFault(e && e.message)) { vidyNodeBad(px); PX_SITE.delete(px); }
+          if (slot && vidyNodeFault(e && e.message)) { vidyNodeBad(px, e && e.message); PX_SITE.delete(px); }
         } finally { if (slot) { try { vyFree(); } catch (e2) { } } vpxFree(px); }
       }));
     }
   } catch (e) { }
-}, 30000).unref?.();
+  finally { vidyFreshBusy = false; }
+}
+setTimeout(() => { vidyFreshTick().catch(() => { }); }, 2500).unref?.();
+setInterval(() => { vidyFreshTick().catch(() => { }); }, 30000).unref?.();
 (function startDaemon() {
   if (process.env.VDAEMON !== '1') return; // disabled by default: in-process scanners already maintain VIDY_OK/POOL without a duplicate Node worker process
   let cp = null;
@@ -2374,39 +2396,45 @@ const VPX_USED = new Map();      // px -> {n, ts}
 const VUSED = Number(process.env.PXVUSED || 7);          // সিড/উইন্ডো (মাপা ৭–৯, নিরাপদে ৭)
 const VUSEC = Number(process.env.PXVUSEC || 26);         // মোট কল/উইন্ডো (সোর্স সহ; মাপা ≥১৪ নিরাপদে)
 const VWIN = Number(process.env.PXVWIN || 180000);       // বার্স্টে ৪২৯ খেলে নোড ২–৩ মিনিট বন্ধ থাকে
-const VPX_SEED = new Map();                              // px -> {n, ts} সিড-বাকেট
+const VPX_SEED = new Map();                              // ip -> {n, ts} সিড-বাকেট (multi-port sibling IPs share upstream rate limit)
+function vpxKey(px) { const s = String(px || ''); const i = s.indexOf(':'); return i > 0 ? s.slice(0, i) : s; }
 function vpxCharge(px, k) {
-  const e = VPX_USED.get(px) || { n: 0, ts: Date.now() };
+  const key = vpxKey(px);
+  const e = VPX_USED.get(key) || { n: 0, ts: Date.now() };
   if (Date.now() - e.ts > VWIN) { e.n = 0; e.ts = Date.now(); }
-  e.n += (k || 1); VPX_USED.set(px, e);
+  e.n += (k || 1); VPX_USED.set(key, e);
 }
 function vpxSeedCharge(px) {
-  const e = VPX_SEED.get(px) || { n: 0, ts: Date.now() };
+  const key = vpxKey(px);
+  const e = VPX_SEED.get(key) || { n: 0, ts: Date.now() };
   if (Date.now() - e.ts > VWIN) { e.n = 0; e.ts = Date.now(); }
-  e.n += 1; VPX_SEED.set(px, e);
+  e.n += 1; VPX_SEED.set(key, e);
 }
 function vpxTotalLeft(px) {
-  const e = VPX_USED.get(px); if (!e || Date.now() - e.ts > VWIN) return VUSEC;
-  const cap = Math.min(VUSEC, Math.max(VUSED, VCAP.get(px) || VUSEC));
+  const key = vpxKey(px);
+  const e = VPX_USED.get(key); if (!e || Date.now() - e.ts > VWIN) return VUSEC;
+  const cap = Math.min(VUSEC, Math.max(VUSED, VCAP.get(key) || VUSEC));
   return Math.max(0, cap - e.n);
 }
 function vpxSeedLeft(px) {
-  const e = VPX_SEED.get(px); if (!e || Date.now() - e.ts > VWIN) return VUSED;
+  const key = vpxKey(px);
+  const e = VPX_SEED.get(key); if (!e || Date.now() - e.ts > VWIN) return VUSED;
   return Math.max(0, VUSED - e.n);
 }
 function vpxLeft(px) { return Math.min(vpxTotalLeft(px), vpxSeedLeft(px) * 2); } // সেশন = ১ সিড + ১ সোর্স
 function vpxSrcLeft(px) { return vpxTotalLeft(px); }                // সোর্স-শুধু (leader পথ)
 const vpxSpent = px => vpxLeft(px) <= 0;
 function vpxBurn(px) { // 429 => this window is spent AND we learn the node's real capacity
-  const e = VPX_USED.get(px) || { n: 0, ts: Date.now() };
+  const key = vpxKey(px);
+  const e = VPX_USED.get(key) || { n: 0, ts: Date.now() };
   const used = Math.max(1, e.n);
   const cap = Math.max(2, Math.min(VUSED, used));              // measured capacity for this node
-  const old = VCAP.get(px);
-  VCAP.set(px, old ? Math.round(old * 0.6 + cap * 0.4) : cap);  // EWMA
-  VPX_USED.set(px, { n: VUSEC, ts: Date.now() });
-  VPX_SEED.set(px, { n: VUSED, ts: Date.now() });   // v1.26.0: ৪২৯ ⇒ দুই বাকেটই শেষ
+  const old = VCAP.get(key);
+  VCAP.set(key, old ? Math.round(old * 0.6 + cap * 0.4) : cap);  // EWMA
+  VPX_USED.set(key, { n: VUSEC, ts: Date.now() });
+  VPX_SEED.set(key, { n: VUSED, ts: Date.now() });   // v1.26.0: ৪২৯ ⇒ দুই বাকেটই শেষ
 }
-const VCAP = new Map();               // px -> learned calls-per-window (higher = more valuable node)
+const VCAP = new Map();               // ip -> learned calls-per-window (higher = more valuable node)
 // ★ v1.25.1 efficiency guard (user: 'guard jeta proxy pool efficiency barabe'):
 //  (a) SUBNET DIVERSITY — free lists hand us 10-20 nodes from one /24; they are the same egress and the same
 //      block, so a wide pool of them is worthless. We keep all of them in the file but a RACE may use at most
@@ -2416,6 +2444,34 @@ const VCAP = new Map();               // px -> learned calls-per-window (higher 
 const SNBAN = new Map();   // "a.b.c" -> until
 const PXAFF = new Map();   // srv -> Map(px -> wins)
 function sub24(px) { const ip = String(px).split(':')[0]; const m = /^(\d+)\.(\d+)\.(\d+)\./.exec(ip); return m ? (m[1] + '.' + m[2] + '.' + m[3]) : ip; }
+function spreadSubnets(list, maxPerIp) {
+  const uniq = [...new Set((list || []).filter(Boolean))];
+  if (uniq.length <= 1) return uniq;
+  const ipCap = Math.max(1, Number(maxPerIp || process.env.PXSAMEIP || 2));
+  const ipCnt = new Map();
+  const pool = [];
+  for (const px of uniq) {
+    const ip = vpxKey(px);
+    const n = (ipCnt.get(ip) || 0) + 1;
+    if (n <= ipCap) { ipCnt.set(ip, n); pool.push(px); }
+  }
+  const out = [], used = new Set();
+  while (out.length < pool.length) {
+    const waveSub = new Set(), waveIp = new Set();
+    let progressed = false;
+    for (const px of pool) {
+      if (used.has(px)) continue;
+      const ip = vpxKey(px), sn = sub24(px);
+      if (waveIp.has(ip) || waveSub.has(sn)) continue;
+      used.add(px); waveIp.add(ip); waveSub.add(sn); out.push(px); progressed = true;
+    }
+    if (!progressed) {
+      for (const px of pool) if (!used.has(px)) { used.add(px); out.push(px); }
+      break;
+    }
+  }
+  return out;
+}
 function snBanned(px) { const u = SNBAN.get(sub24(px)); return !!(u && u > Date.now()); }
 function snBan(px, why) { // 403 => whole /24 is suspect (Cloudflare blocks by IP, neighbours share the block)
   const k = sub24(px); if (SNBAN.size > 4000) SNBAN.clear();
@@ -2425,27 +2481,30 @@ function snBan(px, why) { // 403 => whole /24 is suspect (Cloudflare blocks by I
 function affOk(srv, px) { let m = PXAFF.get(srv); if (!m) { m = new Map(); PXAFF.set(srv, m); } m.set(px, (m.get(px) || 0) + 1); if (m.size > 600) m.delete(m.keys().next().value); }
 function affN(srv, px) { const m = PXAFF.get(srv); return m ? (m.get(px) || 0) : 0; }
 function yieldOf(px) { const e = VIDY_OK.get(px) || {}; const att = Math.max(1, e.att || 1); const ok = e.ok || 0; return ok / att; }
-function vpxCap(px) { return Math.min(VUSED, VCAP.get(px) || VUSED); } // first contact: optimistic, 429 teaches us
-function vpxLeftReal(px) { const e = VPX_USED.get(px); if (!e || Date.now() - e.ts > VWIN) return vpxCap(px); return Math.max(0, vpxCap(px) - e.n); }
+function vpxCap(px) { const key = vpxKey(px); return Math.min(VUSED, VCAP.get(key) || VUSED); } // first contact: optimistic, 429 teaches us
+function vpxLeftReal(px) { const key = vpxKey(px); const e = VPX_USED.get(key); if (!e || Date.now() - e.ts > VWIN) return vpxCap(px); return Math.max(0, vpxCap(px) - e.n); }
 
 const VPX_BUSY = new Map();
 function vpxTake(px, limit) { const n = VPX_BUSY.get(px) || 0; if (n >= (limit || Number(process.env.PXVPC || 1))) return false; VPX_BUSY.set(px, n + 1); return true; }
 function vpxFree(px) { const n = VPX_BUSY.get(px) || 0; if (n <= 1) VPX_BUSY.delete(px); else VPX_BUSY.set(px, n - 1); }
 function vidyNodeOk(px, ms) {
-  const e = VIDY_OK.get(px) || { ms: ms, ts: 0, fails: 0, ok: 0 };
-  e.ms = Math.min(ms, 6000); e.ts = Date.now(); e.fails = 0; e.ok = (e.ok || 0) + 1; e.att = (e.att || 0) + 1;
+  const e = VIDY_OK.get(px) || { ms: ms, ts: 0, fails: 0, ok: 0, att: 0, runAtt: 0 };
+  e.ms = Math.min(ms, 6000); e.ts = Date.now(); e.fails = 0; e.ok = (e.ok || 0) + 1; e.att = (e.att || 0) + 1; e.runAtt = (e.runAtt || 0) + 1; e.lastMsg = '';
   VIDY_OK.set(px, e);
 }
-function vidyNodeFault(msg) { const m = String(msg || ''); return !/quota|gate-full|sock-gate|http_5\d\d/.test(m); } // upstream 5xx / local gate = not this node's fault
-function vidyNodeBad(px) {
+function vidyNodeFault(msg) { const m = String(msg || ''); return !/quota|rate_limited|http_429|abandoned|gate-full|sock-gate|http_5\d\d/.test(m); } // upstream 5xx / 429 cooldown / race cut / local gate = not this node's fault
+function vidyNodeBad(px, msg) {
   const e = VIDY_OK.get(px); if (!e) return;
-  e.fails = (e.fails || 0) + 1; e.att = (e.att || 0) + 1; e.last = Date.now();
+  const m = String(msg || '');
+  e.lastMsg = m;
+  if (/quota|rate_limited|http_429|abandoned|gate-full|sock-gate/.test(m)) { VIDY_OK.set(px, e); return; }
+  e.fails = (e.fails || 0) + 1; e.att = (e.att || 0) + 1; e.runAtt = (e.runAtt || 0) + 1; e.last = Date.now();
   // ★ v1.17.56: বাদ দেওয়া কঠিন করা হলো — ৩-ব্যর্থে-বাদ দিলে সার্ভিং-এর সময়ই তালিকা ১৩৯→৩৩-এ নামে
   //   (আর স্ক্যান ইউজার-অনুরোধে থেমে যায় ⇒ পুল শুকিয়ে যায়)। এখন ৬-ব্যর্থ + ৪৫মিন আগে-সফল-নেই ⇒ বাদ।
   // ★★ v1.34.286 (মাপা): প্রোডে `cooling 66–71 / quota 1–2 / available 2–19` — নোড মরেনি, শুধু ১৮০সে-র
   //   সিড/সোর্স কোটা শেষ। আগে কোটা-ব্যর্থতাও `fails` বাড়াত ⇒ ৬ ব্যর্থতায় verified তালিকা থেকে **বাদ**
   //   পড়ত। কোটা তো विराम, শাস্তি নয় — কোটা-ব্যর্থতা আর ছাঁটাইয়ের কারণ হবে না (নোড কোটা ফিরলেই আবার ready)।
-  if (!/quota|http_429/.test(String(e.lastMsg || '')) && (e.fails || 0) >= Number(process.env.PXVF || 6) && (!e.ts || Date.now() - e.ts > 45 * 60 * 1000)) { VIDY_OK.delete(px); try { VIDY_DROP.add(px); } catch (e2) { } TST.pruned = (TST.pruned || 0) + 1; if (DBG) console.error('[vpx] - ' + px + ' (junk: 6 fails)'); }
+  if ((e.fails || 0) >= Number(process.env.PXVF || 6) && (!e.ts || Date.now() - e.ts > 45 * 60 * 1000)) { VIDY_OK.delete(px); try { VIDY_DROP.add(px); } catch (e2) { } TST.pruned = (TST.pruned || 0) + 1; if (DBG) console.error('[vpx] - ' + px + ' (junk: 6 fails)'); }
   else VIDY_OK.set(px, e);
 }
 function vidyScore(px) {
@@ -2701,15 +2760,15 @@ async function vidyPlTrain(srv, px, vs) {   // ★ v1.34.108: **end-to-end playl
     const bb = plUnzip(await proxiedGet(px, u, 5000, { 'User-Agent': UA, 'Referer': VIDY_REFERER, 'Accept': '*/*', 'Accept-Encoding': 'gzip' }, null, true).catch(() => ''));
     if (bb.indexOf('#EXTM3U') >= 0) {
       pxplRec(srv, px, true);
-      try { VH_MINT.set(u, { px: px, ts: Date.now(), ctx: { srv: srv, tmdbId: '278', type: 'movie', s: '', e: '', title: '' } }); if (VH_C.size > 800) _shrink(VH_C, 0.5); VH_C.set(u, { ts: Date.now(), raw: 1, body: bb, base: u }); } catch (e) { }
+      try { VH_MINT.set(u, { px: px, ts: Date.now(), ctx: { srv: srv, tmdbId: '278', type: 'movie', s: '', e: '', title: '' } }); while (VH_MINT.size > 2000) VH_MINT.delete(VH_MINT.keys().next().value); if (VH_C.size > 800) _shrink(VH_C, 0.5); VH_C.set(u, { ts: Date.now(), raw: 1, body: bb, base: u }); } catch (e) { }
       if (DBG) console.error('[vhot] ' + srv + ' pl-ok ' + px);
     } else { pxplRec(srv, px, false); if (DBG) console.error('[vhot] ' + srv + ' pl-fail ' + px); }
   } catch (e) { }
 }
 async function vidySessionFor(srv, px, tmdbId) { // নির্দিষ্ট সার্ভার-কন্ডিশন যাচাই (গ্ল্যায়ান্ট-হট-রিফিল)
   const id = tmdbId || 278;
-  if (vpxLeft(px) < 2) throw new Error('quota');
-  vpxCharge(px, 2); // ★ v1.25.0: এই সেশন (seed+sources) আগে বিনা-হিসাবে চলত ⇒ কোটা-অতিরিক্ত ব্যবহার
+  if (vpxLeft(px) < 2 || vpxSeedLeft(px) < 1) throw new Error('quota');
+  vpxSeedCharge(px); vpxCharge(px, 2); // ★ v1.25.0 + v1.34.432: সিড ও মোট দুই বাকেটেই সঠিক হিসাব
   const b = await proxiedGet(px, API + '/seed?mediaId=' + id, 4200, null, 'sweep');
   const seed = JSON.parse(b).seed; if (!seed) throw new Error('seed-empty');
   const _mq = await vidyMetaQ(id, 'movie', '', '', ''); _mq.seed = seed; // v1.34.128: trainer-o official-parity (age title:''/imdbId-chhara -> delhi/austin/chicago kokhono train-i hoto na)
@@ -2725,7 +2784,8 @@ async function vhotWarm() {
   if (vhotBusy) return; vhotBusy = true;
   try {
     const busyNow = () => (Date.now() - LAST_STREAM_AT) < 1200;
-    const order = VPRIO.concat(VGIANT.filter(x => VPRIO.indexOf(x) < 0));   // ★ v1.26.7: প্রায়োরিটি আগে
+    const allNine = (typeof SERVERS_ON !== 'undefined' && Array.isArray(SERVERS_ON) && SERVERS_ON.length) ? SERVERS_ON : ['miami', 'boise', 'atlanta', 'munich', 'chicago', 'vegas', 'oakland', 'portland', 'reno'];
+    const order = [...new Set([...VPRIO, ...VGIANT, ...allNine])];   // ★ v1.26.7 + v1.34.432: ৯টি সক্রিয় সার্ভারেই PXPL বেঞ্চ তৈরি (vegas/oakland/portland/reno বাদ পড়ত)
     for (const srv of order) {
       // ★ v1.26.7: আগে **পুরো লুপ বন্ধ** হয়ে যেত ⇒ ব্যস্ত সময়ে হট-সেট TTL-এ মরে গিয়ে miami/boise মিস করত।
       //   এখন ব্যস্ত থাকলেও প্রায়োরিটি সার্ভার এক-এক নোড করে রিফিল হয় (কম খরচ), বাকিরা অপেক্ষা করে।
@@ -2891,42 +2951,55 @@ async function vidyFetch(o) { // ★ v1.17.56: verified-pool **ক্রমব�
   if (o.group) {
     if (o.group.refresh) o.group.refresh();
     const usable = p => !snBanned(p) && ptunAllowed(p) && vpxLeft(p) >= 2 && (VY_EXPLORE_FAIL.get(p) || 0) <= Date.now() && (VPX_BUSY.get(p) || 0) < 3;
-    const dl = Math.min(Date.now() + 1300, o.foregroundDeadline || Date.now() + 1300);
-    // ★★★ v1.34.278 (প্রোড-মাপা, ইউজার: "1st tap e maje moddhe stream miss hoi"):
-    //   গ্রুপ-পথে প্রতি-সার্ভারে **ঠিক একটি** নোড দেওয়া হত (PXVTO ২.৬সে)। ওই এক নোড ধীর/মৃত হলে
-    //   সার্ভারটা ২.৬-৩সে নষ্ট করে ব্যর্থ হত, আর same-click-retry (৪.৩সে) হয় নতুন নোড খুঁজতেই
-    //   VPICK (৮.৫সে) শেষ — প্রোড-লগ: `server-status … reno:pending munich:pending chicago:tun-timeout`
-    //   ⇒ প্রথম ট্যাপে ৬/৯ সার্ভার ⇒ কার্ড ৭-১১, দ্বিতীয় ট্যাপে ৯/৯ ⇒ ১২-১৫।
-    //   এখন **হেজ**: #১ সাথে সাথে, #২ VYHEDGE(৯০০ms) পরে ভিন্ন নোডে; যেটা আগে সফল সেটাই জেতে
-    //   (হেরে-যাওয়া শাখা নিজের কোটা ফেরত দেয়)। প্রতিটি নোডে ≤৩ সার্ভার নিয়ম অপরিবর্তিত।
+    // ★★★ v1.34.278 + v1.34.432: গ্রুপ-হেজ রেস — জেতার সাথে সাথে বাকি হেজ টাইমার বাতিল (আগে ১৪টি অনাথ সেশন কোটা পোড়াত),
+    //   প্রতি লেনে জেগে ওঠার পর সতেজ wait-deadline হিসাব, এবং পুরো হেজ-রেস ব্যর্থ হলে তবেই একবার onRaceFailure।
     const usedPx = new Set(o.excl ? [...o.excl] : []);
+    let raceSettled = false, groupSourceFailure = false;
+    const hTimers = [];
+    const clearHedges = () => { raceSettled = true; while (hTimers.length) clearTimeout(hTimers.pop()); };
+    const sleepCancel = ms => new Promise((resolve, reject) => {
+      const tm = setTimeout(() => resolve(), ms);
+      if (tm && typeof tm.unref === 'function') tm.unref();
+      hTimers.push(tm);
+      if (raceSettled) { clearTimeout(tm); reject(new Error('vidy-hedge-cancelled')); }
+    });
     const lane = async (delay) => {
-      if (delay) await new Promise(r => setTimeout(r, delay));
-      const px = await require('./tools/vidy-runtime/wait_proxy.cjs').pick(o.group, o.srv, usedPx, usable, dl);
+      if (delay) await sleepCancel(delay);
+      if (raceSettled) throw new Error('vidy-hedge-cancelled');
+      const laneDl = Math.min(Date.now() + 1300, o.foregroundDeadline || (Date.now() + 1300));
+      const px = await require('./tools/vidy-runtime/wait_proxy.cjs').pick(o.group, o.srv, usedPx, usable, laneDl);
+      if (raceSettled) throw new Error('vidy-hedge-cancelled');
       if (!px) throw new Error('vidy-group-no-proxy');
       usedPx.add(px);
-      if (o.attempted) o.attempted.add(px);
       if (snBanned(px) || !ptunAllowed(px) || vpxLeft(px) < 2) throw new Error('vidy-group-unavailable');
       if (!vpxTake(px, 3)) throw new Error('vidy-group-busy');
       if (!o.group.take(px, o.srv)) { vpxFree(px); throw new Error('vidy-group-full'); }
-      let failed = false, gotSlot = false;
-      const raceOpts = Object.assign({}, o, { onSourceFailure: () => { failed = true; } });
+      if (o.attempted) o.attempted.add(px);
+      let gotSlot = false;
+      const raceOpts = Object.assign({}, o, { onSourceFailure: () => { groupSourceFailure = true; } });
       try {
         await vySlot(2600); gotSlot = true;
-        return await vidySessionP(px, raceOpts, Number(process.env.PXVTO || 2600));
-      } catch (e) {
-        if (failed && typeof o.onRaceFailure === 'function') o.onRaceFailure();
-        throw e;
+        if (raceSettled) throw new Error('vidy-hedge-cancelled');
+        const defTmo = Number(process.env.PXVTO || 3200);
+        const laneTmo = o.foregroundDeadline ? Math.max(1500, Math.min(defTmo, o.foregroundDeadline - Date.now() + 250)) : defTmo;
+        return await vidySessionP(px, raceOpts, laneTmo);
       } finally { if (gotSlot) vyFree(); vpxFree(px); }
     };
     const hedge = String(process.env.VYHEDGE || '900') !== '0';
-    if (!hedge) return lane(0);
-    // ★ v1.34.284: দৈত্য-সার্ভারগুলো (miami/boise/atlanta — কার্ডের বড় অংশ) তিন-লেনে; ওদের একটি
-    //   লেন আটকে গেলে পুরো সার্ভারটাই "pending" হয়ে প্রথম ট্যাপের কার্ড কমিয়ে দিত।
+    if (!hedge) {
+      try { return await lane(0); }
+      catch (e) { if (groupSourceFailure && typeof o.onRaceFailure === 'function') o.onRaceFailure(); throw e; }
+      finally { clearHedges(); }
+    }
+    // ★ v1.34.284: দৈত্য-সার্ভারগুলো (miami/boise/atlanta/munich/chicago) তিন-লেনে; বাকিরা দুই-লেনে।
     const lanes = [lane(0), lane(Number(process.env.VYHEDGE || 900))];
     if (VGIANT && VGIANT.indexOf(o.srv) >= 0) lanes.push(lane(Number(process.env.VYHEDGE3 || 1900)));
     try { return await Promise.any(lanes); }
-    catch (e) { throw ((e && e.errors && e.errors[0]) || e); }   // আসল কারণ-বার্তা অক্ষত (server-status/breaker এই মেসেজ পড়ে)
+    catch (e) {
+      if (groupSourceFailure && typeof o.onRaceFailure === 'function') o.onRaceFailure();
+      const errs = (e && Array.isArray(e.errors)) ? e.errors.filter(x => !/vidy-hedge-cancelled/.test(String(x && x.message))) : [];
+      throw (errs[0] || (e && e.errors && e.errors[0]) || e);
+    } finally { clearHedges(); }
   }
   // ★ v1.26.0: এক সিড-এক নোড (leader) — আগে এখানেই বেশিরভাগ কল সফল হয়ে যায়, সিড-কোটা বাঁচে
   if (process.env.PXLEAD === '1') {   // opt-in (মাপা: এক সিডে ৬টি sources সমান্তরালে ৩.২সে-তে ৬/৬ ২০০)
@@ -17299,13 +17372,24 @@ function getSources(tmdbId, type, s, e, title, cfg, titleP, requestStart) { // t
     const viaProxy = true; // (ডিরেক্ট-পথ আমাদের IP-তে ৪২৯ ⇒ সবসময় প্রক্সি-পথের বাজেট)
     const ckFor = srv => ['srvc', VERSION, tmdbId, type, s || '', e || '', srv].join('|');
     const allow = srvOrder().filter(srv => !cfg || !Array.isArray(cfg.srv) || !cfg.srv.length || cfg.srv.indexOf(srv) >= 0); // cfg-সার্ভার-সাবসেট
-    const eligibleVidy = () => [...new Set([...pxplGoodAny(24), ...[...VIDY_OK.keys()].sort((a, b) => { const proof = p => { const e = VIDY_OK.get(p) || {}; return e.sessionProof && Date.now() - e.sessionProof < 600000 && (e.fails || 0) < 2 ? 1 : 0; }; return proof(b) - proof(a) || vidyScore(a) - vidyScore(b); })])].filter(px => !snBanned(px) && ptunAllowed(px) && vpxLeft(px) >= 2);
-    // Only when the proven Vidy bench is nearly exhausted, try the general
-    // proxy bench. A node still has to pass the real seed+sources session;
-    // normal per-node quotas, bans, cooling and three-server cap remain.
+    const eligibleVidy = () => {
+      const now = Date.now();
+      const plFirst = pxplGoodAny(24).filter(px => !VIDY_DROP.has(px) && ((VIDY_OK.get(px) || {}).fails || 0) < 3);
+      const rankedOk = [...VIDY_OK.keys()].sort((a, b) => {
+        const proof = p => { const e = VIDY_OK.get(p) || {}; return e.sessionProof && now - e.sessionProof < 600000 && (e.fails || 0) < 2 ? 1 : 0; };
+        const warm = p => PTUN_LIVE_FAST(p) ? 1 : 0;
+        const score = p => vidyScore(p) - Math.min(8, vpxLeft(p)) * 90 - warm(p) * 350;
+        return proof(b) - proof(a) || score(a) - score(b);
+      });
+      return spreadSubnets([...plFirst, ...rankedOk].filter(px => !VIDY_DROP.has(px) && !snBanned(px) && ptunAllowed(px) && vpxLeft(px) >= 2));
+    };
+    // Only when the proven Vidy bench has fewer than 24 diverse nodes (8 per
+    // 3-server group across initial + hedge + same-click retry), append general
+    // proxy bench candidates. Every candidate still passes the real seed+sources
+    // session and obeys per-IP quotas, /24 bans, cooling, and the 3-server cap.
     const groupCandidates = () => {
       const proven = eligibleVidy();
-      if (proven.length >= 9) return proven;
+      if (proven.length >= 24) return proven;
       const now = Date.now();
       const usable = px => px && !VIDY_DROP.has(px) && !snBanned(px) && ptunAllowed(px) && vpxLeft(px) >= 2 && (PX_COOL.get(px) || 0) <= now && (VY_EXPLORE_FAIL.get(px) || 0) <= now;
       const backup = POOL.filter(c => c && usable(c.px)).sort((a,b) => pxScore(a.px,a.ms) - pxScore(b.px,b.ms)).map(c => c.px);
@@ -17314,7 +17398,7 @@ function getSources(tmdbId, type, s, e, title, cfg, titleP, requestStart) { // t
       const cross = [];
       for (const m of SPOOL.values()) for (const [px,e] of m) if (spoolFresh(e) && usable(px)) cross.push({px, ms:e.ms || 9999, seeded:!!e.seeded});
       cross.sort((a,b) => Number(a.seeded)-Number(b.seeded) || a.ms-b.ms);
-      return [...new Set([...proven, ...backup, ...cross.map(x=>x.px)])].slice(0, 400);
+      return [...new Set([...proven, ...spreadSubnets([...backup, ...cross.map(x=>x.px)])])].slice(0, 400);
     };
     const groupNodes = groupCandidates();
     const requestGroup = require('./tools/vidy-tests/proxy_groups.cjs').create(allow, groupNodes, 3);
@@ -17354,8 +17438,8 @@ function getSources(tmdbId, type, s, e, title, cfg, titleP, requestStart) { // t
         //   প্লেলিস্ট আনবে (মাপা: প্লেলিস্ট-গেট = যে IP এই টাইটেলের sources এনেছে; অন্য সেশন-নোডও অনেক সময় ৪০৩)
         try { if (Array.isArray(j.sources)) j.sources = j.sources.filter(x => !x || (parseInt(String(x.quality || '0'), 10) || 0) !== 480); } catch (e) { }   // v1.34.113 (ইউজার): Vidy 480p card noy
         try { if (Array.isArray(j.sources)) { const _lv = {}; for (const _ln of Object.values(LANG_NAMES)) _lv[String(_ln).toLowerCase()] = _ln; for (const _s of j.sources) { if (!_s) continue; const _qn = String(_s.quality || '').trim().toLowerCase(); if (_lv[_qn]) _s._qlang = _lv[_qn]; } } } catch (e) { } // v1.34.128: delhi/austin quality-field-ei bhasha bole ("Hindi"/"English") — autoH-rewrite-er age dhore rakho, card-e sothik audio-label jabe
-        try { if (vr && vr.px) { const _ctx = { srv: srv, tmdbId: tmdbId, type: type, s: s || '', e: e || '', title: title || '' }; for (const _s of (j.sources || [])) if (_s && _s.url) { VH_MINT.set(String(_s.url), { px: vr.px, ts: Date.now(), ctx: _ctx, q: String(_s.quality || '') }); vhAltPut(_ctx, _s); } if (VH_MINT.size > 2000) { const _k = VH_MINT.keys().next().value; VH_MINT.delete(_k); } } } catch (e) { } // v1.34.89: ctx = remint-er jonno   // v1.34.112: q + vhAltPut
-        try { if (vr && vr.also) { const _ctx2 = { srv: srv, tmdbId: tmdbId, type: type, s: s || '', e: e || '', title: title || '' }; for (const _ax of vr.also) { if (!_ax || !_ax.ct || !_ax.px) continue; try { const _aj = JSON.parse(vidyDecrypt(_ax.ct, _ax.seed, tmdbId)); for (const _as of ((_aj.sources || []).filter(_z => !_z || (parseInt(String(_z.quality || '0'), 10) || 0) !== 480))) { if (_as && _as.url) { if (!VH_MINT.has(String(_as.url))) VH_MINT.set(String(_as.url), { px: _ax.px, ts: Date.now(), ctx: _ctx2, q: String(_as.quality || '') }); vhAltPut(_ctx2, _as); } } } catch (e) { } } } } catch (e) { } // v1.34.112: runner-up session URL VH_ALTS-e (click-e sibling hishebe kaj korbe)
+        try { if (vr && vr.px) { const _ctx = { srv: srv, tmdbId: tmdbId, type: type, s: s || '', e: e || '', title: title || '' }; for (const _s of (j.sources || [])) if (_s && _s.url) { VH_MINT.set(String(_s.url), { px: vr.px, ts: Date.now(), ctx: _ctx, q: String(_s.quality || '') }); vhAltPut(_ctx, _s); } while (VH_MINT.size > 2000) VH_MINT.delete(VH_MINT.keys().next().value); } } catch (e) { } // v1.34.89: ctx = remint-er jonno   // v1.34.112: q + vhAltPut
+        try { if (vr && vr.also) { const _ctx2 = { srv: srv, tmdbId: tmdbId, type: type, s: s || '', e: e || '', title: title || '' }; for (const _ax of vr.also) { if (!_ax || !_ax.ct || !_ax.px) continue; try { const _aj = JSON.parse(vidyDecrypt(_ax.ct, _ax.seed, tmdbId)); for (const _as of ((_aj.sources || []).filter(_z => !_z || (parseInt(_z && String(_z.quality || '0'), 10) || 0) !== 480))) { if (_as && _as.url) { if (!VH_MINT.has(String(_as.url))) VH_MINT.set(String(_as.url), { px: _ax.px, ts: Date.now(), ctx: _ctx2, q: String(_as.quality || '') }); vhAltPut(_ctx2, _as); } } while (VH_MINT.size > 2000) VH_MINT.delete(VH_MINT.keys().next().value); } catch (e) { } } } } catch (e) { } // v1.34.112: runner-up session URL VH_ALTS-e (click-e sibling hishebe kaj korbe)
         // ★ v1.34.99: **mint-মুহূর্তেই warm** — session সবচেয়ে তাজা, জয়ী node সদ্য-জীবিত প্রমাণিত; playlist RAW ক্যাশে (rewrite serve-সময়ে, origin তখনই জানা যাবে)
         // Proactive playlist warming disabled; fetch only when the player requests it.
         // Proactive playlist warming disabled; fetch only when the player requests it.
@@ -19122,56 +19206,49 @@ async function vhGetPlaylist(target) {
   const _pool = (async () => {
     try {
       const _gkH = (String(target).match(/^https?:\/\/([^/]+)/i) || [])[1] || '';
-      const _sk2 = /(?:^|\.)goldenkite\.top$/i.test(_gkH) ? (/\/vdb\//.test(target) ? 'vidy:boise' : 'vidy:miami') : null;   // v1.34.108: goldenkite hole generic-pool noy — session-proved spool age (gate generic IP pray kokhonoi chene na; jeta jete PXPL-e joma)
+      const _mintSrv = ((VH_MINT.get(target) || {}).ctx || {}).srv || '';
+      const _sk2 = /(?:^|\.)goldenkite\.top$/i.test(_gkH) ? (/\/vdb\//.test(target) ? 'vidy:boise' : 'vidy:miami') : (_mintSrv ? ('vidy:' + _mintSrv) : null);   // v1.34.108 + v1.34.432: সব ৯ সার্ভারেই নিজের session-proved spool আগে
       const x = await racePool(target, 10, 8000, _sk2, b => String(b || '').indexOf('#EXTM3U') >= 0, hdr);   // v1.34.95: 6→10
       const b2 = String((x && x.body) || '');
       if (b2.indexOf('#EXTM3U') >= 0) { if (_sk2 && x && x.px) pxplRec(_sk2.slice(5), x.px, true); return b2; }
     } catch (e) { }
     return '';
   })();
-  // ★★ v1.34.45: **সেশন-নোড** ফেচ — প্লেলিস্ট-গেট = সাম্প্রতিক vidy-API-সেশন-IP (হাতে-মাপা: একই নোডে ২০০,
-  //   অন্য সব ৪০৩)। 'vidy:<srv>'-কীতে প্রমাণিত নোড মানেই সদ্য-সেশন-করা নোড ⇒ ওরাই প্রথম পছন্দ।
+  // ★★ v1.34.45 + v1.34.432: **সেশন-নোড** ফেচ — ৯টি সার্ভারেই ডুপ্লিকেট প্রক্সি-কানেকশন বাদ (আগে ৯×১২=১০৮ সকেট ঝড় হতো)
   const _aff = (async () => {
-    // ★ v1.34.47: pxsGet (spool+exploration-মিশ্র) নয় — **শুধু ওই সার্ভারে সেশন-প্রমাণিত নোড** (pxsRank),
-    //   কারণ প্লেলিস্ট-গেট চেনে শুধু সেশন-করা IP-কেই; অচেনা নোড মিশলে আসল নোড কাটা পড়ে যেত।
-    const viaKey = async k => {
-      let nodes = pxsRank(k).slice(0, 10);   // v1.34.95: 6→10 (exit-লটারি বড়)
-      const srvK = k.indexOf('vidy:') === 0 ? k.slice(5) : '';   // ★ v1.34.102: playlist-প্রমাণিত node আগে, rotten-rotator পেছনে
-      if (srvK) { const good = pxplGood(srvK, 6).filter(px => nodes.indexOf(px) < 0); const all = [...good, ...nodes]; nodes = [...new Set([...all.filter(px => !pxplBad(srvK, px)), ...all.filter(px => pxplBad(srvK, px))])].slice(0, 12); }
-      if (!nodes.length) return '';
-      const _vtmo = /(?:^|\.)goldenkite\.top$/i.test((String(target).match(/^https?:\/\/([^/]+)/i) || [])[1] || '') ? 6500 : 9500;   // v1.34.121: vividstone boro playlist (1.2MB+) — node-timeout beshi
-      return await new Promise(res => {
-        let left = nodes.length, done = false;
-        nodes.forEach(px => proxiedGet(px, target, _vtmo, hdrGz, null, true).then(b => {
-          const b2 = plUnzip(b);   // v1.34.98
-          if (srvK) { if (b2.indexOf('#EXTM3U') >= 0) pxplRec(srvK, px, true); else if (px === ((VH_MINT.get(target) || {}).px || '')) pxplRec(srvK, px, false); }   // v1.34.106: fail শুধু mint-node-এর (অন্যের 403 = URL-বাঁধা, নোডের দোষ নয়)
-          if (done) return;
-          if (b2.indexOf('#EXTM3U') >= 0) { done = true; res(b2); } else if (--left <= 0) res('');
-        }).catch(() => { if (srvK && px === ((VH_MINT.get(target) || {}).px || '')) pxplRec(srvK, px, false); if (!done && --left <= 0) res(''); }));   // v1.34.106
-      });
-    };
-    const isGk = /(?:^|\.)goldenkite\.top$/i.test((String(target).match(/^https?:\/\/([^/]+)/i) || [])[1] || '');
-    if (isGk) {
-      // ★ v1.34.50: দুই কী সমান্তরালে (আগে ক্রমিক ছিল ⇒ ধীর প্রথম ঢেউ ৯সে-বাজেট খেয়ে ফেলত)
-      const ka = /\/vdb\//.test(target) ? 'vidy:boise' : 'vidy:miami';
-      const kb = /\/vdb\//.test(target) ? 'vidy:miami' : 'vidy:boise';
-      return await new Promise(res => {
-        let left = 2, done = false;
-        [ka, kb].forEach(k => viaKey(k).then(b => {
-          if (done) return;
-          if (b) { done = true; res(b); } else if (--left <= 0) res('');
-        }).catch(() => { if (!done && --left <= 0) res(''); }));
-      });
+    const _host = (String(target).match(/^https?:\/\/([^/]+)/i) || [])[1] || '';
+    const isGk = /(?:^|\.)goldenkite\.top$/i.test(_host);
+    const _ctxSrv = ((VH_MINT.get(target) || {}).ctx || {}).srv || (isGk ? (/\/vdb\//.test(target) ? 'boise' : 'miami') : '');
+    const ks = isGk
+      ? [/\/vdb\//.test(target) ? 'vidy:boise' : 'vidy:miami', /\/vdb\//.test(target) ? 'vidy:miami' : 'vidy:boise']
+      : [...new Set([(_ctxSrv ? 'vidy:' + _ctxSrv : ''), ...SERVERS_ON.map(x => 'vidy:' + x), 'vidy:miami', 'vidy:boise'].filter(Boolean))];
+    const picked = new Map(); // px -> primary srvK
+    const addNode = (px, srvK, tier) => { if (!px || picked.has(px) || snBanned(px) || !ptunAllowed(px)) return; picked.set(px, { srvK, tier }); };
+    for (let ki = 0; ki < ks.length; ki++) {
+      const k = ks[ki], srvK = k.indexOf('vidy:') === 0 ? k.slice(5) : '';
+      const isPrimary = ki === 0 ? 0 : 2;
+      if (srvK) for (const px of pxplGood(srvK, 6)) if (!pxplBad(srvK, px)) addNode(px, srvK, isPrimary);
+      for (const px of pxsRank(k).slice(0, 10)) if (!srvK || !pxplBad(srvK, px)) addNode(px, srvK, isPrimary + 1);
     }
-    const _ctxSrv = ((VH_MINT.get(target) || {}).ctx || {}).srv || ''; const ks = [...new Set([(_ctxSrv ? 'vidy:' + _ctxSrv : ''), ...SERVERS_ON.map(x => 'vidy:' + x), 'vidy:miami', 'vidy:boise'].filter(Boolean))];   // v1.34.128: card-er nijer server-er playlist-proved node age — delhi/austin-er token mint-IP-badha, onno server-er affinity-node diye playlist asbe na (age hardcoded 4-server chilo ⇒ delhi/austin proved-node kokhono try-i hoto na)
+    for (let ki = 0; ki < ks.length && picked.size < 14; ki++) {
+      const k = ks[ki], srvK = k.indexOf('vidy:') === 0 ? k.slice(5) : '';
+      for (const px of pxsRank(k).slice(0, 10)) addNode(px, srvK, 9);
+    }
+    const entries = [...picked.entries()].sort((a, b) => a[1].tier - b[1].tier).slice(0, 14);
+    if (!entries.length) return '';
+    const _vtmo = isGk ? 6500 : 9500;
+    const mintPx = (VH_MINT.get(target) || {}).px || '';
     return await new Promise(res => {
-      let left = ks.length, done = false;
-      ks.forEach(k => viaKey(k).then(b => {
+      let left = entries.length, done = false;
+      entries.forEach(([px, meta]) => proxiedGet(px, target, _vtmo, hdrGz, null, true).then(b => {
+        const b2 = plUnzip(b);
+        const recSrv = _ctxSrv || meta.srvK;
+        if (recSrv) { if (b2.indexOf('#EXTM3U') >= 0) pxplRec(recSrv, px, true); else if (px === mintPx) pxplRec(recSrv, px, false); }
         if (done) return;
-        if (b) { done = true; res(b); } else if (--left <= 0) res('');
-      }).catch(() => { if (!done && --left <= 0) res(''); }));
+        if (b2.indexOf('#EXTM3U') >= 0) { done = true; res(b2); } else if (--left <= 0) res('');
+      }).catch(() => { const recSrv = _ctxSrv || meta.srvK; if (recSrv && px === mintPx) pxplRec(recSrv, px, false); if (!done && --left <= 0) res(''); }));
     });
-    })();
+  })();
   const _dir = (async () => {
     try {
       const r = await fetch(target, { headers: hdr, redirect: 'follow', signal: AbortSignal.timeout(9000) });
@@ -19277,6 +19354,7 @@ async function vhRemint(target, force) {   // v1.34.103: force => 45s-guard bypa
         if (!_srcs.length) continue;
         _excl.add(_sx.px);
         for (const s2 of _srcs) { VH_MINT.set(String(s2.url), { px: _sx.px, ts: Date.now(), ctx: ctx, q: String(s2.quality || '') }); vhAltPut(ctx, s2); }   // v1.34.112: remint session-o sibling-pool-e
+        while (VH_MINT.size > 2000) VH_MINT.delete(VH_MINT.keys().next().value);
         if (_sx === vr) { try { VH_FRESHSET.set(gk, { ts: Date.now(), px: vr.px, sources: _srcs.map(x => ({ url: String(x.url), quality: String(x.quality || '') })) }); if (VH_FRESHSET.size > 300) VH_FRESHSET.delete(VH_FRESHSET.keys().next().value); } catch (e) { } }
         const _want = vhSig(target);
         const _cand = require('./tools/vidy-runtime/rendition.cjs').choose(_srcs, m.q, _want, vhSig);
@@ -21920,18 +21998,19 @@ function memPurgeAll(lvl) {
   const step = (f) => { try { n += (f() || 0); } catch (e) { } };
   const clear = (m) => { let s = 0; try { s = m.size; m.clear(); } catch (e) { } return s; };
   // ---- স্তর ০: বাসি-এন্ট্রি সব জায়গায় ----
-  step(() => _prune(VH_C, L0)); step(() => _prune(GW, L0)); step(() => _prune(MM_WC, L0));
+  step(() => _prune(VH_C, L0)); step(() => _prune(VH_MINT, L0)); step(() => _prune(GW, L0)); step(() => _prune(MM_WC, L0));
   step(() => _prune(VSP_MEMO, L0)); step(() => _prune(OTT_MEMO, L0)); step(() => _prune(AZ_MEMO, L0));
   step(() => _prune(AZ_CARD, L0)); step(() => _prune(OL_CACHE, L0)); step(() => _prune(SUBS_CACHE, L0));
   step(() => _prune(ALTCACHE, L0)); step(() => _prune(RT_FID_CACHE, L0)); step(() => _prune(RT_HUB_TEXT, L0));
   step(() => _prune(RT_DUB_MAP, L0)); step(() => _prune(EP_META, L0)); step(() => _prune(NXCACHE, L0));
   step(() => _prune(VSJ, L0)); step(() => _prune(PXS, L0)); step(() => _prune(SEED_PX, L0));
-  step(() => _prune(memo, L0)); step(() => _prune(SNBAN, L0));
+  step(() => _prune(memo, L0));
+  step(() => { const now = Date.now(); let k = 0; for (const [sn, u] of SNBAN) { if (!u || u <= now) { SNBAN.delete(sn); k++; } } return k; });
   step(() => _prune(M4U_TD_CACHE, L0)); step(() => _prune(M4U_TD_DONE, L1)); step(() => _prune(M4U_TD_S, L0));
   step(() => _prune(M4U_TD_LOC, L0)); step(() => _prune(M4U_TD_USED, L1)); step(() => _prune(M4U_VC_CACHE, L1));
   step(() => _prune(M4U_GF, L0)); step(() => _prune(MH_S, L0)); step(() => _prune(MH_PC, L0));
   step(() => _prune(MH_AC, L0)); step(() => _prune(MH_HUBC, L1)); step(() => _prune(HD_S, L0)); step(() => _prune(HD_P, L0));
-  step(() => { const now = Date.now(); let k = 0; for (const [px, t] of VPX_USED) { if (!t || now - (t.ts || 0) > 120000) { VPX_USED.delete(px); k++; } } return k; });
+  step(() => { const now = Date.now(); let k = 0; for (const [px, t] of VPX_USED) { if (!t || now - (t.ts || 0) > VWIN) { VPX_USED.delete(px); k++; } } for (const [px, t] of VPX_SEED) { if (!t || now - (t.ts || 0) > VWIN) { VPX_SEED.delete(px); k++; } } return k; });
   // ★ v1.28.3-L4: বাইট-ক্যাপ — প্রতি ৩ মিনিটে (স্তর ০) সব স্ট্রিং-ক্যাশ বাজেটে নামানো হয়
   const BM = {
     MM_WC: MM_WC, VH_C: VH_C, OL_CACHE: OL_CACHE, ALTCACHE: ALTCACHE, SUBS_CACHE: SUBS_CACHE,
