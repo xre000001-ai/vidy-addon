@@ -166,8 +166,8 @@ class CineJoy {
   }
   async resolveOne(server, sample, signal, deadline) {
     let last, attempts = 0;
-    const tried = new Set(), firstBudget = Math.min(4000, Math.max(20, Math.floor((deadline - Date.now()) / 2)));
-    const warmDeadline = Math.min(deadline, Date.now() + 3200);
+    const tried = new Set(), firstBudget = Math.min(4400, Math.max(20, Math.floor((deadline - Date.now()) / 2)));
+    const warmDeadline = Math.min(deadline, Date.now() + 4500);
     while (!signal.aborted && Date.now() < deadline && attempts < 2) {
       if (!this.engine.pool.ready(server).some(n => !tried.has(n.id))) {
         // A fresh endpoint may be leased, or OUR already-running verification
@@ -212,7 +212,7 @@ class CineJoy {
     this.active.set(key, work); return work;
   }
   async _streams(identity, origin, config, c) {
-    const configured = Number(this.env.CINEJOY_BUDGET_MS), budget = Number.isFinite(configured) && configured >= 100 && configured <= 10000 ? configured : 9200;
+    const configured = Number(this.env.CINEJOY_BUDGET_MS), budget = Number.isFinite(configured) && configured >= 100 && configured <= 10500 ? configured : 9800;
     const began = Date.now(), deadline = began + budget, ctrl = new AbortController(); this.controllers.add(ctrl); this.requests++;
     const timer = setTimeout(() => ctrl.abort(new PKError('LOCAL_DEADLINE')), budget); timer.unref?.();
     // The refiller can yield just a refresh holding a needed valid proof, while
