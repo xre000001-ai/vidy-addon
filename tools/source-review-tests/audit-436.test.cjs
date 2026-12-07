@@ -50,8 +50,9 @@ function namedFunction(src, name) {
 }
 
 test('436 version sync, nethex ESM manifest, and dead Vercel module cleanup', () => {
-  assert.equal(pkgJson.version, '1.34.436');
-  assert.match(serverSrc, /const VERSION = '1\.34\.436';/);
+  assert.match(pkgJson.version, /^1\.34\.\d+$/);
+  assert.ok(Number(pkgJson.version.split('.')[2]) >= 436);
+  assert.ok(serverSrc.includes(`const VERSION = '${pkgJson.version}';`));
 
   const nxPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'nethex/package.json'), 'utf8'));
   assert.equal(nxPkg.type, 'module');
