@@ -9,7 +9,7 @@ function goInfo(html,base){
   const enc=attr(tag,'data-g');if(!/^[A-Za-z0-9_-]{10,2048}$/.test(enc))continue;
   try{const data=Buffer.from(enc.replace(/-/g,'+').replace(/_/g,'/'),'base64'),key=k[1];const s=Buffer.from(data.map((x,i)=>x^key.charCodeAt(i%key.length))).toString('utf8');
    if(!/^\/go\/[A-Za-z0-9_-]+(?:\?[A-Za-z0-9_=&%-]+)?$/.test(s))continue;
-   const u=new URL(s,base),b=new URL(base);if(u.origin!==b.origin || !/(^|\.)movielinkbd\.(?:com|at|app|cc)$/i.test(u.hostname))continue;
+   const u=new URL(s,base),b=new URL(base);if(u.origin!==b.origin || !/(^|\.)movielinkbd\.(?:com|at|app|cc|net|fun|li|to|mom|icu|lat|de|tv)$/i.test(u.hostname))continue;
    return {url:u.href,key};
   }catch(_){}
  }
@@ -17,7 +17,7 @@ function goInfo(html,base){
 }
 function landing(loc){try{const u=new URL(loc);if(u.protocol!=='https:'||!/^mlbd\.xcloud\.asia$/i.test(u.hostname)||!/^\/[a-z0-9]{8,40}\/?$/i.test(u.pathname))return '';return 'https://xcloud.tattoo'+u.pathname}catch(_){return ''}}
 function anchors(html){return [...String(html).matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/ig)].map(m=>({href:attr(m[0],'href'),text:m[2].replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim()}))}
-function movieIdentity(name){return String(name||'').trim().replace(/^MovieLinkBD\.com\s*[-–]\s*/i,'').split(/\b(?:19|20)\d{2}\b/)[0].toLowerCase().replace(/[^a-z0-9]+/g,'')}
+function movieIdentity(name){return String(name||'').trim().replace(/^MovieLinkBD\.[a-z]{2,8}\s*[-–]\s*/i,'').split(/\b(?:19|20)\d{2}\b/)[0].toLowerCase().replace(/[^a-z0-9]+/g,'')}
 async function resolve({html,base,name,quality,cookie,get,probe,trace}){
  const fail=reason=>{if(typeof trace==='function')trace(reason);return null};
  try{
@@ -36,7 +36,7 @@ async function resolve({html,base,name,quality,cookie,get,probe,trace}){
   const cu=new URL(cloud.href,generated);if(cu.protocol!=='https:'||cu.hostname!=='xcloud.tattoo'||!/^\/apis\/cloud\//.test(cu.pathname))return fail('cloud-url');
   const red=await get(cu.href,{noRedirect:true,referer:generated});const u=new URL(red&&red.location||'');if(u.protocol!=='https:'||!/^[a-z0-9]+\.r2\.cloudflarestorage\.com$/i.test(u.hostname))return fail('media-host');
   const ok=await probe(u.href);if(!ok)return fail('range');
-  return {u:u.href,s:'XCloud Cloud',name:title.trim().replace(/^MovieLinkBD\.com\s*[-–]\s*/i,'').trim()};
+  return {u:u.href,s:'XCloud Cloud',name:title.trim().replace(/^MovieLinkBD\.[a-z]{2,8}\s*[-–]\s*/i,'').trim()};
  }catch(_){return fail('network-or-queue')}
 }
 module.exports={goInfo,landing,movieIdentity,resolve};

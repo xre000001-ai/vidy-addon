@@ -2,7 +2,7 @@
 // Only links exposed by the website's explicit One Click button are accepted.
 function attr(tag,n){const m=new RegExp('\\b'+n+'\\s*=\\s*["\']([^"\']*)["\']','i').exec(tag);return m?m[1].replace(/&amp;/g,'&'):''}
 function path(html){for(const m of String(html).matchAll(/<a\b[^>]*>/ig)){const t=m[0];if(attr(t,'data-host')!=='oneclick')continue;const h=attr(t,'href');if(/^\/file\/[A-Za-z0-9_-]{40,}$/.test(h))return h}return ''}
-function stem(s){return String(s||'').replace(/^MovieLinkBD\.com\s*[-–]\s*/i,'').replace(/&amp;/g,'&').toLowerCase().replace(/[^a-z0-9]+/g,'')}
+function stem(s){return String(s||'').replace(/^MovieLinkBD\.[a-z]{2,8}\s*[-–]\s*/i,'').replace(/&amp;/g,'&').toLowerCase().replace(/[^a-z0-9]+/g,'')}
 function media(html,rootName){
  const title=(/<title[^>]*>([^<]+)/i.exec(String(html))||[])[1]||'';if(!stem(rootName)||stem(title)!==stem(rootName))return [];
  const out=[];for(const m of String(html).matchAll(/<a\b[^>]*>/ig)){

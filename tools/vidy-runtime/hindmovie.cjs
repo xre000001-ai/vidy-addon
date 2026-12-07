@@ -169,7 +169,10 @@ async function request(url, ref, body, proxy, signal) {
           ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
         ...(body === undefined ? {} : { body })
       });
-      for (const sc of r.headers.getSetCookie()) {
+      const rawCookies = typeof r.headers.getSetCookie === 'function'
+        ? r.headers.getSetCookie()
+        : (r.headers.get('set-cookie') ? [r.headers.get('set-cookie')] : []);
+      for (const sc of rawCookies) {
         const kv = sc.split(';')[0], i = kv.indexOf('=');
         if (i > 0) cookies[kv.slice(0, i)] = kv.slice(i + 1);
       }

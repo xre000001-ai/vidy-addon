@@ -1,8 +1,8 @@
 'use strict';
 // Bounded single-flight replenishment. Candidate discovery and validation are
 // supplied by the caller so the scheduler cannot bypass source-specific rules.
-function create({ready,candidates,validate,now=Date.now,target=48,parallel=6,busyParallel=3,isBusy=()=>false,getParallel=null,cooldown=600000,limit=64}){
- let running=false,lastWhy={};const seen=new Map();const stats={errors:0,runs:0,attempts:0,passed:0,failed:0,deferred:0,skippedBusy:0,empty:0,lastReady:0,lastAt:0,lastWhy:{},lastN:0,lastTodo:0};
+function create({ready,candidates,validate,now=Date.now,target=48,parallel=6,busyParallel=3,isBusy=()=>false,getParallel=null,cooldown=600000,limit=64,why=null}){
+ let running=false,lastWhy=why||{};const seen=new Map();const stats={errors:0,runs:0,attempts:0,passed:0,failed:0,deferred:0,skippedBusy:0,empty:0,lastReady:0,lastAt:0,lastWhy,lastN:0,lastTodo:0};
  async function tick(){
   if(running){stats.skippedBusy++;return;}running=true;
   try{

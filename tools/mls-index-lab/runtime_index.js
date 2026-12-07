@@ -154,7 +154,7 @@ function mirror(id){
  const out={gd:[],mcl:[],gdx:[],hub:[],hosts:[]};
  for(const raw of entry.pages){try{const u=new URL(raw);const h=u.hostname.toLowerCase();if(u.protocol!=='https:'||u.search||u.hash)continue;
   if(h==='gdxfiles.com' && /^\/file\/[a-z0-9]+\/?$/i.test(u.pathname))out.gdx.push(u.href);
-  else if(/(^|\.)(gdflix|ddflix|gdlink)\.[a-z.]+$/i.test(h)&&/^\/file\/[a-z0-9]+\/?$/i.test(u.pathname))out.gd.push(u.href);
+  else if(/(^|\.)(gdflix|ddff?lix|gdlink)\.[a-z.]+$/i.test(h)&&/^\/file\/[a-z0-9]+\/?$/i.test(u.pathname))out.gd.push(u.href);
   else if(/(^|\.)(multicloudlinks|multidownload|fsldownload)\.[a-z.]+$/i.test(h)&&/^\/view\/[a-z0-9]+\/?$/i.test(u.pathname))out.mcl.push(u.href);
   else if(/(^|\.)hubcloud\.[a-z.]+$/i.test(h)&&/^\/(?:video|drive)\/[a-z0-9_-]+\/?$/i.test(u.pathname))out.hub.push(u.href);
  }catch(_){}}

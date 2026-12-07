@@ -48,31 +48,44 @@ async function meta(type, id) {
   const ck = `${type}:${id}`;
   const e = metaCache.get(ck);
   if (e && Date.now() - e.at < 30 * 60 * 1000) return e.m;
-  // v2.3.1: Cinemeta is Stremio's own public meta CDN — NOT a platform
-  // API that flags datacenter IPs; it stays DIRECT so every cold
-  // resolve saves a proxy hop (the MovieBox BFF family is pool-only).
-  try {
-    const r = await directFetch(`${CINEMETA}/meta/${type}/${id}.json`, { signal: AbortSignal.timeout(10000) });
+  // v2.3.1 + first-tap hedge: Cinemeta is Stremio's own public meta CDN (direct),
+  // hedged at 850ms with IMDb suggestion CDN so a slow Cinemeta edge never burns 10s on tap-1.
+  const save = (m, tag) => {
+    if (metaCache.size >= 300) metaCache.delete(metaCache.keys().next().value);
+    metaCache.set(ck, { at: Date.now(), m });
+    ring(`meta ${tag} ok ${type}:${id} +${Date.now() - __t0}ms`);
+    return m;
+  };
+  const cmP = (async () => {
+    const r = await directFetch(`${CINEMETA}/meta/${type}/${id}.json`, { signal: AbortSignal.timeout(3800) });
     const m = (await r.json())?.meta || null;
-    if (m && m.name) { if (metaCache.size >= 300) metaCache.delete(metaCache.keys().next().value); metaCache.set(ck, { at: Date.now(), m }); }
-    if (m && m.name) { ring(`meta cinemeta ok ${type}:${id} +${Date.now() - __t0}ms`); return m; }
-  } catch (e) { ring(`meta cinemeta ERR ${type}:${id} +${Date.now() - __t0}ms ${e && e.cause ? e.cause.code || e.cause.message : e && e.message || e}`); }
-  // v2.9.7: cinemeta sometimes answers {} or a name-less skeleton for
-  // ids it has not synced - IMDb's suggestion CDN carries the display
-  // title for every id, so resolve can still search MovieBox's index.
+    if (!m || !m.name) throw new Error('cinemeta-empty');
+    return { m, tag: 'cinemeta' };
+  })();
+  let settled = false, hT = null;
+  cmP.then(() => { settled = true; if (hT) clearTimeout(hT); }, () => {});
+  const sgP = new Promise((resolve, reject) => {
+    hT = setTimeout(() => {
+      if (settled) { reject(new Error('cm-won')); return; }
+      (async () => {
+        const ir = await directFetch('https://v2.sg.media-imdb.com/suggestion/' + (String(id)[2] || 't') + '/' + id + '.json', { signal: AbortSignal.timeout(3200) });
+        const x = ((await ir.json())?.d || []).find(x => x.id === id);
+        if (!x || !x.l) throw new Error('imdb-empty');
+        return { m: { name: x.l, releaseInfo: x.yr ? String(x.yr) : (x.y ? String(x.y) : ''), type, imdb_id: id }, tag: 'imdb-fallback' };
+      })().then(resolve, reject);
+    }, 850);
+    hT?.unref?.();
+  });
   try {
-    const ir = await directFetch('https://v2.sg.media-imdb.com/suggestion/' + (String(id)[2] || 't') + '/' + id + '.json', { signal: AbortSignal.timeout(8000) });
-    const x = ((await ir.json())?.d || []).find(x => x.id === id);
-    if (x && x.l) {
-      const m = { name: x.l, releaseInfo: x.yr ? String(x.yr) : '', type, imdb_id: id };
-      if (metaCache.size >= 300) metaCache.delete(metaCache.keys().next().value);
-      metaCache.set(ck, { at: Date.now(), m });
-      ring(`meta imdb-fallback ok ${type}:${id} +${Date.now() - __t0}ms`);
-      return m;
-    }
-  } catch (e) { ring(`meta imdb-fallback ERR ${type}:${id} +${Date.now() - __t0}ms`); }
-  ring(`meta NONE ${type}:${id} +${Date.now() - __t0}ms`);
-  return null;
+    const win = await Promise.any([cmP, sgP]);
+    return save(win.m, win.tag);
+  } catch (_) {
+    ring(`meta NONE ${type}:${id} +${Date.now() - __t0}ms`);
+    return null;
+  } finally {
+    settled = true;
+    if (hT) clearTimeout(hT);
+  }
 }
 function n(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
 // v2.9.6: nz() strips ALL non-alphanumerics — so 'JUJUTSU KAISEN [عربي]' normalizes
@@ -428,7 +441,7 @@ const server = http.createServer(async (req, res) => {
               if (!x.length) {
                 setTimeout(() => {
                   resolve(m[1], imdb, season, episode)
-                    .then(y => { if (y.length) cacheSet(key, y); })
+                    .then(y => { if (y.length) cacheSet(key, y, POS_TTL); })
                     .catch(() => {});
                 }, 45000).unref?.();
               }
@@ -438,10 +451,15 @@ const server = http.createServer(async (req, res) => {
             .finally(() => { if (INFLIGHT_RESOLVE.get(key) === p) INFLIGHT_RESOLVE.delete(key); });
           INFLIGHT_RESOLVE.set(key, p);
         }
-        streams = await Promise.race([
-          p,
-          new Promise(r => setTimeout(() => r(null), 30000)),
-        ]);
+        let raceTimer = null;
+        try {
+          streams = await Promise.race([
+            p,
+            new Promise(r => { raceTimer = setTimeout(() => r(null), 30000); }),
+          ]);
+        } finally {
+          if (raceTimer) clearTimeout(raceTimer);
+        }
         if (streams === null) {
           p.catch(() => {});
           return send(res, 200, { streams: [], message:

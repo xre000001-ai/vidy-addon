@@ -52,7 +52,7 @@ for (const [pathname, kind, s, e] of cases) test('card text: real Nexa-only rout
   assert.equal(h.calls.length, 1);
   assert(h.calls[0].url.includes('/stream/' + kind + '/'));
   const parsedUrl = new URL(h.calls[0].url);
-  assert.equal(parsedUrl.searchParams.get('tmo'), '7600');
+  assert.equal(parsedUrl.searchParams.get('tmo'), '9600');
   if (kind === 'series') assert(parsedUrl.pathname.endsWith(':' + s + ':' + e + '.json'));
   assert.deepEqual(response.streams.map(c => c.url), remote.filter(c => !c.name.includes('360')).map(c => c.url));
   for (const c of response.streams) {
