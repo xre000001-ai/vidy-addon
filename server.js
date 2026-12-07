@@ -8,11 +8,26 @@ const net = require('net');
 const dns = require('dns'); // v1.17.45: mm T0-র DNS-প্রি-চেক (মৃত-ডোমেইন ~২০ms-এ)
 const tls = require('tls');
 const SHARED_TLS_CTX = tls.createSecureContext();
+const TLS_SESS = new Map(); // host -> { s: Buffer, ts: number } (bounded 1-RTT TLS 1.2/1.3 session ticket cache)
+function tlsSessGet(host) {
+  if (!host) return undefined;
+  const e = TLS_SESS.get(host);
+  if (!e) return undefined;
+  if (Date.now() - e.ts > 1800000) { TLS_SESS.delete(host); return undefined; }
+  return e.s;
+}
+function tlsSessPut(host, sess) {
+  if (!host || !Buffer.isBuffer(sess) || !sess.length || sess.length > 16384) return;
+  if (TLS_SESS.has(host)) TLS_SESS.delete(host);
+  TLS_SESS.set(host, { s: sess, ts: Date.now() });
+  while (TLS_SESS.size > 128) TLS_SESS.delete(TLS_SESS.keys().next().value);
+}
+function tlsSessDrop(host) { if (host) TLS_SESS.delete(host); }
 const fs = require('fs');
 const path = require('path');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.432';
+const VERSION = '1.34.433';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -150,60 +165,6 @@ if (LT.on) {
     for (const t of LT.iv) { if (t && t._destroyed === true) LT.iv.delete(t); }
   }, 30000).unref();
 }
-const V1NOTE_47 = 'v1.17.47 (ইউজার: "stream cut kore fast na — 6-8s laguk, sob stream asuk") — হারভেস্ট-কাট বাতিল: আগে ৪.৬সে-এ ৬-কার্ড-হলেই কাট, ৪.৯সে হার্ড-ক্যাপ ⇒ দেরিতে-আসা সোর্সের কার্ড ফেলত। এখন **সব লাইভ-সোর্স সেটেল হলেই ফেরা**, নইলে ৭.৮সে ক্যাপ (Beamup ১২সে-সীমার ভিতরে)। সাথে: nx ৫.১→৭.২সে (MB আর কাটা পড়ে না), mm/m4u ৭.০সে সব-সাইট, hm-রেস ৩.২→৬.৬সে (কোল্ড-চেইনও একই রেসপন্সে), m4u-তে ৩ pd-id + ২ জীবিত মিরর (আগে ১ম-সফলেই-থামা), sky-তে ৩ pd-id/hub, PD_MAX env-নব। মাপা (১৬ রিকোয়েস্ট, লোকাল): avg 5.52s · সর্বোচ্চ 6.66s (আগে 3.75s-কাট-সংস্করণে ৮২৪ কার্ড), HindMovie ৮/১৬ (আগে ৩/১৬), MB ১৬/১৬, mm ১৬/১৬, m4u ১৪/১৬, sky ১২/১৬, কার্ড ৮৩৯ ⇒ **কার্ড কমেনি, বেড়েছে**।';
-
-const V1NOTE_48 = 'v1.17.48 (ইউজার: "M4u thik koro, Hindi movie add koro, configuration page ta o thik koro") — ★ কনফিগ-পেজ-মেরামত: SRC-তালিকা থেকেই সুইচ-বাইন্ড (bf সরানোর পর bindSwitch-এ null.classList-এ পুরো IIFE থেমে যেত ⇒ tune-কার্ড/সেভ/প্রিভিউ কিছুই রেন্ডার হতো না) + bindSwitch-এ null-গার্ড; HindMovie প্যানেল + tune-hm কার্ড যোগ। ★ Movies4u: একাধিক সার্চ-হিট-চেষ্টা (per_page 12), আর্টিকেল-বাদ-দিয়ে-পুনঃসার্চ, modpro-শাখা এখন আসলেই চলে (post খালি থাকলে lastPost দিয়ে) — মৃত-মিরর Range-প্রমাণ ছাড়া কার্ড-নয়। ★ প্রতি-সারি-deadline: এক-সারির-ঢিলামিতে সব-কার্ড বাতিল হতো (3 Idiots ৮.৬সে→৪.৭সে)। ★ HindMovie: 404/410-এ প্রক্সি-পুল-বন্ধ (Silence ১২.২সে→৬.১সে, কার্ড-আসে)। বেঞ্চ: avg ৪.৭৪সে (আগে ৫.৫২), max ৭.০২, m4u ১৪/১৬, HM ৮/১৬, Sky ১৪/১৬।';const V1NOTE_46 = 'v1.17.46 (HindMovie নতুন সোর্স): live search (REST → HTML ফলব্যাক, বছর-মুক্ত কুয়েরি) → পোস্ট (IMDb-id গার্ড) → mvlink (মুভি) / mvlink /web/<id> (সিজন×কোয়ালিটি) → hshare → hcloud b64 → workers.dev direct MKV (২০৬, সিক-যোগ্য)। ক্যাশ ৬ঘণ্টা (search/post/mvlink/final); ডিরেক্ট আগে, 403/429/5xx-তে পুল-রেস। ব্যাচ .zip কখনো কার্ড নয়। hmRace ৩.২s ⇒ কোল্ড-চেইন রেসপন্স আটকায় না, পেছনে ক্যাশ ভরে। মাপা (১৬ রিকোয়েস্ট): avg 3.75s, MB 15/16, mm 16/16, m4u 14/16, sky 13/16, hm 3/16 (হলিউড-ক্লাসিক বেঞ্চে; সিরিজে BB/GoT S1E1 = ৩ কার্ড)।';
-
-const V1NOTE_49 = 'v1.17.49 (ইউজার: "Hdhub name e ekta stremio addon ase oita kintu ei hubcloud kore easily — website ta balo kore khutie dekho") — ★ নতুন সোর্স HDHub4u (hd): বেস ghdhub.org (একই পোস্ট new8-এ ad-funnel, এখানে hubcloud.ist/drive), সার্চ থিমের search.php (Typesense-ধাঁচের, imdb_id ইনডেক্স ⇒ tt-দিয়ে ঠিক পোস্ট), চেইন post → hblinks.lol/archives বা hubdrive.bar/file (পেজ-শিরোনামেই আসল ফাইলনাম) → hubcloud → gamerxyt → pixeldrain/signed-S3/workers.dev, এবং Range-প্রমাণ (206+non-html) ছাড়া কার্ড নয়। মাপা: হিন্দি ৭/৭ টাইটেলে কার্ড (জাওয়ান ২১৬০p, ডরোথি ৫ কার্ড), avg ~৬.০সে। কনফিগ-পেজে ১২তম সোর্স (কার্ড+tune+save+white-list)।';const V1NOTE_45 = 'v1.17.45 (mm T0+T2): ইনডেক্স-হোস্ট-ক্যাশ (মৃত ৩০মি / DNS-মৃত ৬ঘণ্টা) + DNS fast-fail (০.০২s) + ইনডেক্স-fetch ক্যাপ ২.২s ⇒ mm-এর সিরিজ n=0 কমল (GoT S1E1 0→5; mm সেটেল ৫.৮s→১.৫–২.৫s)। মাপা (১৬-রিকোয়েস্ট, লোকাল): avg 3.39s (আগে 3.75s), mm 16/16, m4u 14/16, sky 13/16, MB 16/16, BF 0।'; // v1.17.42: `_health`-এ **up (আপটাইম-সেকেন্ড) + deploy-ট্যাগ** যোগ — ডিপ্লয় সত্যিই
-
-const V1NOTE_56 = 'v1.17.56 (ইউজার: "stream fetch always proxy pool, user direct play … proxy pool trained koro, locally test, then deploy … addon er log dekho") — ★ **প্রোড-লগ (`/_log`, okhttp) যা দেখাল**: একই টাইটেলের **দুটি** অনুরোধ প্রায় একসাথে আসে, আর জোড়ায়-জোড়ায় **১১.৫সে-দেয়ালে** ঠেকে আধা-ফল দেয় (যেমন 11520ms n=33 / 11522ms n=8)। অর্থাৎ বাজেট ১০সে হলেও (ক) ডুপ্লিকেট-অনুরোধ vidy/m4u-কোটা **দুইবার** খাচ্ছিল, (খ) গৌণ-সোর্স (ott/tw/rt) বসে-থাকলে পুরো উত্তর ১১.৫সে পেরোত। সমাধান: (১) **ইন-ফ্লাইট সিঙ্গল-ফ্লাইট** — একই URL-এর দ্বিতীয় অনুরোধ প্রথমটির সঙ্গে যোগ দেয় (ফল শেষ হওয়ামাত্র মুছে যায় ⇒ কোনো ক্যাশ নেই)। মাপা: অনুগামী ৬০সে-ঝুলে-থাকা → ৪.৯৮সে, একই ৭৪ কার্ড, কোটা অর্ধেক। (২) **গৌণ-সোর্স-ক্যাপ** ott/tw/rt/az ৬.৫সে ⇒ লেটেন্সি ১১.৫ → ৬.০–৬.৫সে (মাপা, ৫ টাইটেল)। (৩) **প্রশিক্ষিত verified-pool**: ধীর-নোড বাদ (পাস-সময় >৩.৫সে ⇒ সার্ভিং-এর ৩.৮–৪.৮সে বাজেটেই ফেরে না — মাপা ৬.৩সে-verified নোড শুধু timeout দিত), নোড-স্কোর (সদ্য-সফল+দ্রুত আগে, ৬-ব্যর্থ+৪৫মিন-সফল-নেই ⇒ বাদ), **প্রতি-নোড-লক** (এক IP-তে এক সেশন), **গ্লোবাল-গেট** (২৬→৪৮), enrich-এর তাজা-প্রার্থী (`PX_RAW`) স্ক্যানে যুক্ত + verified কম হলে অনুরোধের মাঝেও রিফিল। আলাদা প্রশিক্ষক `train_vidy_pool.js` (পুল+পাবলিক-তালিকা ⇒ সত্যিকারের সেশন, ms≤৩.৫সে)। (৪) **স্ট্রিম-ফেচ সবসময় প্রক্সি-পুল দিয়ে** — নিজের-IP ডিরেক্ট এখন শুধু শেষ-ভরসা (১.৫–২.৩সে-এ কিছু না-জিতলে), কারণ ৩–৫ কলে ৪২৯। **প্লেব্যাক-লিংক আগের মতোই সরাসরি CDN** (ইউজার নিজের IP-তে চালায়)। মাপা (লোকাল, ১.১৭.৫৬): ৫ টাইটেলে কার্ড 31/59/24/69/22, vidy-সার্ভার ok ৩–৬/১৬, m4u ৪২–৪৬ (সিরিজ), লেটেন্সি ৬.০–৬.৫সে।';// v1.17.56
-const V1NOTE_55 = 'v1.17.55 (ইউজার: "movies4u and vidy er nijer kotha… sobgulo parallel, proxy pool always active, fastest condition passed") — ★ **মাপা সত্য**: vidy-API-র নিজস্ব শর্ত — (ক) ডিরেক্ট IP → **429** (৩–৫ কলে), (খ) সাধারণ ডেটাসেন্টার-প্রক্সি → **403**, (গ) ৪৫টি "জীবিত" নোডের মধ্যে **১৪টি** সত্যিকারের vidy-সেশন (seed+sources একই IP) পাস করে ⇒ vidy-কার্ডের আসল সীমা = **verified vidy-pool**, পুল-আকার নয়। তাই: (১) **verified vidy-pool** (`vidy_px_verified.json`, বুটে লোড) — প্রতি ২৫সে-তে ৬০ নোড স্ক্যান, পাস-করা নোড সেভ, ব্যর্থ ৩০মিন-কুলডাউন (এখন ৫৩ verified, লক্ষ্য ১৫০)। (২) vidy-ফেচ = **സব parallel**: direct-সেশন + সিড-নোড + verified-পুল, **রাউন্ড-রবিন** (প্রতি সার্ভার আলাদা IP ⇒ কোটা ছড়ায়), প্রথম সম্পূর্ণ-সফল সেশন জেতে, বাজেট ৮সে। (৩) প্রতি-প্রক্সি **সিড-ক্যাশ ২৫সে** (এক IP-তে একটাই সিড ⇒ কল অর্ধেক)। (৪) vidy-র নিজের ৯৬-সকেট এজেন্ট (শেয়ার্ড ৩২-সকেট-লাইনে ১৫টি সার্ভার vidy-timeout হতো)। (৫) m4u: racePool(2) → **per-host পুল ৪ নোড**, pixeldrain/hdProbe direct-মৃত হলে পুল-পুনঃযাচাই, প্রতি-সোর্স ব্যান ৯০সে + ৪৫সে warm-loop ⇒ **m4u সিরিজে ১–৬ → ৪২–৪৬ কার্ড** (মাপা), মুভিতে ৬। মাপা (একক ইনস্ট্যান্স, ঠান্ডা+গরম): vidy ৬–৭/১৬ সার্ভার (আগে ০–৩), m4u ৬/৪২/৪২/৬/৪২/৪২, hd ৫ (Shawshank) · ৩ (Reacher), মোট কার্ড ৩৩–৬১, লেটেন্সি ৩.৩–৯.৩সে (গরম ~৪সে)।';// v1.17.55
-const V1NOTE_54 = 'v1.17.54 (ইউজার: "movies4u and vidy er nijer kotha… sobgulo parallel e cholbe, proxy pool always active, fastest proxy use hobe condition passed") — ★ **মাপা রোগ**: vidy-র ১৬ সার্ভার **একই sticky প্রক্সি** দিয়ে যেত আর hedge একই নোডে ডুপ-কল করত ⇒ লগে `hedge-dead` **৩৬ বার**, এক রিকোয়েস্টে স্ট্রিম-দেওয়া সার্ভার **৩/১৫ · ১/৮ · ০/১৬**। m4u-তে `racePool(…,2)` = মাত্র ২ নোড, pixeldrain/hdProbe পুলই ব্যবহার করত না ⇒ ভুল "pd dead"। **সমাধান — per-source proxy pool**: কী = `vidy:<সার্ভার>` / `m4u:<হোস্ট>` / `pd` / `hd:<হোস্ট>` / `wk` / `gx`; প্রতিটা কী-র নিজের EWMA-latency + ok/fail, ২ ব্যর্থতায় ৯০সে কোয়ারেন্টিন, আর প্রতি-রেসে গ্লোবাল site-verified পুল থেকে exploration ⇒ **pool সবসময় সক্রিয়**। vidy এখন একই সার্ভারে **৩টি ভিন্ন নোড** race (৭সে), m4u **৪ নোড**, pixeldrain-প্রোব ও hdProbe direct-মৃত হলে পুল দিয়ে পুনঃযাচাই (ভুল-নেগুলো বন্ধ)। ৪৫সে-ওয়ার্ম-লুপ কম-প্রমাণিত কী গরম রাখে; `/_pxsrc`-এ লাইভ স্কোর।';// v1.17.54
-const V1NOTE_53 = 'v1.17.53 (ইউজার: "Sob source ja ase arki, timeout 12s koro") — ★ সব সোর্স-বাজেট ১২সে-ঘরে: প্রতি-সোর্স ক্যাপ VSCAP ১০.২→**১১.৫সে**, হারভেস্ট-ক্যাপ VCAP ১১→**১১.৫সে**, nx-প্রথম-অপেক্ষা ৯→**১১সে**, নেটহেক্স HTTP-টাইমআউট ৮.৫→**১১সে**, সোর্স-সীমা ১০.৮→**১১.৫সে**, রুট-ডেডলাইন ১২.৬→**১১.৯সে** (Beamup এজ-কাট ~১২সে-র নিচে রাখা — নইলে উত্তর প্ল্যাটফর্মেই কেটে যেত)। প্রসঙ্গ: আগে প্রোড-পুল-রিপোর্ট — ১৬৫ লাইভ, ৩০ site-ভেরিফায়েড, ৯৭% কখনো-সফল, ৫৫টি ≤১.৫সে, মৃত মাত্র ৪।';// v1.17.53
-const V1NOTE_52 = 'v1.17.52 (ইউজার: "Oi source gulo ki results cache kore rakhche… No cache for any source and mass test koro, 1 try teh sob stream lagbe") — ★ **মাপা মূল কারণ (মাস-টেস্ট, ১০–১২ টাইটেল × ২–৩ চেষ্টা)**: (১) পুরো-রেসপন্স-ক্যাশ STREAM_RES_CACHE — আংশিক ফল ১২সে, পূর্ণ-ফল ২ মিনিট ধরে **হুবহু** ফিরত ⇒ রিফ্রেশেও একই কম-তালিকা (মাপা: ২য় চেষ্টা ০.০সে-তে একই কার্ড)। (২) হারভেস্ট-ক্যাপ ৭.৮সে — nx/ott/tw/sky এর বেশি সময় নিলে কাটা পড়ত, আর *কোনটা* কাটবে তা প্রতি-ট্যাপে বদলাত ⇒ "একবার এটা মিস, আরেকবার ওটা মিস"। **সমাধান**: (ক) সব সোর্স-ফল ক্যাশ নিষ্ক্রিয় — STREAM_RES_CACHE, NXCACHE, HM_S/P/M/F, HD_S/P, VSP_MEMO, OTT_MEMO, AZ_MEMO, RT_FID_CACHE, BF_*, NetHex-খালি-কুলডাউন (`NOCACHE=0` = পুরোনো আচরণ)। (খ) ক্যাপ ৭.৮→১১সে, nx-প্রথম-অপেক্ষা ৭.২→৯সে, সোর্স-সীমা ৯.৬→১০.৮সে, রুট ১১.৯→১২.৬সে। (গ) **প্রতি-সোর্স ক্যাপ ১০.২সে** — একটি ঝুলন্ত সোর্স আর পুরো তালিকাকে টেনে ধরে না (টাইমার ক্লিয়ার হয়, ভুল লগ নেই)। (ঘ) গতি: toonworld/raretoons-এর TMDB-alt-টাইটেল অপেক্ষা ১.২সে-ক্যাপ (০-ফল কেসে ১০সে+ ঝুলত), NetHex-এর ২৫সে-টাইমআউট → ৮.৫সে আর ব্যর্থ fresh-রিট্রাই ৪.২→১.২সে (শিশুর fresh-রিজলভ ~২২সে, তাই ওই ৪সে শুধু অপচয় ছিল)। **ফল (মাস-টেস্ট)**: কার্ড/টাইটেল ২৬–৬০ → ৩৭–১০০; ০.০সে-ক্যাশ-রিপ্লে ০; az/tw/rt এখন অ্যানিমে-টাইটেলে নিয়মিত আসে (আগে ০)। বাকি ভ্যারিয়েন্স শুধু upstream: MovieBox শিশু ঠান্ডা টাইটেলে ১০–২০সে নেয় ⇒ nx মাঝে-মাঝে অনুপস্থিত, কিন্তু **রিফ্রেশে সঙ্গে-সঙ্গে নতুন চেষ্টা** হয় (আগের মতো ২ মিনিট আটকে থাকে না)।';// v1.17.52
-const V1NOTE_51 = 'v1.17.51 — ★ দুই কাজ: (১) **joshapp→boldb→gdshine চেইন সম্পূর্ণ বাদ** (ইউজার-নির্দেশ: "fully remove koro… kisu break jate na hoi") — মাপা প্রমাণ: dbk/link সবসময় backup server is off, তাই মৃত-পথে অপেক্ষা/রিট্রাই করে সময় নষ্ট হচ্ছিল; hm এখন শুধু mvlink.blog → hshare.lol → hcloud.ink → *.workers.dev (Range-প্রমাণিত ২০৬), কোনোটিতেই mvlink না-থাকলে সৎ-শূন্য। কনফিগ-পেজে জশ/গ্ডশাইন রেফারেন্স ছিলই না (গ্রেপ-ক্লিন)। (২) **HDHub4u সিরিজ-পাথ** (আগে type=series → [] স্টাব ছিল) — মাপা গঠন: পোস্টে PACK (পুরো সিজন) ও "Single Episode Links: EPiSODE n" দুই-ধরনের লিঙ্ক; প্যাক বাদ (একক-এপিসোড কার্ড নয়), প্রতি-এপিসোড র্যাপার hblinks.lol/archives → hubcloud.ist/drive → ফাইল-প্রুফ; কোয়ালিটি র‍্যাপার-টাইটেলে থাকে না, hubcloud ফাইলনাম থেকে পড়ি; ৩টি সিরিজ-হ্যান্ডলার { p: null, key: hd } → hdP বাইন্ড, hdq রেজো-ছাঁকনি অপরিবর্তিত (সিরিজেও কাজ করে)।';
-const V1NOTE_50 = 'v1.17.50 (ইউজার: "token soho e dei… amar eikhane play hoi, tumi time mapping dekho, proxy condition pass check") — ★ vidy-প্রথম-ক্লিক-ব্যর্থতার মূল কারণ পাওয়া গেছে: হাব-CDN-এর m3u8 **Referer: https://www.vidy.st/ ছাড়া ৪০৩** (openresty), কিন্তু সেগমেন্ট/init রেফারার ছাড়াই ২০৬ ⇒ প্লেয়ার (proxyHeaders না পাঠালে) প্রথম ক্লিকেই আটকে যেত, অথচ আমাদের সার্ভার-প্রোব রেফারার পাঠানোয় ok=true দেখাত (ভুল-সবুজ)। টোকেন-টাইমস্ট্যাম্প মাপা: ৫৪ মিনিট পুরোনো টোকেনও বৈধ ⇒ টোকেন-এক্সপায়ারি সমস্যা নয়। সমাধান: /vh/<b64url(প্লেলিস্ট)>/p.m3u8 রিলে — সার্ভার রেফারার দিয়ে প্লেলিস্ট আনে, ভেতরের সব লাইন অ্যাবসোলিউট করে দেয় (ভ্যারিয়েন্ট-প্লেলিস্টও আবার /vh/, সেগমেন্ট/init সরাসরি CDN — ইউজার-নীতি: প্রক্সি শুধু টোকেন/ম্যানিফেস্ট)। যাচাই: ১৮/১৮ vidy কার্ড রিলেতে, প্রতিটি ২০০, ১৫২২টি সেগমেন্ট সরাসরি, exo/সাধারণ UA-তে সেগমেন্ট ২০৬।';//   নতুন কনটেইনার চালু করছে কি না তা এক-নজরে বোঝার জন্য (প্রোড এখনো 1.17.39 দেখাচ্ছিল, nxwaves=101 ⇒ রিস্টার্ট-ই হয়নি)।
-const V1NOTE_43c = ''; // v1.17.43 (মাপা, চূড়ান্ত): pixeldrain-গেট **PD_MAX=6** সেরা — ২-রাউন্ড/১৬-রিকোয়েস্ট A/B:
-//   PD_MAX=4 → avg 4.15s, m4u 10/16, sky 9/16 · **PD_MAX=6 → avg 3.68s, m4u 14/16, sky 11/16** · PD_MAX=8 → avg 4.17s।
-//   m4u-সারিতে pd-id ৪→২ + ১-সফলেই-থামা। বাদ-পড়া পরীক্ষা: sky-হাবে pd ১-করা (২য় id-ই জীবিত ⇒ কার্ড হারায়),
-//   PD_MAX=10 (প্রতিপ্রোব ২সে+), দুই-স্তরের সেটেল-কাট।
-//   ⚠️ `/stream`-ক্যাশ-কী=**pathname** ⇒ `cb` দিয়ে ফ্রেশ-মাপা যেত না; এখন `?fresh=1` ক্যাশ-পড়া/লেখা দুটোই বন্ধ করে।
-//   ⚠️ Multimovies-এর n=0 এখন ১.৭সে-তেই — সোর্স-সাইটই খালি দিচ্ছে (সময়-কাট নয়), আমাদের রিগ্রেশন নয়।
-const V1NOTE_43b = ''; // v1.17.43 (মাপা): (১) **pixeldrain-গেট PD_MAX=4** — m4u ৫-সারি × ৪-id একসাথে গিয়ে
-//   pixeldrain-এর ১০-req/IP সীমায় আটকে যেত (pd-mirror @৫.৭–৭.১সে); গেট লাগানোর পর m4u **৩.২–৩.৯সে**।
-//   PD_MAX ৩ → sky বেশি কাটা; ৫ → m4u আবার ৮–৯সে; **৪ = সেরা** (৮-টাইটেল: m4u ৬/৮, sky ৫/৮, ৩.৭–৪.৭সে)।
-//   (২) হোস্ট-ভিত্তিক প্রক্সি-পথ **হেজ** (সরাসরি+প্রক্সি একসাথে) — লম্বালম্বি-চেইন m4u-কে ২.৪→৫.৭সে করেছিল।
-//   (৩) `node_modules` snapshot-এ থাকে না ⇒ লোকাল MB-চাইল্ড মরে যায় ("respawn exited"); `npm i --no-save undici jsdom`।
-const V1NOTE_43 = ''; // v1.17.43: **সেটেল-ভিত্তিক কাট** — সময়-ফ্লোর (৪.৬সে) তুলে দিয়ে: nx ছাড়া সব সোর্স সেটেল ⇒
-//   সাথে-সাথে উত্তর; কেউ ঝুললে ৪.৮সে-তে হার্ড-ক্যাপ ($partial)। দ্রুত-টাইটেল দ্রুত, ধীর-টাইটেলে sky/m4u পুরো সময় পায়।
-const V1NOTE_41 = ''; // v1.17.41: প্রক্সি-রেসে **সীমা (একসাথে ৪)** — 1.17.40-এর হোস্ট-ভিত্তিক প্রক্সি-পথ
-//   প্রোডে (যেখানে বেশি হোস্ট ব্লক) প্রতিটি-হপে ৩টি CONNECT-টানেল খুলছিল ⇒ RAM/CPU-স্পাইক আশঙ্কা।
-//   এখন সীমা পেরোলে শুধু সরাসরি-ফল-ই ফেরে (কার্ড কমে না, শুধু IP-বাইপাস-চেষ্টা কমে)। বাকি সব 1.17.40-এর মতো।
-const V1NOTE_40 = ''; // v1.17.40: **m4u/sky/bf — সব-স্ট্রিম, ৪–৫সে-র-ভিতরে** (ইউজার: "m4u, sky, bf 4-5s e sob
-//   stream ase ni dekho, sobai IP flag bypass er jonno condition passed proxy use kore ni"):
-//   মাপা (লোকাল, ৮ টাইটেল): bf ০.৯–৩.৬সে · mm ০.১–৪.৫সে · m4u ২.৪–৪.৩সে · **sky ৪.৮–৭.৭সে ⇒ সবসময় কাটা**।
-//   (১) **sky-এর ২টি সিরিয়াল-অপেক্ষা সমান্তরাল**: workers.dev-ফলব্যাক আগে pd-লুপের পরে `await` হতো
-//       (হাব-প্রতি +১.৪সে) — এখন pd-এর সাথে একসাথে চলে ⇒ sky ৪.৫–৫.৫সে → **৩.৯সে**, কার্ড একটাও কমেনি।
-//   (২) **pixeldrain-প্রোব ক্যাশ + ইন-ফ্লাইট-ডিডিউপ** (id-ভিত্তিক, ৩০-মিনিট): sky-এ একই-id ৯ বার
-//       প্রোব হচ্ছিল। ⚠️ সমান্তরাল-প্রোব **পরীক্ষা-করা-হয়েছে-ও-বাদ**: pixeldrain ১০-req/IP রেট-লিমিটে
-//       sky ৩.৯→৫.৪–৭.৭সে হয়ে যায় — সিরিয়াল+iন-ফ্লাইট-ডিডিউপ-ই সঠিক।
-//   (৩) **m4uText/bfText-এ হোস্ট-ভিত্তিক condition-পাস-প্রক্সি**: যে-হোস্ট আমাদের-IP-এ সরাসরি-ব্লক
-//       (৪০৩/CF) প্রমাণিত, সেটি HOST_PX-এ ৩০-মিনিট মনে থাকে ⇒ পরের-হপে **বেঞ্চ-পাস-প্রক্সি আগে**,
-//       ব্যর্থ-সরাসরি-চেষ্টায় tmo নষ্ট হয় না। সফল-প্রক্সি pxRec-এ স্কোর-বাড়ে (পুল শেখে)।
-//   (৪) **হারভেস্ট-ফ্লোর ৩৬০০→৪৬০০মিসে (cap ৪৯০০)** — sky/m4u-র জন্য; মাপা: ফ্লোর ৪৬০০-এ ৮-টাইটেলে
-//       m4u ৭/৮ · sky ৭/৮ · bf ৮/৮ · mm ৭/৮ উপস্থিত, মোট ৩.৫–৪.৯সে। (৪৩০০-এও প্রায় একই, ৪৮০০-এ একটু বেশি সম্পূর্ণ।)
-const V1NOTE_39 = ''; // v1.17.39: **ভিডি-সোর্স-টাইমিং** (ইউজার: "vidy source er timing dekho … tmdb id"):
-//   মাপা — fetch ৩৬৬–৫০০মিসে (TMDB-id-keyed, শিরোনাম-ম্যাচিং নেই), কিন্তু **প্রোব** ৮৩৪–৩১৯৬মিসে ⇒ আসল খরচ প্রোব।
-//   (১) প্রোব-টাইমআউট/403-426-429 আর "মৃত" নয় — soft (কার্ড-রাখা, সার্ভার-শাস্তি-নেই); আগে একটি ধীর-প্রোব
-//       পুরো সার্ভারের কার্ড হারাত (ok:false ⇒ skip)। ১৬-সার্ভার-ঢেউয়ে ok ৫–৭ → ৬–১০।
-//   (২) master-প্রোব-টাইমআউটে আর autoRows→probeAny চেইন চালানো হয় না (আরও ৩সে নষ্ট হতো)।
-//   (৩) প্রোব-ক্যাপ ৩৫০০→১৮০০মিসে; hedge/pathGet হার্ড ১২৫০০→৫২০০মিসে, বাজেট-টাইমার ৬.৫/৫.৫→৪.৬/৪.৪সে —
-//       কাট-ঘড়ি (≤৪.২সে) পেরোনো টাইমারগুলো ছিল নিছক সকেট-দখল।
-//   (৪) **হারভেস্ট-ফ্লোর ৪১০০→৩৬০০মিসে** (মাপা: sky/m4u ডিফল্ট ৩.৯–৫.৬সে-তে আসে ⇒ ৪.১সে-ও ওদের ধরে না,
-//       শুধু bf/mm-এর ৩.৫সে-দরকার ছিল)। ৮-টাইটেল লোকাল: ৪.১১–৪.২০সে → **৩.৬২–৩.৭০সে**, কার্ড ২৯–৬২ (আগে ২৫–৫৩)।
-const V1NOTE_UNUSED = ''; // v1.17.38: **বীজ-ফাইল থাকলেও নতুন লিস্ট স্ক্র্যাপ হয়** — ধরা পড়া বাগ: `seeded` হলে `cand` কেবল বীজ-তালিকা হতো ⇒ পুরোনো-মৃত-বীজেই চক্র, প্রোডে বেঞ্চ ৮-এ আটকে থাকত। এখন বীজ আগে (২৫সে বাজেট), তারপর নতুন পাবলিক-লিস্টের ১৫০টি প্রার্থী (`NX_FRESH_SAMPLE`); যাচাই-টাইমআউট ছোট (probe ৫→৩.৫সে, token ৬/৭→৪/৫সে) ⇒ প্রতি-মিনিটে বেশি প্রার্থী যাচাই হয়। মাপা (লোকাল, বীজ=১৬০): বেঞ্চ ২০@১২সে → ৩২@৪৮সে, ৬/৬ টাইটেলে MB, ২ মিনিটে মোট ১৬৬-২১৪ API-ডাক। // v1.17.37: **দক্ষতা** (ইউজার: "abar revise die aro efficient bananoo jai kibave … ekadik eksathe korle subida hoto na")। (১) **সীমিত-সমান্তরালতা** (`NX_CONC=20`) — আগে বুটে একসাথে ১৮০ প্রক্সি (প্রতি-প্রক্সি probe+২ ডাক) ⇒ প্ল্যাটফর্ম-চাপ ও দ্রুত blind/403; (২) **বীজ-আগে** — আমাদের-প্রমাণিত exit গুলো সরাসরি token-যাচাইয়েই (probe ধাপ বাদ), দ্রুততম আগে, ২৫সে বাজেট (মৃত-লেজ পুরো পাসকে ৯০সে আটকে রাখত ⇒ চেকার-ঢেউ বন্ধ থাকত); (৩) **চেকার-ঢেউয়ে স্লাইস** — আগে প্রতি ঢেউয়ে পুরো বেঞ্চ (১৬০×৩ ≈ ৪৮০ ডাক) প্রতি ~১০সে, এখন ঢেউয়ে সর্বোচ্চ ৩২টি + প্রতি-exit-গ্যাপ ৬০সে ⇒ মাপা: ~৯০সেকেন্ডে মোট **৪৭টি** API-ডাক (আগে হাজারো); (৪) /health-এ `hits`+`conc` (প্রমাণযোগ্য); (৫) **NXBENCH-গেট**: আগে বেঞ্চ-খালি হলে ৮সে অপেক্ষা করে তবু [] ⇒ পুরো ৮সে আমাদের ৫.১সে-উইন্ডো থেকে খোয়া যেত; এখন ২.৫সে + খালি হলেও একবার চেষ্টা + ১০সে কুলডাউন। মাপা (লোকাল, ঠান্ডা বুট): t≈১০সেকেন্ডেই MB ১৫, উত্তর ৪.১৪সে; ৭টি ভিন্ন টাইটেলে MB ৬–১৭, শিশু-বেঞ্চ ২০–৩৬। // v1.17.32: **MovieBox = সব stream + পুল-বীজ** (ইউজার: "Moviebox sob stream dibe toh, proxy pool use hocche toh, IP flag bypass er jonno")। (১) child-এ কার্ড-ক্যাপ ছিল `slice(0,16)` ⇒ প্রতি টাইটেলে ১৬-এর পরের সব কোয়ালিটি/ভাষা **চুপচাপ বাদ**; এখন `NX_CARD_CAP=40` (পরিমাপ: ক্যাপ-২০০-এ Top Gun Maverick ২২, Oppenheimer ২১, Breaking Bad ১৭ — অর্থাৎ ১৬-ক্যাপ সত্যিই স্ট্রিম কাটছিল)। (২) ক্যাপশন-স্টেপ স্ট্রিম-উত্তর আটকে রাখত ⇒ `NX_CAP_MS=900` রেস (সাব আলাদা `/subtitles` রুটে)। (৩) **পুল-বীজ**: child-এর বেঞ্চ এখন আমাদের প্রমাণিত পুল থেকে `vidy_mb_pool.json` দিয়ে বীজ পায় (`NX_POOL_FILE`) ও নিজের যাচাই-করা বেঞ্চ ওখানেই ফিরিয়ে লেখে (`NX_POOL_OUT`, ৪৫সে-থ্রটল) ⇒ রিস্টার্টেও গরম-বেঞ্চ, পাবলিক-স্ক্র্যাপের ডেটাসেন্টার-রেটলিমিট আর বাধা নয়; `NX_BENCH_MAX=160`, `NX_BOOT_TARGET=120`, `NX_SAMPLE=600`। মাপা (লোকাল, ঠান্ডা): Breaking Bad S1E1 ৪.১৪সে MB ১৬, Shawshank ৩.৭৭সে MB ১৫, GoT S1E1 ৪.১২সে MB ১৬, Interstellar ৩.৫৫সে MB ১৪ — চারটিতেই প্রথম অনুরোধে MB কার্ড। // v1.17.29: **MovieBox সংস্কার** (ইউজার: "MovieBox kono dead file host e kore na — oita hoi tomar data center IP block, addon er khetre S1E1 proxy limitation; tai dead file kono nai, sob stream rekhe, moviebox fast kora jai ni")। (১) **`nxProbeLinks` সম্পূর্ণ বাদ** — প্রমাণ: বাফ-সাইন লিংক আমাদের ডেটাসেন্টার-IP থেকে `426 Forbidden` (১৪-বাইট body) অথচ `t=1792670129` ভবিষ্যৎ-স্ট্যাম্প (=সদ্য-তৈরি) ⇒ ৪২৬ = ঠিকানার-ব্লক, ফাইলের-মৃত্যু নয়। আগে এই ভুল-সংকেতে **সব MB কার্ড ছাঁটা পড়ত** (`[nxdbg] nx:0`) আর `?fresh=1` পুনঃরিজলভ ২২সে খেত। এখন সব লিংকই কার্ড (proxyHeaders-এ Referer/Origin/UA/Cookie অক্ষত — প্লেয়ার নিজের IP দিয়ে টানে)। (২) **nx-এর নিজস্ব কাট-ঘড়ি `NX_FIRST_MS=5100`** — child ৪–৮সে নেয় বলে সাধারণ হারভেস্ট-কাটে (৪.১সে) MB সবসময় কেটে যেত; এখন MB একা ৫.১সে পর্যন্ত সময় পায় (ক্যাশ-হিট ~2ms)। (৩) child **সত্যিই খালি** ফিরলে (S1E1-এ প্রক্সি-সীমা) একবার `?fresh=1` (৯সে) — শুধু শূন্য-ফলে, সাধারণ পথে শূন্য-খরচ। মাপা (লোকাল): Breaking Bad S1E1 ৪.৪৬সে **MB ১৬/৩৮**, S1E2 ৪.১৮সে MB ১৫, Inception ৪.১৬সে MB ১৪, Shawshank ৪.১৩সে MB ১৫/৩১ (নাম `▥ 1080 ▥`, title-এ `⊞ MovieBox ⌗ ভাষা`)। config.test.js সব-সবুজ, selftest ✓, test.js ২০/৪৩ (বেসলাইন)। // v1.17.27: ১.১৭.২৬-এর টিউনিং ঘষামাজা — vidy-কার্ড-অপেক্ষায় ৪.৬সে-ক্যাপ **পরীক্ষা করে বাতিল** (vidy ৪.৩সে-তে ৩০+ কার্ড দেয়; ক্যাপে E9/E12/E14 ১–১০ কার্ডে নেমে গিয়েছিল), হারভেস্ট MIN_WAIT ৪৬৫০ms / পরম ৫৪০০ms, আংশিক-ফল-ক্যাশ ২৫→১২সে। **মাপা (লোকাল, ৬ এপি + ১ মুভি)**: ঠান্ডা ৪.৬৬–৪.৭৫সে, BF কার্ড ২–৫টি প্রতিবারই, উষ্ণ ১ms। // v1.17.26: **বিরতি-পরবর্তী সংস্কার — ভাঙা HLS বাদ + লেটেন্সি** (ইউজার: "Na thik hoi nai, thik na hole ei unssekable file badh daw, jonjat clear koro, revise daw, and Dekho stream fetch e etoh time lagbe keno, 4-5s e howar kotha")। (১) **v1.17.22–25-এর byte-chunk HLS সম্পূর্ণ প্রত্যাহার** (রুট /bfzh/*, BFH হেল্পার, কার্ড-এমিশন) — কারণ প্রমাণিত: ৪MiB টুকরো **Cluster-সীমানায় নয়** (seg167 শুরু `cae0d0fc…` = কোনো EBML এলিমেন্ট-হেডার নয়) ⇒ MatroskaExtractor সেগমেন্টের শুরুতেই ফ্রেমিং হারায় ⇒ প্লে/সিক ভাঙে; বৈধ MKV-HLS চাইলে সেগমেন্ট Cluster-সীমানায় + init-এ Cues (#EXT-X-MAP) লাগবে। কার্ড আগের কাজ-করা ফর্মে (ডাইরেক্ট CDN / `/bfz/` ডি-ফ্রেম রিলে, ২০৬+content-range)। ডিবাগ রুট `/bfz/_rt` ও `[bfh]` ট্রেস সরানো। (২) **লেটেন্সি ৮–৯.৭সে → ৪.২–৪.৭সে**: (ক) vidy-ঢেউ ৬.৫সে জিম্মি করত (`ok=0/16`-ও পূর্ণ বাজেট) ⇒ ধাপে-ধাপে-হারভেস্ট (ok≥3@৩সে, ok≥1@৪.২সে, ok=0@৪সে), (খ) `withSources` আগে vidy-কার্ডের ৩–৪সে খেয়ে তারপর অন্য সোর্স দেখত ⇒ **সব সোর্স-রেস এখন সমান্তরালে শুরু**, ৬+ কার্ড হলে ৪.৬৫সে-তে ও পরম ৫.২সে-তে কাট, (গ) BollyFlix অভ্যন্তরীণ বাজেট ৯.৪→৪.৪সে + সারি-রিজলভ `Promise.race`-এ সময়-বাঁধা (আগে `[bf] cards=4 @8671ms`)। কাটা সোর্স ব্যাকগ্রাউন্ডে শেষ হয়ে ক্যাশে জমে ⇒ পরের ট্যাপে পূর্ণ। (৩) **/stream ফলাফল-ক্যাশ** — একই (পথ+কনফিগ) ২মিন (আংশিক ২৫সে); খালি ফল কখনো ক্যাশ নয়; ডিপ্লয়-মাত্রই অকার্যকর (কী-তে VERSION)। মাপা: ১০টি এপি ঠান্ডা ৪.২–৪.৭সে, উষ্ণ **১ms**; BF কার্ড ৯/১০ এপিতে প্রথম-উত্তরেই; `/bfz/` কার্ডে mid-file `Range` → ২০৬ + সঠিক content-range। config.test.js সব-সবুজ, selftest ✓, test.js ২০/৪৩ (বেসলাইন)। // v1.17.10: **BollyFlix কার্ড আবার রিলে-ফর্মে — ExoPlayer খুলবে, libmpv সিক করবে** (ইউজার: "app e gie deklam play hoi, but ekhon direct libmpv teh play hocche, seek o hocche na, exo player e play e hoi na … Age toh exo teh open hoto, cholto seek hoto na, libmpv e o choltoh, seek o hotoh. .70 er ager version gulo dekho")। **নিদান**: ১.১৭.৪–১.১৭.৯-এ কার্ড ছিল কাঁচা `video-downloads.googleusercontent.com/ADG…` (GU) লিংক — Google-CDN `Range` মানে না (২০০ পুরো ফাইল), তাই ExoPlayer (ProgressiveMediaPeriod) ইনিশিয়ালাইজই করতে পারে না, আর libmpv চালালেও সিক করতে গেলে ০ থেকে পড়তে হয় ⇒ ইউজারের রিপোর্ট হুবহু মিলে যায়। ১.১৭.০ যুগে ভালো চলত **কারণ কার্ড ছিল আমাদের `/bfz/` ডি-ফ্রেম রিলে** (আসল MKV, `206`+`content-range`+`SeekHead/Cues` অক্ষত)। তাই ফেরত আনলাম: (ক) `.mkv.zip` সোর্স ⇒ `/bfz/` ডি-ফ্রেম (O(1) সিক, সেরা), (খ) raw worker (`.mkv?bytes=` বা bare) ⇒ `/bfz/` পাস-থ্রু Range-প্রক্সি, (গ) শুধু GU ছাড়া কিছু না থাকলে ⇒ **লেজি-কার্ড** `/bfz/fid/<fid>/v.mkv` (ক্লিকে ফ্রেশ রিজলভ, zip পেলে ডি-ফ্রেম, নইলে GU আমাদের সার্ভার দিয়ে—কার্ডে কখনোই কাঁচা GU বসে না)। পাশাপাশি দুটি নতুন বাগ সারানো: (১) `bfServeZip`-এ `?bytes=` নেই এমন raw worker-এ `no-raw-size` ৫০২ ⇒ এখন `bfServeGeneric`-এ যায়; (২) আপস্ট্রিম ৪২৯/৫০৩ ব্লিপে একবার রিট্রাই (৩০০ms)। **যাচাই (লোকাল ১.১৭.১০, My Demon)**: E05 / E16 / E14 / E12 = Exo-UA-তে **২০০ + video/x-matroska**, মাঝ-ফাইল `Range` → **২০৬ + সঠিক content-range**, ১৬/১৬ কার্ড; E16-এর একটিমাত্র ৫০২ ছিল আপস্ট্রিম ব্লিপ, রিট্রাইয়ের পর সব ঠিক। selftest ✓, config.test.js সব-সবুজ, test.js ২০/৪৩ (বেসলাইন)। // v1.17.3: **★ EXO-PLAYER সিক-ফিক্স (BollyFlix)** — ইউজার: "Bollyflix — My Demon is seekable in libmpv but not in Exo. Why? If no solution, make Exo exceed its capabilities so it falls back to libmpv. Keep your mind, test, and debug." (ক) **মূল বাগ ধরা পড়ল**: আমাদের নিজের রিলেই `bfPatchSeekHeadNoCues()` SeekHead-এর **SeekID বাইটস নষ্ট করে দিত** (Cues: 0x1c→0x6c, Tags: 0x12→0x68)। ExoPlayer-এর MatroskaExtractor (release-v2, লাইন 743-744) Cues-এর SeekID চিনেই না ⇒ `cuesContentPosition == INDEX_UNSET` ⇒ প্রথম Cluster-এ `extractorOutput.seekMap(new SeekMap.Unseekable(durationUs))` ⇒ ProgressiveMediaPeriod.seekToUs() → `positionUs = seekMap.isSeekable() ? positionUs : 0` ⇒ **প্রতিটা সিক 0:00-এ ফেরত** (libmpv/FFmpeg SeekHead-এর পয়েন্ট উপেক্ষা করে স্ক্যান করে Cues খুঁজে নেয় ⇒ তাই libmpv-তে ঠিক ছিল)। (খ) **ফাইলের SeekHead আসলে সঠিক** (prod worker ফাইল: Cues SeekPosition=1396336531, +segStart(52) = আসল Cues-এর অবস্থান) ⇒ এখন **SeekID আর নষ্ট করা হয় না**; নতুন `bfSeekFix()` হেড পার্স করে ১৬-বাইট প্রোবে Cues-এর অবস্থান যাচাই করে (সঠিক হলে হেড হাত দেওয়া হয় না = mode 'ok'); SeekPosition সত্যিই ভুল হলে (mode 'rewrite') টেল স্ক্যান করে আসল Cues খুঁজে SeekPosition-এর মান একই width-তে ঠিক করে দেয়। (গ) **"ExoPlayer-কে হারানো" নেট**: নতুন `/bfx/<b64>/v.mkv?x=1` রুট — ExoPlayer/Media3-এর চিহ্ন (UA-তে ExoPlayerLib অথবা `Accept-Encoding: identity`) ধরলে **415** দেয় ⇒ প্লেয়ার ইনিশিয়ালাইজ করতে পারে না ⇒ অ্যাপের "auto-switch engine on startup error" (Nuvio/Stremio, ডিফল্ট ON) নিজে থেকেই **libmpv-তে ফলব্যাক** করে (সেটিংসে টগল করা যায়: `cfg.bfexo=0`)। ডাইরেক্ট GU ফাইলে Range নেই ⇒ ExoPlayer-এ সিক কখনোই হবে না, libmpv-তে হয় — তাই ফলব্যাকই সঠিক। সুরক্ষা: পতাকা শুধু তখনই লাগে যখন **একই রেজোলিউশনে রিলে-বিকল্প কার্ড আছে** ⇒ ExoPlayer-এর জন্য সবসময় একটা চালু কার্ড থাকে। (ঘ) রিলে এখন raw worker (.mkv?bytes=N) ফাইলও ডি-ফ্রেম না করে সরাসরি Range-প্রক্সি করতে পারে। **প্রমাণ (prod worker ফাইল, 1,397,048,595 B)**: রিলে-হেডে Cues SeekID = **0x6b (অক্ষত)** ✔; ExoPlayer-এর seek-for-cues রিকোয়েস্ট (bytes 1396336583-) → **206 + `1c 53 bb 6b`** (আসল Cues) ✔; প্রথম CuePoint (CueTime=105, CueClusterPosition=24943 ⇒ abs 24995) → seek-টার্গেট রিকোয়েস্ট → **206 + `1f 43 b6 75`** (আসল Cluster) ✔ ⇒ **ExoPlayer-এ সিক চলবে**। // v1.17.1: **v1.17.0-এর কোল্ড-রিভিউ + মাস-টেস্ট** (ইউজার: "Revise die dekho balo kore, kono problem ase ni, cool mind e time nie khutie dekho, kono logic/typo/method bug ase kina. Kono kisu jate break na hoi. Mass test koro and debug.")। খুঁজে পাওয়া ৯টি বাগ ও সারানো: (১) **`bfResolveFdlToLoc`-এ প্রক্সি-ফলব্যাক unbounded** — ৩টি প্রক্সি × (open+req) ≈ **১৬s** স্টল করত, কলারের বাজেট উড়ে যেত ⇒ এখন **deadline-বাঁধা** (≤৫.২s)। (২) **GU-যাচাইয় ২.৮s ক্যাপ** একটা ভালো কার্ড ফেলে দিত ⇒ প্রাইমারি যাচাই **৩.৬s**। (৩) **`BF_FID_CACHE` ক্যাশ-পলিউশন** — ১১৬৮-অক্ষরের GU-লিংক '206:' কী হিসেবে জমা হড়ত, ফিড-এন্ট্রি বাদ যেত ⇒ এখন ৩০০+ অক্ষরের লিংক ক্যাশে যায় না। (৪) **pending+GU ফলাফল ক্যাশ হতো না** ⇒ প্রতি রিকোয়েস্টে busycdn বারবার হিট (403-এর ঝুঁকি) ⇒ এখন ক্যাশ হয় (GU মরলে zip-fallback ধরে)। (৫) **`bfStartCloudGen`-এ একাধিক pending একই IP-তে** (gdflix ১০ req/IP লিমিট) ⇒ প্রক্সি-তালিকা এখন **রোটেট** হয়। (৬) **`BF_GU_INFLIGHT` রেফ-কাউন্ট** — আগে শেষ ওয়েটার চলে গেলেই এন্ট্রি মুছে যেত ⇒ ডুপ্লিক busycdn হিট। (৭) **লেজি-রুটে অনির্দিষ্ট সময়** (ক্লাউড-জেন ~৪৪s) CF-১০০s ছাড়াতো পারে ⇒ এখন **৪৬s ক্যাপ + 503** (CF-৫০২ নয়)। (৮) **★ সবচেয়ে গুরুত্বপূর্ণ**: আমাদের সার্ভার-IP Google-র rate-limit-এ পড়লে যাচাই ব্যর্থ হয়, কিন্তু **প্লেয়ারের নিজস্ব IP-তে লিংক ঠিক থাকে** ⇒ লেজি-রুটে যাচাই ব্যর্থ হলে **কখনোই কার্ডকে হার্ড-এররে বদলাব না** (মূল লিংকই দেওয়া হয়)। (৯) `fallbackIsZip` আলাদা ফ্ল্যাগ (আগে সবসময় zip ধরা হতো) + zip-ব্রাঞ্চেও pending-তথ্য + লেজি-রুটে পুরনো GU (৮ মিনিট+) রিজলভ। মাস-টেস্ট: My Demon S01E01–E16 = **৫৩/৫৩ কার্ড প্লেবেবল** (সরাসরি GU + রিলে + লেজি), ৫টি সিনেমা = **২১/২১**, রিলে-সিক (মাঝ-ফাইল Range) = 206 + সঠিক `content-range`, config.test.js সব-সবুজ, test.js ২০/৪৩ (বেসলাইন), selftest ✓ // v1.17.0: **BollyFlix সরাসরি (direct) স্ট্রিম — relay আর লাগবে না** (ইউজার: "Ki kortaso, amader kase proxy pool toh asei rate limit bypass er jonno, ar direct stream diba, movie gula Dekho kibave play hoi bollyflix e, series e o toh single EP gulor gdflix link ase")। পরিষ্কার-পরিচয়: (১) **মিসডায়াগনোসিস** — GDFlix-এর cloud-ওয়ার্কার ফাইল **>২GB হলে raw `.mkv`** (সরাসরি, 206-ক্যাপেবল) আর **≤২GB হলে `.mkv.zip`** (zip!) দেয় — তাই সিরিজ-এপিসোড (<2GB) আগে `/bfz/` ডি-ফ্রেম রিলে-এ ফাঁকে যেত, আর Beamup-এর সামনে Range কেটে যাওয়ায়/403-এ খেলতাই হচ্ছিল না। (২) **আসল সমাধান — GDFlix "Instant DL" চেইন**: `/file/<fid>` → `instant.busycdn.xyz/<token>::<hash>?bytes=<size>` → 302 → `fastdl-one.pages.dev/?url=<GU>` → **`video-downloads.googleusercontent.com` = সরাসরি RAW MKV** (`ct: video/mkv`, magic `1a45dfa3`, content-length = আসল ফাইল সাইজ)। zip নেই ⇒ কার্ডে সরাসরি লেখা যায়, কোনো relay নেই। এখন ক্লাউড-পেজ আর এই চেইন **সমান্তরালে** ফেচ হয় (লেটেন্সি বাড়ে না): raw-worker > GU > zip-relay — GU যাচাই না হলে zip-relay-এ ফিরে যায় (ভাঙা কার্ড কখনো নয়)। (৩) **`bfVerify206` এখন 200+`video/mkv` (Google Range-এ মানে না) গ্রহণ করে**, magic দিয়ে যাচাই করে। (৪) **★ আসল ৫০২-র কারণ ধরা পড়ল**: gdflix-এর `POST action=cloud` আসলে **~৯ সেকেন্ড** লাগে, কিন্তু টাইম-আউট ছিল **৪.৫ সেকেন্ড** ⇒ ক্লাউড কখনোই জেনারেট হতো না ⇒ `/bfz/fid/<fid>/v.mkv` লেজি-কার্ড সবসময় **502** ⇒ "My Demon খেলে না"। এখন POST-টাইম-আউট ১৬s, পোল ৩s, আর তালিকা-বানানোর সময়ই **সব** pending-এর জেনারেশন ব্যাকগ্রাউন্ডে চলে ⇒ ক্লিকে লেজি-কার্ড এখন 206 `video/x-matroska` দেয় (হয়তো ২৮s প্রথমবার, পরে তাৎক্ষণিক) অথবা 302 → সরাসরি GU। (৫) **প্রক্সি-পুল ব্যবহার** — `dl.fastdlserver.site` সরাসরি 403 দিলে প্রক্সি-পুলে আবার চেষ্টা (`bfResolveFdlToLoc`) + busycdn-এর জন্যও প্রক্সি-ফলব্যাক (`bfGuFromInstant`)। (৬) `bfResolveGdflixOne`-এ ক্লাউড-পেজ + GU একসাথে, একই fid-এ একবারই busycdn হিট (`BF_GU_INFLIGHT`), ফাইল-পেজ বাজেট ৫৫%। // v1.16.3: (ক) **RareToons ডাব-নাম কার্ডে ঘোষণা** (ইউজার: "raretoons-এ দুই-ধরনের dub, Muse/Crunchyroll — ভাষার পাশে লিখে দাও") — `twrFetch`-এ `rtDubMap()`: পোস্ট-পাতার `<h4>↓ X DUB ↓</h4>` সেকশন-হেডিং + `WatchMultQuality`/`WatchNow` জিপার-লিংক → 302 `/multiquality/?url=<mq_fid>` → রেজলভার-কার্ডের `/hls/<b64>`-এর `mq_fid`-এর সাথে **exact-match**; পিক্সেলড্রেইন-ফাইলনামের `[Muse Dub]`ও পড়া হয়; কার্ডে `⌗ Hindi · Muse Dub`, bingeGroup-এ ডাব-পৃথক। সত্য-প্রমাণ: AoT S01E01 = `Hindi · Muse Dub` / `Hindi 2 · Anime Times Dub` (তৃতীয়টি unmapped → সৎভাবে কোনো ডাব-দাবি নেই)। সাইটে-বানান-দুটোই (`WatchMultQuality`/`WatchMultiQuality`) সমর্থিত। (খ) **কনফিগ-পেজ: Vidy আর কখনোই deselect-অবরোধ** (ইউজার: "I can't deselect vidy source at all") — পুরোনো `guardV` শুধু `nx` দেখত, তাই MovieBox বন্ধ থাকলেই Vidy বন্ধ করা যেত না; এখন সব উৎস স্বাধীনভাবে বন্ধ হয়, শুধু সব-বন্ধ হলে সতর্কতা-টোস্ট; `mobCnt`-এ খালি-তালিকা = ১৬ সার্ভার (আগে "0 servers armed")। (গ) **BollyFlix ভবিষ্যৎ-পোস্ট-স্বয়ংক্রিয়** — wp-json-ইনডেক্সে নতুন পোস্ট না থাকলে সাইটের `/search/<query>` HTML-ফলাফল ফলব্যাক (`bfPick` একই গেটে যাচাই করে)। // v1.16.2: BollyFlix সিরিজ ও মুভি স্ট্রিমিং পূর্ণ সংস্কার — (১) GDFlix `/cloud/<ts>/<fid>` এ `<2GB` এপিসোডের `.mkv.zip?bytes=<rawSize>` (stored DEFLATE Type-0 ৩২KB ব্লক) `O(1)` `/bfz/<b64>/v.mkv` ডি-ফ্রেমার দিয়ে সরাসরি `.mkv` হিসেবে স্ট্রিম; (২) অ-জেনারেটেড `<button id="cloud">` এ পটভূমিতে `POST action=cloud` + `xhr=1` পোলিং + `GET <redirect>` কমিট এবং `/bfz/fid/<fid>/v.mkv` লেজি-রিজলভার; (৩) `pixeldrain.dev` ও `/pack/<packId>` ও `linksmod.top` সমর্থন; (৪) `S01`/`S02` হেডিং, স্ট্যান্ডঅ্যালোন `S05` পোস্ট-টাইটেল, `Anime Series`/`NetFlix Series` ট্যাগ, `fxRows` ডাইভার্স নির্বাচন, অ্যানিমে কন্টিনিউয়াস এপিসোড (`S02E25`), এবং প্রতি-IP ১০-রিকোয়েস্ট/মিনিট স্লাইডিং রেট-লিমিট গার্ড; (৫) IMDb `/stream/` রুটে `findTmdbInfo` ব্যর্থ হলে `nmP` (`suggName`) ফলব্যাক। // v1.15.99: **rousav (`Greek`, `Spanish`, `German` ইত্যাদি) ও `callisto` বহু-ভাষা প্লেব্যাক সংস্কার** — ইউজার: "Hindi, English, Tamil, Telugu runs smoothly, but Greek, Spanish, German etc wasn't though it seems ok now. But check again and revise carefully"। সরাসরি পরিমাপে ৬টি নির্দিষ্ট ত্রুটি ধরা পড়েছে: (১) **Cloudflare `404 cf=HIT` ক্যাশ-পয়জনিং ও `Origin`-উদ্ধার**: `img.rousav.tech`-এ `Range: bytes=0-1023` দিয়ে `.m3u8` প্রোব করলে বা অরিজিন-গ্লিচে Cloudflare সেই `404` কে `cf=HIT (age=94693s)` হিসেবে ক্যাশ করে রাখে (`track_german.m3u8`, `track_spanish.m3u8`, `track_polish/portuguese/tamil/telugu/turkish.m3u8`, এবং `00000.png`); কিন্তু `Origin: https://vidbolt.xyz` (ও ব্যর্থ হলে `Origin: https://r1.vidbolt.xyz`) দিলে নতুন ক্যাশ-কী দিয়ে তাৎক্ষণিক `200 OK` পাওয়া যায়। (২) **প্রোব-কালে প্লেলিস্ট `MM_WC`-তে ক্যাশ না করা**: `/stream`-এ `mmTrkProbe` ও `mmVarProbe` ৭৫–১০০KB প্লেলিস্ট ডাউনলোড করেও ফেলে দিত, ফলে ইউজার কার্ডে চাপলে `/mm/` ও `/mma/`-তে আবার ১.৫–৪.৬ সেকেন্ড লাগত। (৩) **`/mm/`-এ অপ্রয়োজনীয় `vbest` + `mmVarProbe` অপেক্ষা**: `knownExtAud` হলে `/mm/` এখন ০-১ms-এ `mmMasterForm` রিটার্ন করে এবং পটভূমিতে ভিডিও+অডিও উভয় প্লেলিস্ট ও সেগমেন্ট প্রি-ওয়ার্ম করে (`MM_WC_INFLIGHT` ডিডুপসহ)। (৪) **rousav সেগমেন্টগুলো `/mmr/` লুকঅ্যাহেড প্রিফেচ ও রিলেতে যুক্ত করা (`#EXT-X-MAP` `init.mp4` সহ)**: যাতে ইউজার কখনোই ৪–১৬ সেকেন্ডের `cf=MISS` স্টল বা `00000.png` ৪০৪-এ না পড়েন। (৫) **ডুয়াল-স্ট্রিম (`mmMasterForm` ভিডিও+অডিও) লুকঅ্যাহেড সংঘর্ষ ও ছোট সেগমেন্ট ওয়াচডগ**: `bgInflight` ৬→১২ (যাতে অডিও প্রিফেচ ভিডিও প্রিফেচকে বাতিল না করে) এবং `kbps < 110` চেক শুধু `>600KB` সেগমেন্টে `headersAt` থেকে গণনা (যাতে ৪৫–৮৮KB অডিও সেগমেন্ট কখনোই ভুলবশত কিল না হয়)। (৬) **Vidbolt `callisto` (`dash-hls-bridge.johndoes*.workers.dev`) ৪২৯ ও `NAME="Audio"` বাগ**: ৪২৯ ওয়ার্কারগুলো সচল `johndoesdmc`-তে নরমালাইজ এবং `NAME="Audio"` থাকলে সোর্সের আসল ভাষা (`Arabic`, `Hindi`, `English` ইত্যাদি) বসানো। // v1.15.98: **MM প্লেব্যাক বাফারিং ও 'একটু পর পর ইন্টারনেট ছেড়ে দেয়' সমস্যার স্থায়ী সমাধান** — সরাসরি ও প্রড পরিমাপে ৩টি মূল কারণ ধরা পড়েছে: (ক) `contentpublishing.site`-এ প্রতি ~৮-১০ সেগমেন্টে একটি `cf=MISS` কানেকশন অরিজিন-থ্রটলিংয়ে (`২৩–৬৮ KB/s`, ৪৫–৬৯ সেকেন্ড!) আটকে যায় অথবা মাঝপথে (`got=37KB/1360KB`) সকেট বন্ধ করে দেয়; আগে `up.pipe(res)`-এ `'close'` হ্যান্ডলার বা Range-রিজিউম না থাকায় ক্লায়েন্টের সংযোগ ০ KB/s-এ ঝুলে থাকত। (খ) স্ট্রিমিং চলাকালীন প্রতি ৮–১৮ সেকেন্ডে পটভূমির `pxCheckerWave` (৮৪ সকেট) + `mmCheckerWave` (৮৪ সকেট) + `enrichPool` (১২০ সকেট + ৪টি প্রক্সি-তালিকা ডাউনলোড + `fs.writeFileSync`) কন্টেইনারের সিপিইউ ও নেটওয়ার্ক জ্যাম করত। (গ) প্লেয়ার সেগমেন্ট চাওয়ার পর ফেচ শুরু হওয়ায় অরিজিনের ধীরগতি সরাসরি ইউজারের ফোনে পৌঁছাত। সমাধান: (১) **ইন-মেমরি লুকঅ্যাহেড প্রিফেচ (`MMR_MEM`, পরবর্তী ৩টি সেগমেন্ট = ৩০ সেকেন্ড ভিডিও Beamup RAM-এ অগ্রীম লোড)** + **স্ট্যাগার্ড Cloudflare এজ-ওয়ার্মার (`mmWarmEdge`, পরবর্তী ৪..৬ সেগমেন্টে ১-বাইট `Range: bytes=0-0` পাঠিয়ে আগেভাগেই `cf=HIT` করা)** — পরীক্ষায় ২১/২১ সেগমেন্টের ১৯টিই প্লেয়ার চাওয়ার আগে ১০০% RAM-এ প্রস্তুত (`playerWait=0ms`, `cf=HIT` গতি `২৫–৭৫ MB/s`); (২) **স্মার্ট স্টল-রিজিউমিং পাম্প**: কোনো সেগমেন্টে ডেটা-গ্যাপ (`>2.4s`), ধীরগতি (`<110 KB/s`), বা অসম্পূর্ণ ক্লোজ (`received < total`) ঘটলে সাথে সাথে নতুন সকেটে `Range: bytes=${received}-` দিয়ে বাকি অংশ নিরবচ্ছিন্নভাবে জোড়া লাগানো; (৩) **অ্যাক্টিভ-স্ট্রিমিং গার্ড (`MMR_ACTIVE_UNTIL`)**: প্লেব্যাক চলাকালীন পটভূমির প্রক্সি-চেকার ও এনরিচ-ওয়েভ স্থগিত এবং অ্যাসিঙ্ক ফাইল-রাইট। // v1.15.93: (ক) **Movies4u আগের মতোই সরাসরি** — ইউজার: "Movies4u age jemon chilo direct temon e valo chilo, oita oi file er problem ager motoi kore daw"। v1.15.91/92-এর /m4h/ + /m4i/ (init-এ Cues) রাউটিং সরিয়ে মুভি ও সিরিজ দুই পথেই `url: x.url` ফিরিয়ে আনা হলো। /m4h/ ও /m4i/ এন্ডপয়েন্ট দুটো কোডে রয়ে গেছে (অব্যবহৃত) — ভবিষ্যতে প্রয়োজনে সক্রিয় করা যাবে। (খ) **কনফিগ-পেজ: ভাষা-ছাঁকনিতে দেশের-পতাকা ব্যাজ + ওপরে সংক্ষিপ্ত-কোড** — ইউজার: "country er flag tar upore short name"; "Indiar Hindi, Tamil, telugu, malayam joto language ase India er flag er upore short code alada alada"; "Bangladesh er Bangla obossoi attach korba"। ভাষা ১৭ → **৩৯**; ভারতীয় ৬ ভাষা (HIN/TAM/TEL/MAL/KAN/MAR) একই ভারতীয় পতাকা ভাগ করে, কোড আলাদা; বাংলাদেশের বাংলা = BAN (বাংলাদেশ-পতাকা)। আরবি/মাল্টি/অরিজিনাল = নিরপেক্ষ ব্যাজ (কোনো একক দেশের পতাকা নেই)। সব পতাকা **ইনলাইন SVG** (কোনো বাহ্যিক-ছবি/নেটওয়ার্ক নেই — স্যান্ডবক্স-প্রিভিউতেও দেখা যাবে)। সার্ভারে MM_LNAME প্রসারিত (marathi/sindhi/nepali/sinhala/punjabi/gujarati/odia/assamese/bhojpuri) যাতে নতুন কী-গুলো আসলেই ছাঁকনি-কাজ করে। যাচাই: ৩৯/৩৯ বৈধ পতাকা-এসভিজি, কোড সব অনন্য, config.test.js সব-সবুজ //  // v1.15.92: Movies4u **সিক-সংস্কার ৩** (ইউজার: "Na exo teh seek hocche na") — v1.15.91-এর /m4h/ কেন কাজ করেনি: `#EXT-X-MAP` এ ছিল শুধু MKV-হেডার [0,cut) — **Cues ছিল না**। ফলে MatroskaExtractor কোনো সিক-সূচকই পায়নি → আগের মতোই `SeekMap.Unseekable` → প্রতি সিক ০:০০-এ। এখন নতুন `/m4i/`: init = [0,cut) **+ Cues-এর একটি কপি**, আর ক্লাস্টার-অফসেট **অপরিবর্তিত** (ফাইলে কিছুই সরানো হয়নি — তাই অফসেট-সংশোধনের প্রয়োজন নেই)। ExoPlayer init পড়ার সময়েই Cues পেয়ে যায় → প্রথম Cluster-এর **আগেই** সঠিক সিক-মানচিত্র → সিক চলে। Segment-আকারও প্যাচ করা হয় (init-এ Cues যোগ হওয়ায় ঘোষিত আকার বাড়ে)। সুবিধা: সেগমেন্টগুলো `#EXT-X-BYTERANGE`-এ সরাসরি CDN-এ → আমাদের **ভিডিও-ব্যান্ডউইথ শূন্য**, আর v1.15.91-এ ধরা-পড়া প্রান্তিক-প্রক্সির Range-খোঁয়ানো সমস্যা এড়ানো যায়। যাচাই (২ ফাইল): init-এর উপরের-স্তর `SeekHead, Info, Tracks, **Cues**` (init-এ কোনো Cluster নেই), **CuePoint ৬/৬ আসল Cluster-এ পয়েন্ট করে** (HTTP ২০৬ + 0x1F43B675), সেগমেন্ট-রেঞ্জও Cluster-এ শুরু। পাশাপাশি ইউজার-প্রশ্ন "libmpv-এ চালানো যায়?"-এর উত্তর তদন্ত করে জানা গেল: Nuvio-তে প্লেয়ার-ইঞ্জিন **ইউজার-সেটিং** (ExoPlayer / Libmpv / Auto) এবং Auto হলে **কনটেন্ট** দিয়ে ঠিক হয় (-anime→libmpv, HDR/DV→ExoPlayer, বাকি সব→ExoPlayer) — অ্যাডন থেকে `behaviorHints` দিয়ে এটি বদলানো যায় না (প্রমাণ: nuvio.wiki/settings/player + NuvioMobile PR#2192)। তাই সমাধান হলো ExoPlayer-এই সিক চালানো // 
-// v1.15.91-বি: v1.15.91-বি: **প্রক্সি পথ প্রড-এ কাজ করে না** — প্রান্তিক-প্রক্সি Range হেডার খুলে ফেলে (নিদান: `curl -H "Range: bytes=100000-100999"` → `HTTP/2 200` + `x-m4p-rng: none`; HTTP/1.1-তেও একই)। তাই আমাদের সার্ভার দিয়ে প্রক্সি করলে ক্লায়েন্টের কোনো রেঞ্জ-অনুরোধই টিকে না → /m4p/ দিয়ে সিক অসম্ভব। চূড়ান্ত সমাধান **/m4h/**: আমরা শুধু একটি ছোট HLS প্লেলিস্ট দিই, সেগমেন্টগুলো `#EXT-X-BYTERANGE`-এ **সরাসরি CDN-এ** পয়েন্ট করে — ExoPlayer নিজেই CDN-এ রেঞ্জ পাঠায় (সেখানে ২০৬ চলে)। ফলে আমাদের ব্যান্ডউইথ **শূন্য** এবং Range-খোঁয়ানো প্রান্তিক-প্রক্সি কোনো সমস্যা করে না। `#EXT-X-MAP` = MKV-হেডার [0,cut) (Tracks/CodecPrivate), প্রতি সেগমেন্ট = CuePoint-এর Cluster-সীমানা (কী-ফ্রেম → স্বাধীনভাবে ডিকোড-যোগ্য); CuePoint একত্রীকরণ ≈৬ সে/সেগমেন্ট। যাচাই (২ ফাইল): ৮০৩/৭৯৯ সেগমেন্ট, #EXTM3U প্রথম লাইনে, VOD+ENDLIST+MAP; MAP-রেঞ্জ HTTP ২০৬ হুবহু আকার EBML✅ Tracks✅; **সেগমেন্ট-সীমানা ৬/৬ আসল Cluster** (HTTP ২০৬ + 0x1F43B675); `cut + ΣBYTERANGE = ৪৬,২৫৩,৪০৭৮` = সঠিক ফাইল-আকার (কোনো ফাঁক/ওভারল্যাপ নেই)
-// v1.15.91: v1.15.91: দুটি ইউজার-রিপোর্ট — (ক) **Movies4u ExoPlayer-সিক মৃত** ("Movies4u does not work seek when it plays on exo player", libmpv-তে ঠিকই চলে)। মূল কারণ ExoPlayer-এর MatroskaExtractor: `case ID_CLUSTER: if (!sentSeekMap) { if (seekForCuesEnabled && …) seekForCues = true; else extractorOutput.seekMap(new SeekMap.Unseekable(durationUs)); }` — অর্থাৎ **প্রথম Cluster-এ পৌঁছানোর আগেই Cues পড়া না থাকলে** ExoPlayer "অসিক-যোগ্য" ঘোষণা করে, আর ProgressiveMediaPeriod.seekToUs()-এ `positionUs = seekMap.isSeekable() ? positionUs : 0` → **প্রতি সিক ০:০০-এ ফেরত যায়**। Cues সবসময় ফাইলের একদম **শেষে** (পরিমাপ: Cues@18,120,319,734 / 16.88GB) — mpv/FFmpeg তা পড়তে পারে, ExoPlayer পারে না (FLAG_DISABLE_SEEK_FOR_CUES)। মাপকাঠি: যে-সব উৎস ExoPlayer-এ সিক চলে (Multimovies, Miami) সবাই **HLS**; Movies4u-ই একমাত্র প্রগতিশীল-MKV সোর্স — নিদর্শন মিলে গেল। সমাধান (`/m4p/`): Cues-এলিমেন্ট হেডারের পরে, প্রথম Cluster-এর **আগে** সরানো, আর সব CueClusterPosition + delta (নাহলে সিক ভুল অবস্থানে যায়)। Segment-আকার প্যাচ + রেঞ্জ-সচেতন স্ট্রিমিং (prefix / Cues / লেজ—তিন-খণ্ড)। যাচাই (৩টি ফাইল, ০.৪৩/০.৮৬/০.৯৬ GB): উপরের-স্তর `SeekHead, Info, Tracks, **Cues**, Cluster…`; Cues@33146 বনাম প্রথম-Cluster@84656; **CuePoint ১২/১২ আসল Cluster-এ পয়েন্ট করে** (HTTP ২০৬ + 0x1F43B675)। HLS-কার্ড অস্পৃষ্ট (শুধু kind==='file' রূপান্তরিত)। (খ) **Multimovies ভাষা-কার্ড কম দেখানো** ("multimovies has a more lot of audio varients, please show them all") — পরিমাপ: Demon Slayer rousav মাস্টার **১৬** অডিও-ট্র্যাক ঘোষণা করে, **১৩টি জীবিত**; কিন্তু ক্যাপ MM_MAXLANG=৬ / MM_SCANTRK=১২ → মাত্র ৬টি দেখানো হতো (Greek/Italian/Polish/Portuguese/Russian/Tamil/Telugu কখনোই আসত না)। ক্যাপ ৬→২৪, ১২→২৪, ভ্যারিয়েন্ট ২০→৬০। ফল: Demon Slayer ২০→**৫৪** কার্ড/১৭ ভাষা, The Runner ১৮→**৩৬-৩৯**/১২ ভাষা (Kannada/Malayalam/Hungarian/Arabic নতুন)। যাচাই: test.js ২০/৪৩, config.test.js সব-সবুজ, বাংলা=০/১৮২, #EXTM3U প্রথম লাইনে ৯৩/৯৩ //  // v1.15.90: Multimovies **অডিও-ভাষা সংস্কার** (ইউজার: "Eta toh Chinese audio howar Kotha but Hindi audio dei … etar English ta o Hindi audio set Kore, Greek, German e Kono audio nai")। তিনটি স্বতন্ত্র ত্রুটি, প্রতিটি PMT-প্রমাণিত: (ক) **ভাষা-ভিত্তিক মাক্সড ভ্যারিয়েন্ট বাছাই হয় না** — .urlset/CDN ভ্যারিয়েন্ট-নামেই ভাষা এনকোড করে (`index-f3-v1-a1`=हिन्दी, `a2`=English, `a3`=日本語, `a4`=తెలుగు, `a5`=தமிழ்)। প্রমাণ: ৫টি ভ্যারিয়েন্টের AAC-PID(257)-হ্যাশ **৫/৫ ভিন্ন**। কিন্তু আমরা সব কার্ডে একই `a1` পাঠাচ্ছিলাম → প্রতিটি ভাষার কার্ডেই हिन्दी বাজত। নতুন `mmPickVarLang(pl, base, wantH, alang)`: মাস্টারের অডিও-তালিকায় ভাষার ক্রমিক N বের করে `-a1`→`-aN` করে (HTTP ২০০ যাচাইসহ)। (খ) **`#EXT-X-MEDIA` MEDIA-প্লেলিস্টে অর্থহীন** — rousav-এর ভিডিওতে কোনো অডিও নেই (PMT = `[0x1b]`), অডিও আলাদা `track_*.m3u8`-এ; কিন্তু আমরা ইনলাইন MEDIA-প্লেলিস্টে TYPE=AUDIO ট্যাগ লিখছিলাম, যা প্লেয়ার **সম্পূর্ণ উপেক্ষা করে** → নিঃশব্দ। নতুন `mmMasterForm()`: ভিডিও মাক্সড না হলে সঠিক এক-ভ্যারিয়েন্ট MASTER-প্লেলিস্ট (AUDIO="a0" দ্বারা যুক্ত)। (গ) **অডিও-সেগমেন্টে api_key পৌঁছায় না** — track_*.m3u8-এর সেগমেন্ট আপেক্ষিক (`track_czech/00000.png`) আর api_key শুধু প্লেলিস্ট-ইউআরএলে → প্লেয়ারের রিজলভ করা সেগমেন্ট **৪০৪** (পরীক্ষায় ৬/৬ ভাষাতেই)। নতুন `/mma/<b64>/a.m3u8` ইনলাইনার: absolute + keyed সেগমেন্ট (আর প্রয়োজনে Referer-রিলে)। সংশোধিত ভিত্তি: `mmTsHasAudio` ছিল ত্রুটিপূর্ণ — PMT-পিআইডি PAT থেকে না বের করে "যেকোনো PUSI = PMT" ধরত, আর 0x06 (প্রাইভেট-ডেটা) কে অডিও গণ্য করত; তাই অডিওবিহীন rousav-কেও "মাক্সড" দাবি করা হতো। `mmVarProbe` শুধু **প্রথম** সেগমেন্ট দেখত — কিন্তু অনেক উৎসের ০-নম্বর সেগমেন্ট lead-in (PMT `[0x1b,0x0f]`, কিন্তু বাস্তবে কোনো অডিও নেই; The Runner seg 0 বনাম seg 1..10); এখন ৩টি নমুনা। যাচাই: Demon Slayer ৫ ভাষায় ৫/৫ স্বতন্ত্র মাক্সড অডিও; rousav-সব কার্ডে PMT=0xf অডিও (৫-৬/৬ সেগমেন্ট); test.js ২০/৪৩; config.test.js সব-সবুজ; বাংলা=০ //  // v1.15.89: Multimovies **দ্বিতীয় গভীর-নিরীক্ষা** — ইউজার: "video length dekhai 10s, sese hoi abar por theke 10s suru kore … aje maje audio o thake na"। তিনটি স্বতন্ত্র ত্রুটি, প্রতিটি প্রমাণ-সহ: (ক) **#EXTM3U প্রথম লাইনে ছিল না** — HLS-স্পেসিফিকেশনে #EXTM3U অবশ্যই প্রথম লাইন; আমরা মাস্টারের ট্যাগ-ব্লক (TYPE=AUDIO / I-FRAME-STREAM-INF) তার **আগে** জুড়ে দিচ্ছিলাম। পরীক্ষায় ১৬/১৬ MM-কার্ডেই #EXTM3U ৪ নম্বর (Demon Slayer) থেকে ৩৮ নম্বর (The Runner) লাইনে — প্লেয়ার প্লেলিস্ট অগ্রাহ্য/অডিও-ট্র্যাক হারাতো। আগের যাচাইয়ে ধরা পড়েনি কারণ সেখানে শুধু "#EXTM3U আছে কি" দেখা হতো, **কোন লাইনে** তা নয়। নতুন `mmM3UJoin(tags, body)` ট্যাগ-ব্লক #EXTM3U-এর পরে বসায়; `mmMiniBuild`-এর মাস্টার-আউটপুটেও #EXTM3U যোগ (আগে সেটিতে #EXTM3U-ই ছিল না)। (খ) **CDN Referer দাবি করে, প্লেয়ার পাঠায় না** — dd2stliwt0bc.homechefrecipes.sbs (.urlset): Referer ছাড়া **০/২০** ৪০৪, Referer সহ **২০/২০** ২০০; img.rousav.tech Referer ছাড়াই ১০/১০। নতুন `mmNeedsRef(u)` হোস্ট-ভিত্তিক (৩০মিন ক্যাশ) সনাক্তকরণ → প্রয়োজনীয় হোস্টের মিডিয়া আমাদের /mmr/ রিলে দিয়ে (রিলে সবসময় সঠিক Referer যোগ করে), প্রয়োজন না হলে সরাসরি CDN — কোনো অতিরিক্ত ব্যান্ডউইথ-খরচ নেই। যাচাই: Demon Slayer-এর ৪টি .urlset কার্ড রিলে-কৃত, rousav কার্ড ও The Runner সরাসরি। (গ) **বেস৬৪-প্যাডিং ('=') রেগেক্সে ছিল না** → কপি/পেস্টে প্যাডিং যোগ হলে ২০০-এর বদলে ৪০৪ (প্রমাণ: ইউজারের ইউআরএল "…8amE=/mini.m3u8" → ৮/৮ বার ৪০৪; '=' বাদ দিলেই ২০০)। /mm/ ও /mmr/ দুটোতেই '=' এখন বৈধ। যাচাই: ৩৮/৩৮ কার্ডে #EXTM3U প্রথম লাইনে; ENDLIST শেষ লাইনে; রিলে-কৃত সেগমেন্ট ৬/৬ HTTP ২০৬/২০০ video/mp2t মাক্সড-অডিও; অডিও-প্লেলিস্ট HTTP ২০০ (৯৩০ EXTINF); test.js ২০/৪৩ বেসলাইন; config.test.js সব-সবুজ; বাংলা=০ //  // v1.15.88: Multimovies গভীর-নিরীক্ষা + **single-audio সংস্কার** (ইউজার: "Demob slayer infinity castle … fast hls gulo pelam na, the runner e single audio fast hls gulo pelam na, multi audio play problem hoi")। (ক) **নকল কোয়ালিটি-কার্ড বন্ধ**: `woHasAudioGrp` শাখা প্রতি কোয়ালিটিতে একটি করে কার্ড দিত, কিন্তু সবার `url` একই (পুরো মাস্টার) — প্রমাণ: Demon Slayer ১৩১১০৩১-এ ৩টি কার্ড (1080/720/480) যাদের URL **হুবহু অভিন্ন** (`…v51t5m9qymh5_,l,n,h,.urlset/master.txt`)। (খ) **মাল্টি-অডিও সমস্যার মূল**: rousav মাস্টার ১৬-২০টি আলাদা অডিও-ট্র্যাক ঘোষণা করে, কিন্তু প্লেয়ারকে সেগুলো আলাদাভাবে টানতে হয় — আর The Runner-এর track_english/spa/fra/pol/por/tam/tel/tha/tur **৪০৪**; Demon Slayer .urlset-এর ভিডিও-ভ্যারিয়েন্ট আসলে **মাক্সড** (H.264+AAC একই TS-এ — PMT-স্ক্যানে প্রমাণিত)। এখন **প্রতি কোয়ালিটি × প্রতি ভাষা = একটি single-audio কার্ড** (mini + `alang`-পিন: মাস্টারে শুধু ওই একটি অডিও-ট্র্যাক থাকে)। (গ) **প্রোব-ভিত্তিক সততা**: `mmVarProbe` (ভ্যারিয়েন্ট জীবিত + TS-এ অডিও মাক্সড কি — ৪KB রেঞ্জ-ফেচ) ও `mmTrkProbe` (অডিও-ট্র্যাক জীবিত), দুটোতেই **দ্বৈত-নিশ্চিতকরণ** — rousav/CDN-এর 'নোড-লটারি'তে ভাগ্যবান-নোড মিথ্যা-জীবিত দেখায় (প্রমাণ: track_english একবার ২০০, পরের ১৫ বার ৪০৪)। মিথ্যা-মাল্টি-অডিও মাস্টারে আর 'N Audio' দাবি নেই; মাক্সড ভ্যারিয়েন্ট থাকলে সরাসরি সেটিই (দ্রুততম), নইলে সৎ শূন্য। (ঘ) **অন্যান্য**: ডিডুপ-কী'তে `alang` (নাহলে ৬ ভাষা-কার্ড অভিন্ন-কী হয়ে ৫টি বাদ পড়ত — প্রমাণ `[mmvbd] out=6` → `variants=1`); `_lang`-এ ISO-কোড→ইংরেজি-নাম ম্যাপার (`mmLangBlob`) — mml=['hindi'] আগে ০ কার্ড দিত, এখন ৩; MM কার্ড-ক্যাপ ১৬→২০; decodeURIComponent-সহ কোনো মিড-লাইন কমেন্ট নেই। যাচাই: test.js ২০/৪৩ (বেসলাইন), config.test.js সব-সবুজ, বাংলা=০, Demon Slayer ২০ কার্ড (হিন্দি/ইংলিশ/জাপানি/তেলুগু/তামিল × ১০৮০/৭২০/৪৮০), The Runner ০→৬ (চেক/জার্মান/হিন্দি/হাঙ্গেরিয়ান/ইতালিয়ান/জাপানি — সব জীবিত), প্রতি কার্ডে অডিও-ট্র্যাক=১, সেগমেন্ট HTTP ২০৬ video/mp2t মাক্সড-অডিও //  // v1.15.87: স্কাইমুভিজ-সাইট গভীর-নিরীক্ষা + স্কোরার-মেরামত। (ক) **'/movie/'-প্রিফিক্স-বাগ (বড়)**: skyStreams-এ posts = "/movie/Slug-…", কিন্তু স্কোরার সরাসরি nrm(p) করত → n = "movie jaws 1975 …" → `n === Tn` ও `n.startsWith(Tn+' ')` দুটোই **মৃত কোড** (n কখনোই টাইটেল দিয়ে শুরু হয় না)। বহু-শব্দ-টাইটেল বেঁচেছিল শুধু `n.includes(' '+Tn+' ')` (১১০) শাখায়; **এক-শব্দ-টাইটেলের (Jaws/Rocky/Alien/Chernobyl/Lucifer) কোনো শাখাই থাকত না → sc=0 → সব সময় ০ কার্ড**। প্রমাণ: Jaws(৫৭৮) → no-match posts=6 (সাইটে ৪× Jaws-1975 থেকেও); এখন ১× Jaws.1975 720p, Rocky(১৩৬৬) ০→৪ (Rocky.1976.*), Alien(৩৪৮) ০→৪ (Alien.1979.*)। (খ) **বছর-রেজেক্সে 19xx** (আগে শুধু 20xx) — Godfather-সার্চে Part II(1974)/Part III(1990)-এর বছর-যাচাই-ই হত না; এখন সঠিক ১৯৭২ +৪০, ভুল ১৯৭৪/১৯৯০ −৩০। সিরিজে বছর-দণ্ড **নেই** (প্রমাণ: স্লাগের বছর = সিজন-বছর — Breaking Bad S01=(2008)…S05=(2012), first_air_date নয়)। (গ) **এক-শব্দ-টাইটেলে দ্বৈত-নিশ্চিতকরণ** (প্রিফিক্স-মিল এখন সক্রিয়, তাই ভুল-টাইটেল-ঝুঁকি নতুন) — টাইটেলের ঠিক-পরের টোকেন হতে হবে ৪-অঙ্কের-বছর | সিজন-চিহ্ন | রেজোলিউশন | স্ট্রিং-শেষ, **এবং** মুভি=বছর-মিল / সিরিজ=সিজন-মিল। প্রমাণ (পরের-টোকেন): সঠিক → Jaws→1975, Alien→1979, Rocky→1976, Chernobyl→2019, Lucifer→2016/2017/2018; ভুল → Dark→"fantasies"(Dark-Fantasies-2010), Rocky→"handsome"/"mental", Alien→"predator", Jaws→"3d"(Jaws-3D-1983)। ফল: Dark S01E01 আগে দিত **ভুল** Dark.Hole.S01.COMPLETE → এখন ০ (সৎ শূন্য)। (ঘ) decodeURIComponent try/catch (lone '%'-স্লাগে URIError → সোর্স-মৃত্যু ঠেকানো)। পরীক্ষিত: test.js ২০/৪৩ (বেসলাইন), config.test.js সব-সবুজ, স্বাধীনতা-ম্যাট্রিক্স v1.15.86-এর সাথে হুবহু মিল (ডিফল্ট Sky[1080,720,720,480]/M4u[2160,1080,1080,720,720,720]; sky=0→Sky[]; skyr=720→Sky[720,720,480]; m4ur=720→M4u[720,720,480,720]; m4u=0→M4u[]; Pengu=0) //  // v1.15.86: (ক) **Pengu-সোর্স সম্পূর্ণ সরানো** (ইউজার: "No pengu please") — penguStreams/pengResolve/PENGU_BASE/PENGU_CFG কোড-থেকেই মুছে ফেলা, সাথে cfg-কী peng/pengr/pengq/pengl, কনফিগ-পেজের Pengu-কার্ড ও UNIFY_SRV-এন্ট্রি। (খ) **Sky Movies = আসল SkymoviesHD, এখন সম্পূর্ণ স্বাধীন সোর্স** — নিজস্ব মাস্টার-সুইচ (sky), নিজস্ব রেজো-ক্যাপ (skyr), নিজস্ব কোয়ালিটি/ভাষা-ফিল্টার (skyq/skyl), নিজস্ব bingeGroup 'sky|'। আগে Sky-কে Pengu-সুইচ ও **m4ur** (মুভিজ4ইউ-এর সেটিং) দিয়ে চালানো হত — এবং skyStreams-এর bingeGroup ছিল 'peng|' (পেঙ্গু-এর সাথে হুবহু একই), ফলে স্কাই-কার্ড 'Pengu' লেবেল পেত। প্রমাণ: sky=0 → শুধু স্কাই বন্ধ; skyr=720 → শুধু স্কাই ক্যাপ (মুভিজ4ইউ-এর 2160 অক্ষুণ্ণ); m4ur=720 → শুধু মুভিজ4ইউ ক্যাপ (স্কাই-এর 1080 অক্ষুণ্ণ)। (গ) **SkymoviesHD ডোমেইন-আপডেটার** — সাইট বারবার ডোমেইন বদলায়; ঘোষক-পাতা skybap.site (প্রমাণিত: সেখান থেকে new1.skymovieshd.clinic লিংক) থেকে প্রার্থী-ডোমেইন নিয়ে **যাচাই** (search.php + /movie/*.html) করে SKY_BASE বসানো হয়; বুটে + প্রতি-৬ঘণ্টায় রিফ্রেশ, সার্চ-ব্যর্থ হলে জোর-রিফ্রেশ-পুনঃচেষ্টা। যাচাই বাধ্যতামূলক — ঘোষক-পাতার টেক্সটে পুরনো মৃত ডোমেইন (skymovieshd.in/.com) থাকে, সেগুলো সঠিকভাবে বাতিল হয় (প্রমাণিত)  // v1.15.85: (ক) কার্ড-টেক্সট থেকে বাংলা সম্পূর্ণ সরানো — "ⓘ সম্পূর্ণ সিজন (এক-ফাইলে) — Ep 1 থেকে শুরু" → "ⓘ Full season in one file — starts at Ep 1" (Movies4u/Sky/unifyCards — ৩ জায়গা)। (খ) Sky-মিরর-ডুপ্লিকেট বন্ধ: একই হাবে pixeldrain যে-রেজো দিয়েছে, সেই রেজোতে signed-S3/workers-মিরর আর ঢোকে না। প্রমাণ: Shawshank-এ ৬ কার্ডের ২ জোড়া ছিল **হুবহু একই ফাইল** (pd ২.৬১GB = S3 ২.৬১GB, ৪৮০-তেও তাই) — অথচ ৬টির কার্ড-টেক্সট অভিন্ন, ব্যবহারকারী পার্থক্য বুঝতেই পারত না → ৬→৪। (গ) Sky-সার্চ/স্কোরার-এ অ্যাপোস্ট্রোফি-স্বাভাবিকীকরণ: "Schindler's List" সার্চে ০ পোস্ট, "Schindlers List"-এ ১ — অ্যাপোস্ট্রোফি সার্চ ভেঙে দিত; স্কোরারেও অতিরিক্ত-টোকেন-দণ্ডে স্কোর ৩৩ (<৬০, বাতিল) → এখন ১২০ (মিল)। (ঘ) S3/ফলব্যাক-রেজো এখন স্লাগ-লেবেল নয়, আসল ফাইলনাম থেকে — প্রমাণ: Godfather-স্লাগ "720p" কিন্তু ফাইল 1080p/৩.৪২GB (আগে 720 ভুল-লেবেল)  // v1.15.84: workers.dev আর বাদ নয় (পরিমাপিত — সিক-যোগ্য)। প্রমাণ: সরাসরি-ফাইল workers.dev-এ মাঝ-রেঞ্জে HTTP 206, content-type video/x-matroska, ১৭.৫/২৪.৮ GB; টোকেন t=0/60/180/360/600s-এ বহাল। নিরাপত্তা: .m3u8 বাদ (সেকেন্ডেই 404), text/*-কনটেন্ট-টাইপ বাতিল, শুধু মিডিয়া-এক্সটেনশন-যুক্ত ফাইলনাম, রেজো কেবল পরিচিত-সিঁড়ি থেকে (ভুল-লেবেল-নিষিদ্ধ), অন্তর্বর্তী 403-এ একবার পুনঃচেষ্টা। ফল: Sikandar-2025-এ 0→2×2160 (আগে সর্বোচ্চ 1080)  // v1.15.83: সিজন-প্যাক-ফলব্যাক (হুবহু SxxExx-মিল-থাকলে সেটাই; না-থাকলে সিজন-নিশ্চিত 'S01…' প্যাক — লেবেলে "· S1 Pack" + "ⓘ সম্পূর্ণ সিজন (এক-ফাইলে) — Ep 1 থেকে শুরু")। প্রমাণ: Kon Yashwant Pansare (2026) S01 শুধু-প্যাক, 2160p-কপিতে pixeldrain×2+signed-S3×2 (206, সিক-যোগ্য) — আগে হুবহু-শর্তে সম্পূর্ণ বাতিল হত। ভুল-সিজন কখনো নয় (ssn !== SE → বাতিল; S02E01-এ S01-প্যাক যায় না — পরীক্ষিত)  // v1.15.82: Sky + Movies4u সিরিজ-পথ (হাবক্লাউড-পাতার-শিরোনামে SxxExx মিল — প্রতি-এপিসোড; ভুল-এপিসোড-নিষিদ্ধ, সিজন-জিপ-বাদ) + 4K (মৃত-S3/FSL-শাখা-জীবিত → 2160p-কার্ড; ভুল-h4-লেবেলে 4K-মিরর-বাতিল-হত) + hits[0]-অন্ধ-গ্রহণ-বন্ধ (বছর-সচেতন m4uPick — Superman-২০২৫-এ hits[0] ছিল Superman-১৯৭৮ = ভুল-টাইটেল) + m4ur/mmr-ক্যাপে 2160  // কনফিগ-পেজ-বাগ-মেরামত (৫-ট্যাব): সার্ভার-টাইল-বুটে-রিড্র, "None"=ফ্লিট-বন্ধ (খালি=সব-চুক্তি), Reset-এ-চিপ-রিড্র, flab-<em>-আক্ষরিক-লেখা, Jump-টগল+লেবেল, Sky-প্রিভিউ-m4ur-লিক, rtsrv-দুটোই-বাদ-সম্মান // v1.15.80: RT-দ্বিতীয়-সার্ভার (WN/pixeldrain)-পুনরুদ্ধার: é-ডিঅ্যাকসেন্ট+রেস-মার্জ+PD-inline+per-সার্ভার-টগল (rtsrv)
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36';
 const VIDY_REFERER = 'https://www.vidy.st/';
 const API = 'https://api.wecollege.net';
@@ -743,49 +704,22 @@ async function mmReelCheck(v1, vLeft) { // v1.15.97+99: স্ট্রিমি
 function mmRousav(u) { // the vidbolt-orion host — direct-link + reel rules apply only here (user directive)
   try { return /(^|\.)rousav\.tech$/i.test(new URL(u).hostname); } catch { return false; }
 }
-async function mmProbeImg(u) {
-  return false; // Unknown; never fetch a video segment to classify it. // image verdict by MAGIC BYTES, not extension — one tiny ranged fetch (v1.15.35: .png-named segments on orion/rousav are REAL MPEG-TS; the v1.15.34 extension rule blocked genuine video)
-  try {
-    const r = await fetch(u, { headers: { 'User-Agent': UA, Referer: VB_REF, Range: 'bytes=0-63' }, signal: AbortSignal.timeout(6000) });
-    const b = Buffer.from(await r.arrayBuffer());
-    if (b.length >= 4 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47) return true; // PNG
-    if (b.length >= 3 && b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return true; // JPEG
-    if (b.length >= 3 && b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return true; // GIF
-    if (b.length >= 12 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return true; // WEBP
-    if (b.length >= 12 && b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70) { const f = b.subarray(8, 12).toString('latin1'); return f.indexOf('avif') >= 0 || f.indexOf('heic') >= 0; } // ISOBMFF
-    return false; // MPEG-TS (0x47), MP4, anything else — real media
-  } catch { return false; }
+async function mmProbeImg(_u) {
+  return false; // Unknown; never fetch a video segment to classify it.
 }
 // ★★ v1.27.7: **Multimovies-এর ভিডিও-বাইট আর আমাদের দিয়ে যাবে না** (ইউজার: "jader jader eirokom implant
 //   kora jay"). আগে `/mmr/` রিলে সব সেগমেন্ট নিজের ভিতর দিয়ে টানত ⇒ আমাদের ব্যান্ডউইথ/লেটেন্সি।
-//   মাপা: rousav সেগমেন্ট সাধারণ UA দিয়েই **২০৬ video/mp2t** দেয় (অতিরিক্ত `&vu=` সহও)।
-//   তবু অন্ধ-বিশ্বাস নয় — প্লেয়ারের মতো ১টি Range-প্রোব (১KB) করে **তবেই** সরাসরি পাঠাই, নইলে
-//   আগের রিলে-পথ। সিদ্ধান্ত প্রতি origin-এ ৫ মিনিট ক্যাশ।
 const MM_DIRECT = process.env.MMDIRECT !== '0';
-const MM_DCHK = new Map();      // origin → {ts, ok}
 async function mmDirectOK(u) {
   // Known Referer-gated CDN segments must not be sent directly to players
   // that drop headers on nested requests. Decide without a network probe.
+  if (!MM_DIRECT) return false;
   try {
     const x = new URL(String(u || ''));
     if (!/^https?:$/.test(x.protocol)) return false;
     if (/(?:^|\.)(?:homechefrecipes\.sbs|contentpublishing\.site)$/i.test(x.hostname) || /\.urlset\//i.test(x.pathname)) return false;
     return true;
   } catch { return false; }
-  if (!MM_DIRECT) return false;
-  let o = ''; try { o = new URL(u).origin; } catch (e) { return false; }
-  const c = MM_DCHK.get(o);
-  if (c && Date.now() - c.ts < 5 * 60e3) return c.ok;
-  let ok = false;
-  try {
-    const r = await fetch(u, { headers: { 'User-Agent': UA, 'Accept': '*/*', Range: 'bytes=0-1023', 'Referer': WO_REF }, signal: AbortSignal.timeout(3500) }); // v1.34.31: Referer ছাড়া প্রোব করায় Referer-গেটেড CDN (videodexvino) সবসময় ফেল → চিরকাল রিলে ছিল; কার্ডে যে Referer যায় তা-ই দিয়ে মাপি
-    const ct = String(r.headers.get('content-type') || '');
-    ok = (r.status === 206 || r.status === 200) && !/text\/html/i.test(ct) && ct.length > 0;
-    try { r.body && r.body.cancel && r.body.cancel(); } catch (e) { }
-  } catch (e) { ok = false; }
-  MM_DCHK.set(o, { ts: Date.now(), ok: ok });
-  if (DBG) console.error('[mmdir] ' + o + ' ⇒ ' + (ok ? 'direct' : 'relay'));
-  return ok;
 }
 function mmPut(map, k, v) { if (map.size > 300) _shrink(map, 0.5); map.set(k, { ts: Date.now(), v }); }
 function mmGet(map, k, ttl) { const e = map.get(k); return e && (Date.now() - e.ts) < ttl ? e.v : null; }
@@ -1259,20 +1193,26 @@ function proxiedGet(px, url, timeoutMs, hdrs, tag, wantBuf) {   // v1.34.98: wan
     const ci = px.indexOf(':');
     const phost = px.slice(0, ci), pport = Number(px.slice(ci + 1)) || 8080;
     const sock = net.connect({ host: phost, port: pport });
-    let tl = null;
-    const hardTo = setTimeout(() => { try { if (tl) tl.destroy(); } catch (e2) {} try { sock.destroy(); } catch (e2) {} reject(new Error('proxy-timeout')); }, timeoutMs);
-    const bail = e => { clearTimeout(hardTo); try { if (tl) tl.destroy(); } catch (e2) {} try { sock.destroy(); } catch (e2) {} reject(e); };
+    try { sock.setNoDelay(true); } catch (e0) { }
+    let tl = null, settled = false;
+    const hardTo = setTimeout(() => { if (settled) return; settled = true; try { if (tl) tl.destroy(); } catch (e2) {} try { sock.destroy(); } catch (e2) {} reject(new Error('proxy-timeout')); }, timeoutMs);
+    const bail = e => { if (settled) return; settled = true; clearTimeout(hardTo); try { if (tl) tl.destroy(); } catch (e2) {} try { sock.destroy(); } catch (e2) {} reject(e); };
     sock.once('error', bail);
     sock.once('connect', () => sock.write('CONNECT ' + u.host + ':443 HTTP/1.1\r\nHost: ' + u.host + ':443\r\n\r\n'));
     let buf = Buffer.alloc(0);
     const onData = d => {
+      if (settled) return;
       buf = Buffer.concat([buf, d]);
       const i = buf.indexOf('\r\n\r\n');
       if (i < 0) return;
       sock.removeListener('data', onData);
       const head = buf.slice(0, i).toString('latin1');
       if (!/^HTTP\/1\.[01] 200/.test(head)) return bail(new Error('proxy-refused'));
-      tl = tls.connect({ socket: sock, servername: u.hostname, rejectUnauthorized: false, secureContext: SHARED_TLS_CTX }, () => {
+      const _prevSess = tlsSessGet(u.hostname);
+      const _tlsOpts = { socket: sock, servername: u.hostname, rejectUnauthorized: false, secureContext: SHARED_TLS_CTX };
+      if (_prevSess) _tlsOpts.session = _prevSess;
+      tl = tls.connect(_tlsOpts, () => {
+        if (settled) { try { tl.destroy(); } catch (e2) {} return; }
         let _hx = 'GET ' + (u.pathname + u.search) + ' HTTP/1.1\r\nHost: ' + u.hostname + '\r\nUser-Agent: ' + UA + '\r\nAccept: */*\r\nConnection: close\r\n';
         if (u.hostname === 'api.wecollege.net') { _hx += 'Referer: ' + VIDY_REFERER + '\r\nOrigin: https://www.vidy.st\r\n'; }
         if (hdrs) for (const hk of Object.keys(hdrs)) _hx += hk + ': ' + hdrs[hk] + '\r\n';
@@ -1281,6 +1221,7 @@ function proxiedGet(px, url, timeoutMs, hdrs, tag, wantBuf) {   // v1.34.98: wan
         let headTxt = '';
         let hdrDone = false;
         tl.on('data', d2 => {
+          if (settled) return;
           if (!hdrDone) { // হেডার-দুই-রেকর্ডে-ভাগ-হলেও-ঠিক (আগে: !headTxt-চেকে ২য়-অংশ-বডিতে-গুলে-যেত)
             headTxt += d2.toString('latin1');
             const j = headTxt.indexOf('\r\n\r\n');
@@ -1293,17 +1234,20 @@ function proxiedGet(px, url, timeoutMs, hdrs, tag, wantBuf) {   // v1.34.98: wan
           chunks.push(d2);
         });
         tl.on('close', () => {
+          if (settled) return;
           clearTimeout(hardTo);
           const raw = Buffer.concat(chunks);
           const rawB = (/chunked/i.test(headTxt) ? dechunk(raw) : raw);
           const body = rawB.toString('utf8');   // v1.34.98
           const code = parseInt((headTxt.split('\r\n')[0] || '').split(' ')[1] || '0', 10);
-          if (code === 429) return reject(Object.assign(new Error('rate_limited'), { code: 429 }));
+          if (code === 429) { settled = true; return reject(Object.assign(new Error('rate_limited'), { code: 429 })); }
           if (code !== 200 && code !== 204) return bail(new Error('http_' + code)); // v1.15.0: ২০৪-ও-সাফল্য (generate_204-প্রোব-টার্গেট)
+          settled = true;
           resolve(wantBuf ? rawB : body);   // v1.34.98
         });
       });
-      tl.once('error', bail);
+      tl.once('session', s2 => tlsSessPut(u.hostname, s2));
+      tl.once('error', e => { if (_prevSess) tlsSessDrop(u.hostname); bail(e); });
     };
     sock.on('data', onData);
   });
@@ -1359,8 +1303,19 @@ function ptunLive(px) {
   // A tunnel that has already carried a request is therefore only reused within the same session (<=3 s);
   // a fresh pre-flight tunnel (never used) may wait the full PXTTL.
   const ttl = t.used ? Number(process.env.PXTTS || 3000) : Number(process.env.PXTTL || 45000);
-  if (!t.s || t.s.destroyed || !t.s.writable || Date.now() - t.ts > ttl) { ptunDrop(px); return null; }
+  if (!t.s || t.s.destroyed || !t.s.writable || Date.now() - t.ts > ttl) { ptunDrop(px, t); return null; }
   return t;
+}
+function ptunPark(px, ent) {
+  if (!ent || !ent.s || ent.s.destroyed) return null;
+  const cur = ptunLive(px);
+  if (cur && cur !== ent) {
+    if (!cur.busy) { ptunDrop(px, cur); PTUN.set(px, ent); return ent; }
+    try { ent.s.destroy(); } catch (e) {}
+    return cur;
+  }
+  PTUN.set(px, ent);
+  return ent;
 }
 function ptunOpen(px, tmo) { // CONNECT+TLS — vidy-কোটা-শূন্য লাইভনেস-পরীক্ষা
   return new Promise((resolve, reject) => {
@@ -1379,18 +1334,23 @@ function ptunOpen(px, tmo) { // CONNECT+TLS — vidy-কোটা-শূন্�
     sock.once('connect', () => sock.write('CONNECT ' + APIH + ':443 HTTP/1.1\r\nHost: ' + APIH + ':443\r\n\r\n'));
     let buf = Buffer.alloc(0);
     const onD = d => {
+      if (done) return;
       buf = Buffer.concat([buf, d]);
       const i = buf.indexOf('\r\n\r\n'); if (i < 0) return;
       sock.removeListener('data', onD);
       if (!/^HTTP\/1\.[01] 200/.test(buf.slice(0, i).toString('latin1'))) return fin(new Error('tun-refused'));
-      const tl = tls.connect({ socket: sock, servername: APIH, rejectUnauthorized: false, secureContext: SHARED_TLS_CTX }, () => {
+      const _prevSess = tlsSessGet(APIH);
+      const _tlsOpts = { socket: sock, servername: APIH, rejectUnauthorized: false, secureContext: SHARED_TLS_CTX };
+      if (_prevSess) _tlsOpts.session = _prevSess;
+      const tl = tls.connect(_tlsOpts, () => {
         if (done) { try { tl.destroy(); } catch (e) { } return; }
         try { tl.setKeepAlive(true, 15000); } catch (e) { }
         tl.once('error', () => { const cur = PTUN.get(px); if (cur && cur.s === tl) PTUN.delete(px); try { tl.destroy(); } catch (e) { } });
         TST.open++; TST.ok++;
         fin(null, { s: tl, ts: Date.now(), busy: false, ms: Date.now() - t0, hm: {} });
       });
-      tl.once('error', () => fin(new Error('tun-tls')));
+      tl.once('session', s2 => tlsSessPut(APIH, s2));
+      tl.once('error', () => { if (_prevSess) tlsSessDrop(APIH); fin(new Error('tun-tls')); });
     };
     sock.on('data', onD);
   });
@@ -1424,7 +1384,7 @@ function ptunReq(ent, url, tmo, hdrs, firstTmo) { // এক টানেলে �
       const code = parseInt((head.split(' ')[1] || '0'), 10);
       let bodyOk = false;
       if (code === 204 || code === 304) bodyOk = true;
-      else if (/chunked/i.test(hm['transfer-encoding'] || '')) bodyOk = Buffer.from('\r\n0\r\n\r\n').compare(buf.slice(-7)) === 0 || buf.indexOf(Buffer.from('\r\n0\r\n\r\n')) >= 0;
+      else if (/chunked/i.test(hm['transfer-encoding'] || '')) bodyOk = /(?:^|\r\n)0\r\n(?:[\s\S]*?\r\n)?\r\n$/.test(buf.subarray(Math.max(0, buf.length - 512)).toString('latin1'));
       else if (hm['content-length'] != null) bodyOk = buf.length >= Number(hm['content-length']);
       else bodyOk = true;
       if (!bodyOk) return;
@@ -1502,14 +1462,15 @@ async function tunWarm(n) { // টানেল-ব্যাংক ভরা — 
     let live = 0; for (const px of PTUN.keys()) if (ptunLive(px)) live++;
     const need = Math.min(n || 8, Math.max(0, cap - live));
     if (need <= 0) return;
-    const cands = [...VIDY_OK.keys()].filter(px => !ptunLive(px) && ptunAllowed(px) && !VPX_BUSY.get(px))
-      .sort((a, b) => tunRank(a) - tunRank(b)).slice(0, need);
+    const cands = spreadSubnets([...VIDY_OK.keys()].filter(px => !VIDY_DROP.has(px) && !snBanned(px) && !ptunLive(px) && ptunAllowed(px) && !VPX_BUSY.get(px) && vpxLeft(px) >= 2)
+      .sort((a, b) => tunRank(a) - tunRank(b))).slice(0, need);
+    if (!cands.length) return;
     let i = 0, _ok = 0, _bad = 0;
     await Promise.all(Array.from({ length: Math.min(Number(process.env.PXTWC || 6), Math.max(1, cands.length)) }, async () => {
       while (i < cands.length) {
         const px = cands[i++];
-        try { const e = await ptunOpen(px, Number(process.env.PXTWTO || 3500)); if (!PTUN.has(px)) { PTUN.set(px, e); _ok++; } else { try { e.s.destroy(); } catch (_) {} } }
-        catch (err) { if (!/sock-gate/.test(String(err && err.message))) { TST.dead++; ptunConnectFailCool(px); _bad++; } }
+        try { const e = await ptunOpen(px, Number(process.env.PXTWTO || 5000)); if (ptunPark(px, e) === e) _ok++; }
+        catch (err) { if (!/sock-gate/.test(String(err && err.message)) && !ptunLive(px)) { TST.dead++; ptunConnectFailCool(px, err && err.message); _bad++; } }
       }
     }));
     if (DBG && (_ok || _bad)) console.error('[tunwarm] ok=' + _ok + ' dead=' + _bad + ' live=' + PTUN.size);
@@ -1842,16 +1803,18 @@ setInterval(() => {
 // ★ v1.17.54 পরিমার্জিত (লগ-প্রমাণ): vidy **সিড আর sources একই IP থেকে** চায় —
 //   ভিন্ন-নোডে সোর্স কল করলে `http_401` / `decrypt failed: bad seed or tampered payload`।
 //   তাই race হয় **নোড-সেশনে**: প্রতি নোডে (১) seed, (২) sources — দুটোই সেই IP দিয়ে; প্রথম সম্পূর্ণ-সফল সেশন জেতে।
-const SEED_PX = new Map(); // px:mediaId -> {seed,ts} — ★ একই প্রক্সি-IP-তে একই মিডিয়ার সিড ২৫সে পুনঃব্যবহার (কোটা বাঁচে)
+const SEED_PX = new Map(); // ip:mediaId -> {seed,ts} — ★ একই প্রক্সি-IP-তে একই মিডিয়ার সিড ২৫সে পুনঃব্যবহার (কোটা বাঁচে)
 const SEED_INFLIGHT = new Map();
 function seedViaPx(px, tmdbId, tmo) {
-  const key = px + ":" + tmdbId;
+  const _sk = typeof vpxKey === 'function' ? vpxKey(px) : (px && px.indexOf(':') > 0 ? px.slice(0, px.indexOf(':')) : px);
+  const key = _sk + ":" + tmdbId;
   if (SEED_INFLIGHT.has(key)) return SEED_INFLIGHT.get(key);
-  const p = seedViaPxRaw(px, tmdbId, tmo).finally(() => { if (SEED_INFLIGHT.get(key) === p) SEED_INFLIGHT.delete(key); });
+  const p = seedViaPxRaw(px, tmdbId, tmo, _sk).finally(() => { if (SEED_INFLIGHT.get(key) === p) SEED_INFLIGHT.delete(key); });
   SEED_INFLIGHT.set(key, p); return p;
 }
-async function seedViaPxRaw(px, tmdbId, tmo) {
-  const ck = px + ':' + tmdbId, hit = SEED_PX.get(ck);
+async function seedViaPxRaw(px, tmdbId, tmo, _skOpt) {
+  const _sk = _skOpt || (typeof vpxKey === 'function' ? vpxKey(px) : (px && px.indexOf(':') > 0 ? px.slice(0, px.indexOf(':')) : px));
+  const ck = _sk + ':' + tmdbId, hit = SEED_PX.get(ck) || SEED_PX.get(px + ':' + tmdbId);
   if (hit && Date.now() - hit.ts < 25000) return hit.seed;
   vpxCharge(px, 1); vpxSeedCharge(px);
   const b = await proxiedGet(px, API + '/seed?mediaId=' + tmdbId, tmo || 6000);
@@ -1893,13 +1856,17 @@ function vidySessionP(px, o, tmo) {
         if (!first) throw e2;
         if (e2 && typeof e2 === 'object') e2.__seedOk = 1;
         if (reseeded || !/http_401/.test(String(e2 && e2.message))) throw e2;
-        reseeded = 1; SEED_PX.delete(px + ':' + o.tmdbId); tfail('401-reseed', null);   // v1.34.124 (audit): undeclared `tag`-e ReferenceError — 401-reseed recovery etodin dead chhilo
+        const _sk = typeof vpxKey === 'function' ? vpxKey(px) : (px && px.indexOf(':') > 0 ? px.slice(0, px.indexOf(':')) : px);
+        SEED_PX.delete(px + ':' + o.tmdbId); SEED_PX.delete(_sk + ':' + o.tmdbId);
+        if ((typeof vpxSeedLeft === 'function' && vpxSeedLeft(px) < 1) || (typeof vpxTotalLeft === 'function' && vpxTotalLeft(px) < 2)) throw e2;
+        reseeded = 1; tfail('401-reseed', null);
+        vpxCharge(px, 1);
         return seedViaPx(px, o.tmdbId, tmo).then(s2 => { currentSeed = s2; return srcFetch(s2, false); });
       });
     return srcFetch(seed, true).then(ct => {
       pxsRec('vidy:' + o.srv, px, true, Date.now() - t0);   // কন্ডিশন-পাস = seed+sources দুটোই
       vidyNodeOk(px, Date.now() - t0);
-      if (VGIANT.indexOf(o.srv) >= 0) vhotRec(o.srv, px);   // ★ v1.18.0: গ্ল্যায়ান্ট-হটে জমা
+      if ((typeof SERVERS_ON !== 'undefined' ? SERVERS_ON : VGIANT).indexOf(o.srv) >= 0) vhotRec(o.srv, px);   // ★ v1.34.433: সব ৯টি সক্রিয় সার্ভারেরই HOT-নোড ট্র্যাক করা হয়
       if (DBG) console.error('[vses] ' + o.srv + ' ✓ ' + px + ' ' + (Date.now() - t0) + 'ms');
       vsrvOk(vsrvKey(o)); affOk(o.srv, px); // v1.25.x: server health + affinity (which node serves which server)
       return { ct: ct, seed: currentSeed, px: px };
@@ -2551,8 +2518,10 @@ setTimeout(() => {
     if (vidyReadyCount() < Number(process.env.VYTARGET || 80) || Date.now() - (st.lastAt || 0) > 600000) VY_DISCOVERY.tick().catch(() => {});
   }, Number(process.env.VYDISCMS || 120000)).unref?.();
 }, 15000).unref?.();
+const VY_WHY = {};   // v1.34.286 + v1.34.433: রিফিল-ব্যর্থতার শ্রেণি (_health.vyRefill.lastWhy-এ সরাসরি যুক্ত)
+const VY_COOLRC = { ok: 0, bad: 0, pre: 0 };   // v1.34.262: মেয়াদোত্তীর্ণ-নোড পুনঃযাচাইয়ের হিসাব (_health.vyCoolRecheck)
 const VY_REFILL = require('./tools/vidy-runtime/active_refill.cjs').create({
-  ready: vidyReadyCount,
+  ready: vidyReadyCount, why: VY_WHY,
   target: Number(process.env.VYTARGET || 80), parallel: Number(process.env.VYPAR || 16), busyParallel: Number(process.env.VYPARB || 4),
   getParallel: () => {
     const busy = INFLIGHT_STREAM > 0 || Date.now() - LAST_STREAM_AT < 3000 || Date.now() < MMR_ACTIVE_UNTIL;
@@ -2569,68 +2538,52 @@ const VY_REFILL = require('./tools/vidy-runtime/active_refill.cjs').create({
     for (const c of POOL) if (c && PX_SITE.has(c.px)) site.push(c.px);
     for (const c of POOL) if (c) fallback.push(c.px);
     for (const m of SPOOL.values()) for (const [px,e] of m) if (spoolFresh(e)) fallback.push(px);
-    // ★★ v1.34.291 (প্রোড-মাপা): ক্রমটাই ভুল ছিল — `vidy_proxy_pool.json` (এই সোর্সের নিজের, সেশন-যাচাই করা
-    //   নোড) তালিকার **একদম শেষে** ছিল, আর তার আগে VY_DISCOVERY-র ~৫,৭০০ অযাচাইকৃত ঠিকানা। ফলে রিফিল
-    //   জীবিত নোডে পৌঁছানোর আগেই মৃত প্রার্থীর ভিড়ে সকেট-ছাদ (liveTotal ১৯২/১৯২, queued ৮৮, dropped ৭৩৩)
-    //   ভরে যেত ⇒ `why.pre` ৬৩% আর `why.gate` কেবল বাড়ত। এখন যাচাই-করা তালিকা আগে, কাঁচা ঠিকানা পরে।
-    // ★ v1.34.298: কাঁচা-তালিকার পরিধিও ৩× (৬০০০ → ১৮০০০) — বেঞ্চ ৩× জায়গা পেলেও প্রার্থী-পরিধি
-    //   না বাড়লে নতুন নোড খুঁজতে গিয়ে আবার সেই পুরোনো ৬০০০-এই ঘুরত।
     return require('./tools/vidy-runtime/fair_candidates.cjs').merge([proven, fallback, site, VY_DISCOVERY.candidates(), pxRawRecent(18000)], allowed, 60000);
   },
   validate: async px => {
     if (!loopOkMid()) return null;   // v1.34.262: mid-tier gate — a lagging loop defers, it is not this node's fault
     if (snBanned(px) || !ptunAllowed(px) || vpxLeft(px) < 3) return false;
-    // ★★ v1.34.262 (মাপা: refill attempts 3,708 → passed 95 = ২.৫%): প্রতি প্রার্থীতে **২টি vidy-কল**
-    //   খরচ হতো, অথচ বেশিরভাগই মৃত/ব্লকড প্রক্সি — quota নষ্ট + IP-প্রোফাইল নষ্ট। এখন আগে
-    //   **কোটা-শূন্য CONNECT+TLS** (`ptunOpen`, একই টানেল পরে পুনঃব্যবহৃত হয় ⇒ সফল নোডের জন্য বাড়তি খরচ
-    //   শূন্য); মৃত হলে সস্তায় কুলডাউন। এতে প্রতি মিনিটে অনেক বেশি প্রার্থী যাচাই হয় ⇒ ready দ্রুত ওঠে।
-    if (process.env.VYPRECHK !== '0' && !PTUN_LIVE_FAST(px)) {
+    // ★★ v1.34.433: কোটা-শূন্য CONNECT+TLS টানেল খুলে সরাসরি PTUN-এ park করা হয় —
+    //   আগে ptunOpen()-এর রিটার্ন ভ্যালু ফেলে দেওয়ায় সকেট লিক হতো এবং পরের /seed আবার নতুন ঠান্ডা CONNECT খুলে
+    //   ২.৬সে-তে টাইমআউট খেত (২৩/৪৭১৬ পাস-হার)। এখন ১টি টানেলেই প্রি-চেক + seed + sources সম্পন্ন হয়।
+    const isStaleRecheck = VIDY_OK.has(px) && VIDY_STALE(px);
+    let parked = null;
+    if ((process.env.VYPRECHK !== '0' || (isStaleRecheck && process.env.VYSTALERC !== '0')) && !PTUN_LIVE_FAST(px)) {
       let sl0 = false;
+      const preTmo = isStaleRecheck ? Number(process.env.VYSTALETMO || 5000) : Number(process.env.VYPRETMO || 6500);
       try {
         await vySlot(1200); sl0 = true;
-        await ptunOpen(px, Number(process.env.VYPRETMO || 6500));   // ★ v1.34.286 (মাপা): ২সে-তে যাচাই করলে জীবিত নোডও মৃত পড়ত — লোকালে পূর্ণ সেশনের মধ্যমা ২.৫–৪.৫সে, CONNECT-একাই ১–২সে
-        VY_COOLRC.pre++;
+        parked = ptunPark(px, await ptunOpen(px, preTmo));
+        if (isStaleRecheck) VY_COOLRC.ok++; else VY_COOLRC.pre++;
       } catch (e0) {
         const m0 = String((e0 && e0.message) || e0);
-        if (/sock-gate/.test(m0)) { VY_WHY.gate = (VY_WHY.gate || 0) + 1; return null; }         // বাক্স-স্যাচুরেশন, নোডের দোষ নয়
-        VY_WHY.pre = (VY_WHY.pre || 0) + 1;
+        if (/sock-gate/.test(m0)) { VY_WHY.gate = (VY_WHY.gate || 0) + 1; return null; }
+        if (isStaleRecheck) VY_WHY.rechk = (VY_WHY.rechk || 0) + 1; else VY_WHY.pre = (VY_WHY.pre || 0) + 1;
         VY_COOLRC.bad++; ptunConnectFailCool(px, m0); return false;
       } finally { if (sl0) vyFree(); }
     }
-    // ★ v1.34.262: মেয়াদোত্তীর্ণ (ts > ১০মিন) নোড — আগে কখনোই আবার যাচাই হতো না (পুল-সদস্য বলে বাদ পড়ত,
-    //   আর নিজে থেকে ব্যবহার না হলে ts আর তাজা হতো না) ⇒ ধীরে ধীরে মৃত-ভারে পরিণত হতো। এখন আগে
-    //   **কোটা-শূন্য CONNECT** (মৃত হলে সস্তায় বাদ), পাশ হলে নিচের পূর্ণ সেশন-প্রমাণ ts তাজা করে।
-    if (VIDY_OK.has(px) && VIDY_STALE(px) && process.env.VYSTALERC !== '0') {
-      let sl = false;
-      try { await vySlot(1200); sl = true; await ptunOpen(px, 3500); VY_COOLRC.ok++; }
-      catch (e) {
-        const m2 = String((e && e.message) || e);
-        if (/sock-gate/.test(m2)) { VY_WHY.gate = (VY_WHY.gate || 0) + 1; return null; }      // বাক্স-স্যাচুরেশন, নোডের দোষ নয়
-        VY_WHY.rechk = (VY_WHY.rechk || 0) + 1;
-        VY_COOLRC.bad++; ptunConnectFailCool(px, m2); return false;
-      } finally { if (sl) vyFree(); }
+    if (!vpxTake(px)) {
+      if (parked && PTUN.get(px) === parked && !parked.busy && !parked.used) ptunDrop(px, parked);
+      return null;
     }
-    if (!vpxTake(px)) return null;
     let slot = false; const t0 = Date.now();
+    const callTmo = Number(process.env.VYVALTMO || 3400);
     try {
       await vySlot(1200); slot = true;
       vpxCharge(px, 1); vpxSeedCharge(px);
-      const seedBody = await proxiedGet(px, API + '/seed?mediaId=278', 2600, null, 'sweep');
+      const seedBody = await proxiedGet(px, API + '/seed?mediaId=278', callTmo, null, 'sweep');
       const seed = JSON.parse(seedBody).seed;
       if (!seed || vpxSrcLeft(px) < 1) return false;
       const q = new URLSearchParams({ mediaType:'movie', tmdbId:'278', enc:'2', title:'', seed });
       vpxCharge(px, 1);
-      const ct = await proxiedGet(px, API + '/miami/sources?' + q.toString(), 2600, null, 'sweep');
+      const ct = await proxiedGet(px, API + '/miami/sources?' + q.toString(), callTmo, null, 'sweep');
       const j = JSON.parse(vidyDecrypt(ct, seed, '278'));
       if (!j || !Array.isArray(j.sources) || !j.sources.some(x => x && /^https?:\/\//.test(String(x.url || '')) && (parseInt(String(x.quality || '0'),10) || 0) !== 480)) throw new Error('invalid-sources');
       const ms = Date.now() - t0;
       if (ms > 5500) throw new Error('slow-session');
       vidyNodeOk(px, ms); const entry = VIDY_OK.get(px); if (entry) entry.sessionProof = Date.now(); return true;
     } catch (e) {
-      // ★★ v1.34.286 (প্রোড-মাপা, ইউজার: "ready node easily 80+ howar kotha"): রিফিল ছিল `attempts 4716
-      //   → passed 23`, আর `_health`-এ `lastWhy` **খালি** — কারণ এখানে ব্যর্থতা **throw করা হয় না**,
-      //   শুধু `false` ফেরত যেত ⇒ কোনো শ্রেণীবিভাগই দেখা যেত না। এখন প্রতিটি ব্যর্থতা তার আসল কারণে
-      //   গণ্য হয় (আচরণ অপরিবর্তিত — শুধু হিসাব)।
+      if (parked && PTUN.get(px) === parked && !parked.busy && !parked.used) ptunDrop(px, parked);
       const msg = String(e && e.message);
       if (/gate-full|sock-gate/.test(msg)) { VY_WHY.gate = (VY_WHY.gate || 0) + 1; return null; }
       const k = /quota|http_429/.test(msg) ? 'quota' : /http_5\d\d/.test(msg) ? 'srv' + msg.replace(/\D+/g, '')
@@ -2643,8 +2596,6 @@ const VY_REFILL = require('./tools/vidy-runtime/active_refill.cjs').create({
     finally { if (slot) vyFree(); vpxFree(px); }
   }
 });
-const VY_WHY = {};   // v1.34.286: রিফিল-ব্যর্থতার শ্রেণি (আচরণ অপরিবর্তিত — শুধু হিসাব)
-const VY_COOLRC = { ok: 0, bad: 0, pre: 0 };   // v1.34.262: মেয়াদোত্তীর্ণ-নোড পুনঃযাচাইয়ের হিসাব (_health.vyCoolRecheck)
 setTimeout(() => {
   VY_REFILL.tick().catch(() => {});
   setInterval(() => {
@@ -2726,15 +2677,6 @@ function vsjPut(k, j) { if (process.env.VMC === '0') return; VSJ.set(k, { ts: Da
 //   STREAMCRYPTO_SEED_INVALID), কিন্তু **একই নোডে এক সিড + ৩ সার্ভারের sources = তিনটিই ২০০**
 //   (৪ কল; কোটার ভিতরেই)। অর্থাৎ প্রতিটি সার্ভারের আলাদা নোড লাগে না — **এক নোডে ২–৩ সার্ভার**।
 //   তাই সার্ভারগুলোকে RING-এর স্লটে ভাগ করি ⇒ seed একবার, sources অনেকবার ⇒ কোটা ব্যবহার অর্ধেকের কম।
-let VRING = [], VRING_TS = 0;
-function vidyRing() {
-  if (VRING.length && Date.now() - VRING_TS < 15000) return VRING;
-  const now = Date.now(), FRSH = Number(process.env.PXFRESH || 240000);
-  const fresh = [...VIDY_OK.entries()].filter(([px, v]) => v.ts && now - v.ts < FRSH && !vpxSpent(px)).sort((x, y) => (x[1].ms || 9999) - (y[1].ms || 9999)).map(z => z[0]);
-  VRING = (fresh.length >= 4 ? fresh : [...VIDY_OK.keys()].filter(px => !vpxSpent(px)).sort((a2, b2) => vidyScore(a2) - vidyScore(b2))).slice(0, Number(process.env.PXRING || 6));
-  VRING_TS = now;
-  return VRING;
-}
 function srvHash(s2) { let h = 0; for (let i = 0; i < s2.length; i++) h = (h * 31 + s2.charCodeAt(i)) | 0; return Math.abs(h); }
 const VHOT = new Map();          // srv -> Map(px -> ts)
 function vhotRec(srv, px) {
@@ -3028,8 +2970,7 @@ async function vidyFetch(o) { // ★ v1.17.56: verified-pool **ক্রমব�
   // ★★ v1.19.0 — **Multimovies-এর মতোই**: mm `mmRacePool()` করে (score-ক্রমে সাজিয়ে, ব্যান্ড-জুড়ে ছড়ানো
   //   নমুনা নিয়ে, একসাথে race, প্রথম ২০০ জেতে; ব্যর্থ নোড সঙ্গে-সঙ্গে স্কোর হারায়)। vidy-তেও এখন ঠিক তাই:
   //   HOT-নোড আগে, তারপর bench-এর স্বাস্থ্য-ব্যান্ড জুড়ে **ছড়ানো নমুনা** (শুধু প্রথম-কয়েকটা নয়), একসাথে race।
-  const isG = VGIANT.indexOf(o.srv) >= 0;
-  const hot = (isG ? vhotPick(o.srv, Number(process.env.PXHOTK || 2)) : []).filter(px => vpxLeft(px) >= 2);
+  const hot = vhotPick(o.srv, Number(process.env.PXHOTK || 2)).filter(px => vpxLeft(px) >= 2);
   // ★ v1.34.104: session যেন **static (playlist-প্রমাণিত) node** দিয়েই হয় — rotator দিয়ে session জিতলে playlist 403 অনিবার্য (diag-প্রমাণিত)
   const _localProof = pxplGood(o.srv, 40), _sharedProof = pxplGoodAny(24);
   const _pgs = new Set([..._localProof, ..._sharedProof]);
@@ -3078,23 +3019,25 @@ async function vidyFetch(o) { // ★ v1.17.56: verified-pool **ক্রমব�
   const DELAY = [0, 60, 120, 200, 300, 420, 900, 960, 1020, 1100, 1200, 1320, 1800, 1860, 1920, 2000, 2100, 2220];
   return new Promise((resolve, reject) => {
     let win = false, pending = 0;
-    const to = setTimeout(() => { if (!win) { win = true; ST.done = true; recordRaceFailure(); reject(new Error('vidy-timeout')); } }, left());
-    const done = r => { if (!win) { win = true; ST.done = true; clearTimeout(to); if (r && o.collect) { const _also = []; ST.alsoSink = _also; const _wp = !!(o.prefer && r.px && o.prefer.has(r.px)); setTimeout(() => { let _out = r, _al = _also; if (o.prefer && !_wp) { const _alt = _also.find(x => x && x.px && x.ct && o.prefer.has(x.px)); if (_alt) { _out = _alt; _al = [r].concat(_also.filter(x => x !== _alt)); } } resolve(Object.assign({}, _out, { also: _al })); }, _wp ? 0 : require('./tools/vidy-tests/collection_budget.cjs').waitMs(o.collect, o.foregroundDeadline, Date.now())); } else resolve(r); } };   // v1.34.108: winner playlist-proved hole wait noy; rotator jit-le collect-window-te proved runner-up ele card-session takei (born-alive) — remint-call (prefer chara) ager motoi
+    const _wTimers = [];
+    const _clearWaveTimers = () => { while (_wTimers.length) clearTimeout(_wTimers.pop()); };
+    const to = setTimeout(() => { if (!win) { win = true; ST.done = true; _clearWaveTimers(); recordRaceFailure(); reject(new Error('vidy-timeout')); } }, left());
+    const done = r => { if (!win) { win = true; ST.done = true; clearTimeout(to); _clearWaveTimers(); if (r && o.collect) { const _also = []; ST.alsoSink = _also; const _wp = !!(o.prefer && r.px && o.prefer.has(r.px)); setTimeout(() => { let _out = r, _al = _also; if (o.prefer && !_wp) { const _alt = _also.find(x => x && x.px && x.ct && o.prefer.has(x.px)); if (_alt) { _out = _alt; _al = [r].concat(_also.filter(x => x !== _alt)); } } resolve(Object.assign({}, _out, { also: _al })); }, _wp ? 0 : require('./tools/vidy-tests/collection_budget.cjs').waitMs(o.collect, o.foregroundDeadline, Date.now())); } else resolve(r); } };   // v1.34.108: winner playlist-proved hole wait noy; rotator jit-le collect-window-te proved runner-up ele card-session takei (born-alive) — remint-call (prefer chara) ager motoi
     const fire = px => { pending++; one(px).then(r => { if (r) { if (!win) done(r); else if (ST.alsoSink && ST.alsoSink.length < 4) ST.alsoSink.push(r); } }, () => { }).finally(() => { pending--; }); };   // v1.34.106: runner-up session joma (remint-er jonno)
     // ★ v1.25.0 (মাপা মূল কারণ): ৩০০০ms-এর হেজ নোডের হাতে মাত্র ~১.৫সে থাকত ⇒ দুই-কলের সেশন কখনো শেষ হত না,
     //   শুধুই read-timeout ⇒ 'node-fail' হিসেবে জমত (আসলে সেটা **আমাদের রেস-কাঁচি**)। এখন বাজেট না থাকলে ফায়ারই করি না।
     const MINB = Number(process.env.PXMINB || 2600);
-    Q.forEach((px, i) => setTimeout(() => { if (!ST.done && left() >= MINB) fire(px); }, DELAY[i] != null ? DELAY[i] : 1500 + i * 300));
+    Q.forEach((px, i) => _wTimers.push(setTimeout(() => { if (!ST.done && left() >= MINB) fire(px); }, DELAY[i] != null ? DELAY[i] : 1500 + i * 300)));
     // ডিরেক্ট শেষ-ভরসা
-    setTimeout(() => {
+    _wTimers.push(setTimeout(() => {
       if (ST.done) return;
       pending++;
       vidyDirectSession(o, Math.min(left(), 3000)).then(r => done(r), () => { }).finally(() => { pending--; });
-    }, Number(process.env.PXVD || 1500));
+    }, Number(process.env.PXVD || 1500)));
     // সব-শেষ-হলে allfail/পুল-শেষ
     const iv = setInterval(() => {
       if (win) { clearInterval(iv); return; }
-      if (Date.now() - t0 > TOT - 150 && pending === 0) { clearInterval(iv); win = true; ST.done = true; clearTimeout(to); recordRaceFailure(); reject(new Error('vidy-allfail')); }
+      if (Date.now() - t0 > TOT - 150 && pending === 0) { clearInterval(iv); win = true; ST.done = true; clearTimeout(to); _clearWaveTimers(); recordRaceFailure(); reject(new Error('vidy-allfail')); }
     }, 120); if (iv.unref) iv.unref();
   });
 }
@@ -17298,7 +17241,7 @@ function playable(u, hop) {
   if (!u || !/^https?:/.test(u)) return Promise.resolve(false);
   return new Promise(resolve => {
     const mod = u.indexOf('http:') === 0 ? http : https;
-    const req = mod.get(u, { headers: { 'User-Agent': UA, 'Accept': '*/*', 'Referer': VIDY_REFERER, 'Connection': 'close' }, timeout: 3500, agent: u.protocol === 'http:' ? HAGENTP : SAGENTP }, res => {
+    const req = mod.get(u, { headers: { 'User-Agent': UA, 'Accept': '*/*', 'Referer': VIDY_REFERER, 'Connection': 'close' }, timeout: 3500, agent: u.indexOf('http:') === 0 ? HAGENTP : SAGENTP }, res => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && (hop || 0) < 2) { // a redirect is served by a live server — follow it
         const loc = new URL(res.headers.location, u).toString();
         res.resume();
@@ -18895,42 +18838,11 @@ function vhIsVidy(u, c) {
 }
 function vhRelay(u, origin) { return origin + '/vh/' + Buffer.from(String(u)).toString('base64url') + '/p.m3u8'; }
 function vhSegRelay(u, origin) { return origin + '/vhs/' + Buffer.from(String(u)).toString('base64url') + '/s.bin'; }
-const VH_SEGPROBE = new Map();   // playlist-url → {relay:bool, ts} (৩০মিন)
-async function vhSegNeedsRelay(target, body) {
-  // vividstone: প্রমাণিত গেট ⇒ সবসময় রিলে। goldenkite: প্রথম সেগমেন্ট referer-ছাড়া প্রোব —
-  //   ২xx হলে সরাসরি (ইউজার-নীতি), ৪০৩ হলে এই প্লেলিস্টের সব সেগমেন্ট /vhs/ (মাপা: rendition-ভেদে গেট!)
+async function vhSegNeedsRelay(target, _body) {
   const host = (String(target || '').match(/^https?:\/\/([^/]+)/i) || [])[1] || '';
   if (/(?:^|\.)vividstone\.top$/i.test(host)) return true;
-  if (/(?:^|\.)salov447hev\.com$/i.test(host)) return true;   // v1.34.128: delhi/austin — token mint-IP-badha (mapito: mint-exit-e playlist+segment 200, onno IP-te 404) ⇒ vividstone-model-e segment-o /vhs/ pipe
-  if (!/(?:^|\.)goldenkite\.top$/i.test(host)) return false;
-  return false;   // ★ v1.34.98: goldenkite-segment সবসময় DIRECT। আগের probe **prod-IP** থেকে হতো — prod-egress segment-এ ব্লক (502 মাপা) বলে ভুল "relay" রায় দিত ⇒ সব segment /vhs/ পাইপে 0.35Mbps/502 (= device-এ slow/ব্যর্থ)। Player-IP + Referer-এ direct 206 ও বহু-MB/s মাপা (sandbox: 12.5MB seg @27MB/s)। নিচের probe-code তাই goldenkite-র জন্য মৃত।
-  const hit = VH_SEGPROBE.get(target);
-  if (hit && Date.now() - hit.ts < 5 * 60 * 1000) return hit.relay; // v1.34.86: 30min -> 5min (vul ray taratari sere jay)
-  // ★ v1.34.86 (prod-mapa): asol MEDIA segment prob koro — variant (.m3u8) line ba
-  //   EXT-X-MAP-init prob korle vul ray ashe (playlist-gate 403 != segment-gate), ar
-  //   ekbar relay=true hole sob segment ek egress-IP diye trickle (2160p-te 0.35Mbps
-  //   mapa) — direct no-Referer-e kintu 206 druto. Tai media-line bachai:
-  const _ml = [];
-  for (const ln of String(body || '').split('\n')) { const t = ln.trim(); if (t && t.charAt(0) !== '#') { try { const u2 = new URL(t, target).toString(); if (!/\.m3u8(\?|$)/i.test(u2)) _ml.push(u2); } catch (e) { } } }
-  // ★ v1.34.92 (prod-mapa): prob player-er chokhe — card-er proxyHeaders (UA +
-  //   Referer) player segment-eo pathay, tai Referer-soho prob; ar prothom
-  //   segment noy, porer (gate-thaka) segment dhor (seg-1 khola thakleo seg-2+
-  //   403 hote pare). Ekbar byartho hole 700ms pore aro ekbar (rate-blip).
-  const seg = _ml.length > 2 ? _ml[2] : (_ml.length > 1 && String(body || '').indexOf('#EXT-X-MAP') >= 0 ? _ml[1] : (_ml[0] || ''));
-  let relay = true;
-  if (seg) {
-    const _probe = async () => {
-      const r = await fetch(seg, { headers: { 'User-Agent': UA, 'Referer': VIDY_REFERER, 'Range': 'bytes=0-1023', 'Accept': '*/*' }, redirect: 'follow', signal: AbortSignal.timeout(6000) });
-      const ok = r.status >= 200 && r.status < 300;
-      try { r.body.cancel(); } catch (e) { }
-      return ok;
-    };
-    try { relay = !(await _probe()); } catch (e) { relay = true; }
-    if (relay) { try { await new Promise(r2 => setTimeout(r2, 700)); relay = !(await _probe()); } catch (e) { } }
-  }
-  if (VH_SEGPROBE.size > 400) VH_SEGPROBE.clear();
-  VH_SEGPROBE.set(target, { relay: relay, ts: Date.now() });
-  return relay;
+  if (/(?:^|\.)salov447hev\.com$/i.test(host)) return true;
+  return false; // goldenkite ও বাকি CDN সেগমেন্ট প্লেয়ারের নিজস্ব IP+Referer-এ সরাসরি চলে
 }
 async function vhRewrite(body, target, origin) {
   const segRelay = await vhSegNeedsRelay(target, body);
@@ -19003,11 +18915,20 @@ function vhsPrefetch(curUrl) {
 async function vhsFetchViaNodes(target, host, directErr) {
   const now = Date.now();
   const aff = VHS_AFF.get(host);
-  let nodes = [];
-  try { nodes = pxplGoodAny(6); } catch (e) { nodes = []; }
-  try { for (const [_mu, _mm] of VH_MINT) { if (_mm && _mm.px && Date.now() - _mm.ts < 15 * 60 * 1000 && String(target).indexOf(_mu.slice(0, _mu.lastIndexOf('/') + 1)) === 0) { nodes = [_mm.px].concat(nodes.filter(p => p !== _mm.px)); break; } } } catch (e) { }   // v1.34.128: segment playlist-er token-directory share kore ⇒ mint-node-i sothik egress (salov)
-  if (aff && aff.px && (now - aff.ts < 600000)) nodes = [aff.px].concat(nodes.filter(p => p !== aff.px));
-  nodes = nodes.slice(0, 6);
+  let mintPx = '', mintSrv = '';
+  try {
+    for (const [_mu, _mm] of VH_MINT) {
+      if (_mm && _mm.px && now - _mm.ts < 15 * 60 * 1000 && String(target).indexOf(_mu.slice(0, _mu.lastIndexOf('/') + 1)) === 0) {
+        mintPx = _mm.px; mintSrv = (_mm.ctx && _mm.ctx.srv) || ''; break;
+      }
+    }
+  } catch (e) { }
+  const rawNodes = [];
+  if (aff && aff.px && (now - aff.ts < 600000)) rawNodes.push(aff.px);
+  if (mintPx) rawNodes.push(mintPx);
+  try { if (mintSrv) rawNodes.push(...pxplGood(mintSrv, 6), ...pxsRank('vidy:' + mintSrv).slice(0, 4)); } catch (e) { }
+  try { rawNodes.push(...pxplGoodAny(6)); } catch (e) { }
+  const nodes = [...new Set(rawNodes)].filter(px => px && px !== '@direct' && !snBanned(px) && (px === mintPx || ptunAllowed(px))).slice(0, 6);
   const deadline = Date.now() + 11000;
   for (let i = 0; i < nodes.length; i += 3) {
     if (Date.now() > deadline) break;
@@ -19120,9 +19041,6 @@ async function vhsServe(req, res, b64) {
 // ★ v1.28.3-l: প্লেলিস্ট-আনা (gzip-সহ) — v1.28.2-এ ১৯৩KB প্লেইন ঠান্ডায় ৪.৯৯সে নিত; gzip-এ wire ~৫KB
 //   (ইউজার: "net speed onek kom") ⇒ ধীর লাইনে সবচেয়ে বড় হাত।
 const VH_PRE = new Map();                       // প্রি-ওয়ার্ম-ইন-ফ্লাইট: url → promise (ক্লিক এলে একই promise-এ যোগ দেয়)
-const VH_WARMFAIL = new Map();   // ★ v1.34.100: url -> ts (শেষ ব্যর্থ warm) — 40s background-suppression (click-path নয়)
-function vhWarmBad(u) { const t = VH_WARMFAIL.get(u); return !!(t && Date.now() - t < 40000); }
-function vhWarmMark(u) { VH_WARMFAIL.set(u, Date.now()); if (VH_WARMFAIL.size > 600) VH_WARMFAIL.clear(); }
 const PXPL = new Map();   // ★ v1.34.102: 'srv|px' -> {ok, fail, ts} — কোন node PLAYLIST আনতে পারে (API-pass ≠ playlist-pass; rotating-egress node ধরা পড়ে)
 function pxplRec(srv, px, ok) { if (!srv || !px || px === '@direct') return; const k = srv + '|' + px; const e = PXPL.get(k) || { ok: 0, fail: 0, ts: 0 }; if (ok) { e.ok++; e.ts = Date.now(); } else e.fail++; PXPL.set(k, e); if (PXPL.size > 1500) PXPL.delete(PXPL.keys().next().value); _pxplDirty = true; }
 const PXPL_FILE = path.join(__dirname, 'vidy_pxpl.json');   // v1.34.116: bench disk-e — restart holeo playlist-proved node haray na (SRV_SCORE-er motoi pattern)
@@ -19279,34 +19197,8 @@ async function vhGetPlaylist(target) {
 // ★ v1.28.3-m: **কার্ড-বানানোর সময়ই প্লেলিস্ট প্রি-ওয়ার্ম** — প্রথম ক্লিকের ঠান্ডা-অপেক্ষা মুছে যায়
 //   (মাপা: ঠান্ডা /vh/ ৪.৯৯সে → প্রি-ওয়ার্ম থাকলে ৭ms)। শুধু প্রথম VHPW(৩) কার্ড, ব্যাকগ্রাউন্ডে;
 //   ব্যর্থ হলে চুপচাপ বাদ (ক্লিক করলে স্বাভাবিক পথেই আসবে)।
-function vhPrewarm(rawUrls, origin) {
-  // ★ v1.28.3-L3: রিলে বন্ধ থাকলে প্রি-ওয়ার্ম **বৃথা** — কার্ড সরাসরি CDN-এ যায়, আমাদের VH_C কেউ ছোঁয় না
-  //   ⇒ শুধু মেমরি (+১৯৩KB × N) নষ্ট। তাই রিলে চালু থাকলেই প্রি-ওয়ার্ম।
-  return; // No proactive playlist checks; playback relay remains available on request. // v1.34.35: রিলে আবার ডিফল্ট-চালু (নিচের নোট)
-  const n = Number(process.env.VHPW || 10);
-  let i = 0;
-  for (const u of (rawUrls || [])) {
-    if (i >= n) break;
-    if (!/\.m3u8(\?|$)/i.test(String(u))) continue;
-    if (VH_C.has(u) && Date.now() - VH_C.get(u).ts < VH_TTL) continue;
-    if (VH_PRE.has(u)) continue;
-    if (vhWarmBad(u)) continue;   // v1.34.100: sodyo-byartho URL background-e abar na
-    i++;
-    const pr = Promise.resolve(vhGetPlaylist(u)).then(async body => {
-      let rwB = u;
-      if (!body) { await new Promise(r => setTimeout(r, 900)); body = await vhGetPlaylist(u).catch(() => ''); }   // ★ v1.34.97: 900ms পরে একবার retry (node ঘূর্ণনে session-IP মিলতে পারে)
-      if (!body) { const rm = await vhRemint(u).catch(() => null); if (rm && rm.body) { body = rm.body; rwB = rm.target || u; } }   // ★ v1.34.90: session mrito hole list-timei remint (click-e 13s-edge chap ney)
-      if (!body) { await new Promise(r => setTimeout(r, 1500)); const rm2 = await vhRemint(u, true).catch(() => null); if (rm2 && rm2.body) { body = rm2.body; rwB = rm2.target || u; } }   // ★ v1.34.103: BG-te somoy ache — dwitiyo fresh-session roll (guard-bypass)
-      if (!body) { vhWarmMark(u); return; }   // v1.34.100
-      try {
-        const out = await vhRewrite(body, rwB, origin);
-        if (VH_C.size > 800) _shrink(VH_C, 0.5);
-        VH_C.set(u, { ts: Date.now(), v: out });
-        if (process.env.VDBG) console.log('[vhpw] ok ' + String(u).slice(0, 58) + ' ' + body.length + 'B');
-      } catch (e) { }
-    }).catch(() => { }).then(() => VH_PRE.delete(u));
-    VH_PRE.set(u, pr);
-  }
+function vhPrewarm(_rawUrls, _origin) {
+  return; // No proactive playlist checks; playback relay remains available on request.
 }
 // ★ v1.34.89: **re-mint** — playlist-gate session-IP chay; proxy-IP ghure gele/
 //   node chole gele purono mint more jay (prod-mapa: sob node 403). Tokhon
@@ -19407,18 +19299,33 @@ async function vhServe(req, res, b64) {
   const hit = VH_C.get(ck);
   if (hit && Date.now() - hit.ts < VH_TTL) return _serveC(hit);
   const t0 = Date.now();
-  const _left = () => Math.max(300, 9800 - (Date.now() - t0));   // ★ v1.34.50: ৯→১০.৮সে (গেটওয়ে ~১২সে-র ভেতরে)ামূলক // v1.34.102: 10.8->9.8 (serve-fail 14.5s দেখা গেছে)
-  const _rmP = vhRemint(target).catch(() => null);   // v1.34.106: remint ekhon **pre-wait-er agei** shuru (age pre 9.8s kheye tarpor cascade => mapa 16.2s serve-fail)
-  try { _rmP.then(rm => { if (rm && rm.body) { vhCachePut(ck, rm.body, rm.target || target); if (rm.target && rm.target !== target) vhCachePut(rm.target, rm.body, rm.target); } }).catch(() => { }); } catch (e) { }   // v1.34.119: race-window perolo cache-e jome — porer tap instant (age late-success fele dewa hoto, diag-e 'remint ok' thakleo user 302 peto)
+  const _left = () => Math.max(300, 9800 - (Date.now() - t0));
+  // ★ v1.34.433: তাজা কার্ড (<3 মিনিট) হলে প্রথমে ১.৪সে নিজের mint-node + sibling চেষ্টা পায়;
+  //   তার আগেই সফল হলে vhRemint কখনোই ছোটে না (প্রতি ক্লিকে ৮–১৮টি বাড়তি seed+sources কোটা সাশ্রয়)।
+  //   mint না থাকলে বা পুরোনো হলে t=0 থেকেই remint শুরু হয়; ১.৪সে পেরোলেও ৮.৪সে বাজেট অক্ষত থাকে।
+  const _mintInfo = VH_MINT.get(target);
+  const _freshMint = !!(_mintInfo && _mintInfo.px && (t0 - (_mintInfo.ts || 0) < Number(process.env.VHRMFRESH || 180000)));
+  let _rmStarted = null, _rmTimer = null, _rmCancel = false;
+  const _startRemint = () => {
+    if (_rmCancel) return Promise.resolve(null);
+    if (!_rmStarted) {
+      _rmStarted = vhRemint(target).catch(() => null);
+      try { _rmStarted.then(rm => { if (rm && rm.body) { vhCachePut(ck, rm.body, rm.target || target); if (rm.target && rm.target !== target) vhCachePut(rm.target, rm.body, rm.target); } }).catch(() => { }); } catch (e) { }
+    }
+    return _rmStarted;
+  };
+  const _stopRemint = () => { _rmCancel = true; if (_rmTimer) { clearTimeout(_rmTimer); _rmTimer = null; } };
+  if (!_freshMint) _startRemint();
+  else _rmTimer = setTimeout(() => { _rmTimer = null; _startRemint(); }, Number(process.env.VHRMDELAY || 1400));
   const _sibP = vhSibTry(target).catch(() => null);   // v1.34.112: sibling session-er URL nijer node-e — t0 thekei parallel (remint-er age sohoj ticket)
   try { _sibP.then(sb => { if (sb && sb.body) vhCachePut(ck, sb.body, sb.target || target); }).catch(() => { }); } catch (e) { }   // v1.34.119
   const pre = VH_PRE.get(ck);                      // ★ প্রি-ওয়ার্ম চলছে? তার সঙ্গে যোগ দিই (নতুন করে টানি না)
   let _preFailed = false;
   if (pre) { try { await Promise.race([pre, new Promise(r => setTimeout(r, Math.min(_left(), 6000)))]); } catch (e) { } const h2 = VH_C.get(ck); if (!(h2 && Date.now() - h2.ts < VH_TTL)) _preFailed = true;
-    if (h2 && Date.now() - h2.ts < VH_TTL) return _serveC(h2); }   // v1.34.99
+    if (h2 && Date.now() - h2.ts < VH_TTL) { _stopRemint(); return _serveC(h2); } }   // v1.34.99
   // ★ v1.34.35: সাম্প্রতিক-ব্যর্থতায় সাথে সাথে 302 (প্লেয়ার পুরোনো সরাসরি-পথেই চেষ্টা করুক)
   const _vf = VH_FAIL.get(ck);
-  if (_vf && Date.now() - _vf < 15 * 1000) { try { vhRemint(target).then(rm => { if (rm && rm.body) { vhCachePut(ck, rm.body, rm.target || target); if (rm.target && rm.target !== target) vhCachePut(rm.target, rm.body, rm.target); } }).catch(() => { }); } catch (e) { } try { res.writeHead(302, { location: target, 'cache-control': 'no-store', 'access-control-allow-origin': '*' }); } catch (e) { } return res.end(); } // v1.34.89 + v1.34.119: fast-fail-er pichhoneo remint-heal (success cache-e)
+  if (_vf && Date.now() - _vf < 15 * 1000) { _stopRemint(); try { vhRemint(target).then(rm => { if (rm && rm.body) { vhCachePut(ck, rm.body, rm.target || target); if (rm.target && rm.target !== target) vhCachePut(rm.target, rm.body, rm.target); } }).catch(() => { }); } catch (e) { } try { res.writeHead(302, { location: target, 'cache-control': 'no-store', 'access-control-allow-origin': '*' }); } catch (e) { } return res.end(); } // v1.34.89 + v1.34.119: fast-fail-er pichhoneo remint-heal (success cache-e)
   let body = '';
   if (!_preFailed) {
     const _gp1 = vhGetPlaylist(target).catch(() => '');
@@ -19427,8 +19334,10 @@ async function vhServe(req, res, b64) {
   }
   let rwBase = target;
   if (!body) { const sb = await Promise.race([_sibP, new Promise(r => setTimeout(() => r(null), Math.max(300, Math.min(4000, 9400 - (Date.now() - t0)))))]).catch(() => null); if (sb && sb.body) { VHG.sib++; body = sb.body; rwBase = sb.target || target; } }   // v1.34.112: remint-er age sibling
+  if (body) _stopRemint();
   if (!body) {   // ★ v1.34.89: sob node 403 = session more geche ⇒ re-mint
-    const rm = await Promise.race([_rmP, new Promise(r => setTimeout(() => r(null), Math.max(300, Math.min(9200, 9900 - (Date.now() - t0)))))]).catch(() => null);
+    if (_rmTimer) { clearTimeout(_rmTimer); _rmTimer = null; }
+    const rm = await Promise.race([_startRemint(), new Promise(r => setTimeout(() => r(null), Math.max(300, Math.min(9200, 9900 - (Date.now() - t0)))))]).catch(() => null);
     if (rm && rm.body) { VHG.remintOk++; body = rm.body; rwBase = rm.target || target; } else VHG.remintNo++;   // v1.34.95
   }
   if (!body && Date.now() - t0 < 6500) { const _rm2P = vhRemint(target, true).catch(() => null); try { _rm2P.then(rm2 => { if (rm2 && rm2.body) { vhCachePut(ck, rm2.body, rm2.target || target); if (rm2.target && rm2.target !== target) vhCachePut(rm2.target, rm2.body, rm2.target); } }).catch(() => { }); } catch (e) { } const rm2 = await Promise.race([_rm2P, new Promise(r => setTimeout(() => r(null), Math.max(300, Math.min(3000, 9500 - (Date.now() - t0)))))]).catch(() => null); if (rm2 && rm2.body) { VHG.remintOk++; body = rm2.body; rwBase = rm2.target || target; } }   // ★ v1.34.103 + v1.34.119 late-cache

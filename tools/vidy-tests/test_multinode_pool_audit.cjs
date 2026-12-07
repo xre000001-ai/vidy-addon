@@ -263,6 +263,202 @@ function sliceBetween(startNeedle, endNeedle) {
     assert(src.includes('if (proven.length >= 24) return proven;'), 'groupCandidates must ensure >=24 diverse candidates before skipping backup benches');
   }
 
+  // 6. TLS 1.2/1.3 session ticket cache + ptunPark + VY_REFILL zero-socket-leak & single-tunnel validation
+  {
+    const tlsCode = sliceBetween('const TLS_SESS = new Map();', 'const fs = require(');
+    const tlsCtx = { Map, Date, Buffer };
+    vm.runInNewContext(tlsCode, tlsCtx);
+    const ticket = Buffer.from('tls13-session-ticket');
+    tlsCtx.tlsSessPut('api.wecollege.net', ticket);
+    assert.strictEqual(tlsCtx.tlsSessGet('api.wecollege.net'), ticket);
+    tlsCtx.tlsSessDrop('api.wecollege.net');
+    assert.strictEqual(tlsCtx.tlsSessGet('api.wecollege.net'), undefined);
+
+    const parkCode = sliceBetween('function ptunDrop(px, ent)', 'function ptunOpen(px, tmo)');
+    const refillCode = sliceBetween('const VY_WHY = {};', 'setTimeout(() => {\n  VY_REFILL.tick()');
+    let opens = 0, destroyed = 0, takeAllowed = true, failSession = false;
+    const ptunMap = new Map();
+    const rCtx = {
+      process: { env: {} },
+      require: p => {
+        if (p.endsWith('active_refill.cjs')) return require('../vidy-runtime/active_refill.cjs');
+        if (p.endsWith('fair_candidates.cjs')) return require('../vidy-runtime/fair_candidates.cjs');
+        throw new Error('unexpected require ' + p);
+      },
+      Date, Math, Map, Set, Number, String, Object, Array, Promise, URLSearchParams, JSON, Error,
+      PTUN: ptunMap,
+      PTUN_LIVE_FAST: px => ptunMap.has(px),
+      INFLIGHT_STREAM: 0, LAST_STREAM_AT: 0, MMR_ACTIVE_UNTIL: 0, SK: { liveN: 0 },
+      VIDY_OK: new Map([['7.7.7.7:8080', { ms: 1200, ts: 1, fails: 0 }]]), // stale verified node
+      VIDY_STALE: () => true,
+      VIDY_DROP: new Set(), VIDY_TRIED: new Map(), VPX_BUSY: new Map(),
+      SPOOL: new Map(), POOL: [{ px: '7.7.7.7:8080', ms: 1200 }, { px: '8.8.8.8:8080', ms: 1100 }], PX_SITE: new Set(),
+      VY_DISCOVERY: { candidates: () => [] },
+      pxRawRecent: () => [],
+      spoolFresh: () => false,
+      snBanned: () => false,
+      ptunAllowed: () => true,
+      vpxLeft: () => 6,
+      vpxSrcLeft: () => 5,
+      vidyReadyCount: () => 0,
+      loopOkMid: () => true,
+      vySlot: async () => {},
+      vyFree: () => {},
+      ptunOpen: async () => {
+        opens++;
+        return {
+          s: { destroyed: false, writable: true, destroy() { this.destroyed = true; destroyed++; } },
+          ts: Date.now(), busy: false, ms: 900, hm: {},
+        };
+      },
+      ptunConnectFailCool: () => {},
+      vpxTake: () => takeAllowed,
+      vpxFree: () => {},
+      vpxCharge: () => {},
+      vpxSeedCharge: () => {},
+      API: 'https://api.example',
+      proxiedGet: async (px, u) => {
+        assert(ptunMap.has(px), 'precheck tunnel must be parked in PTUN so /seed reuses it instead of leaking & opening a 2nd/3rd socket');
+        const ent = ptunMap.get(px);
+        if (failSession) throw new Error('http_502');
+        ent.used = (ent.used || 0) + 1;
+        if (u.includes('/seed')) return JSON.stringify({ seed: 's278' });
+        return 'ct278';
+      },
+      vidyDecrypt: () => JSON.stringify({ sources: [{ url: 'https://cdn.example/index-v1.m3u8', quality: '1080p' }] }),
+      vidyNodeOk: (px, ms) => { rCtx.VIDY_OK.set(px, { ms, ts: Date.now(), fails: 0 }); },
+    };
+    vm.runInNewContext(parkCode + '\n' + refillCode + '\nglobalThis.refill=VY_REFILL;', rCtx);
+
+    // 6A: Stale verified node opens ONLY ONE precheck tunnel (not 2!), parks it, and passes session
+    await rCtx.refill.tick();
+    assert.strictEqual(opens, 2, 'two candidates -> exactly 1 precheck tunnel each (never double precheck)');
+    assert.strictEqual(rCtx.refill.stats().passed, 2);
+
+    // 6B: Deferred vpxTake destroys un-used parked socket cleanly (zero socket leak!)
+    ptunMap.clear(); opens = 0; destroyed = 0; takeAllowed = false;
+    rCtx.POOL = [{ px: '9.9.9.1:8080', ms: 1000 }];
+    rCtx.VIDY_OK.clear();
+    await rCtx.refill.tick();
+    assert.strictEqual(opens, 1);
+    assert.strictEqual(destroyed, 1, 'deferred candidate must destroy un-reused parked socket');
+    assert.strictEqual(ptunMap.size, 0);
+
+    // 6C: Failed session destroys un-used parked socket AND surfaces reason in stats().lastWhy
+    takeAllowed = true; failSession = true; opens = 0; destroyed = 0;
+    rCtx.POOL = [{ px: '9.9.9.2:8080', ms: 1000 }];
+    await rCtx.refill.tick();
+    assert.strictEqual(destroyed, 1, 'failed session must clean up unused parked tunnel');
+    assert.strictEqual(rCtx.refill.stats().lastWhy.srv502, 1, 'VY_REFILL.stats().lastWhy must surface VY_WHY counts');
+  }
+
+  // 7. Egress-IP /seed coalescing across sibling ports + 25s reuse
+  {
+    const seedCode = sliceBetween('const SEED_PX = new Map();', 'async function vidyMetaQ(');
+    let seedCalls = 0;
+    const sCtx = {
+      Map, Date, JSON, Error, Number, String, Promise, setTimeout,
+      process: { env: {} },
+      API: 'https://api.example',
+      vpxKey: px => String(px).split(':')[0],
+      vpxCharge: () => {},
+      vpxSeedCharge: () => {},
+      proxiedGet: async () => { seedCalls++; await new Promise(r => setTimeout(r, 10)); return '{"seed":"ip-shared-seed"}'; },
+      tfail: () => {},
+      PTUN_COOL: new Map(),
+      VIDY_DROP: new Set(),
+      VIDY_OK: new Map(),
+    };
+    vm.runInNewContext(seedCode + '\nglobalThis.seedViaPx=seedViaPx;', sCtx);
+    const [s1, s2] = await Promise.all([
+      sCtx.seedViaPx('102.244.78.61:8080', '278', 2000),
+      sCtx.seedViaPx('102.244.78.61:3128', '278', 2000),
+    ]);
+    assert.strictEqual(s1, 'ip-shared-seed');
+    assert.strictEqual(s2, 'ip-shared-seed');
+    assert.strictEqual(seedCalls, 1, 'sibling ports on the same egress IP must coalesce /seed and share 25s cache');
+    const s3 = await sCtx.seedViaPx('102.244.78.61:9999', '278', 2000);
+    assert.strictEqual(s3, 'ip-shared-seed');
+    assert.strictEqual(seedCalls, 1);
+  }
+
+  // 8. Smart age-aware vhRemint in vhServe + vhsFetchViaNodes server-specific fallback + playable() HTTP agent
+  {
+    const vhCode = sliceBetween('async function vhServe(req, res, b64) {', 'function vhFixCards(');
+    let remintCalls = 0, playlistCalls = 0;
+    let gpResult = '#EXTM3U\n#EXTINF:4,\nseg1.ts\n';
+    const target = 'https://cdn.goldenkite.top/stream/index-v1.m3u8';
+    const b64 = Buffer.from(target).toString('base64url');
+    const vhMint = new Map([[target, { px: '1.2.3.4:8080', ts: Date.now() - 5000, ctx: { srv: 'miami', tmdbId: '278' }, q: '1080p' }]]);
+    const vCtx = {
+      Buffer, Date, Math, Map, Promise, String, Number, process: { env: { VHRMDELAY: '120' } },
+      setTimeout, clearTimeout,
+      originOf: () => 'https://addon.example',
+      VH_C: new Map(), VH_TTL: 120000, VH_MINT: vhMint, VH_PRE: new Map(), VH_FAIL: new Map(),
+      VHG: { sib: 0, remintOk: 0, remintNo: 0, serveOk: 0, serveFail: 0 },
+      vhCachePut: () => {},
+      vhSibTry: async () => null,
+      vhGetPlaylist: async () => { playlistCalls++; await new Promise(r => setTimeout(r, 15)); return gpResult; },
+      vhRemint: async () => { remintCalls++; return { body: '#EXTM3U\n#EXTINF:4,\nhealed.ts\n', target }; },
+      vhRewrite: async b => b,
+      vuStampPlaylist: b => b,
+      _shrink: () => {},
+      vhPrewarm: () => {},
+      diag: () => {},
+    };
+    vm.runInNewContext(vhCode + '\nglobalThis.vhServe=vhServe;', vCtx);
+
+    // 8A: Fresh card (<3 min) whose mint node serves #EXTM3U in 15ms burns ZERO vhRemint calls!
+    const mkRes = () => ({ status: 0, body: '', writeHead(s) { this.status = s; }, end(b) { this.body = b || ''; } });
+    const res1 = mkRes();
+    await vCtx.vhServe({}, res1, b64);
+    await new Promise(r => setTimeout(r, 160));
+    assert.strictEqual(res1.status, 200);
+    assert.strictEqual(remintCalls, 0, 'fresh card succeeding fast must cancel delayed remint timer and burn 0 remint sessions');
+
+    // 8B: Fresh card whose mint node rotated/403s STILL heals via vhRemint on the very first click
+    vCtx.VH_C.clear();
+    gpResult = '';
+    const res2 = mkRes();
+    await vCtx.vhServe({}, res2, b64);
+    assert.strictEqual(res2.status, 200);
+    assert(res2.body.includes('healed.ts'));
+    assert.strictEqual(remintCalls, 1, 'failed playlist fetch must still trigger vhRemint within first click');
+
+    // 8C: vhsFetchViaNodes prioritizes server-specific pxplGood(srv) + pxsRank('vidy:'+srv) and skips banned/cooled nodes
+    const vhsCode = sliceBetween('async function vhsFetchViaNodes(target, host, directErr) {', 'async function vhsServe(');
+    const triedNodes = [];
+    const vhsCtx = {
+      Date, Set, String, Promise,
+      VHS_AFF: new Map(),
+      VH_MINT: new Map([['https://atl.vividstone.top/tok123/index.m3u8', { px: '1.1.1.1:80', ts: Date.now(), ctx: { srv: 'atlanta' } }]]),
+      pxplGood: srv => srv === 'atlanta' ? ['2.2.2.2:80', '3.3.3.3:80'] : [],
+      pxsRank: key => key === 'vidy:atlanta' ? ['4.4.4.4:80'] : [],
+      pxplGoodAny: () => ['9.9.9.9:80', '@direct'],
+      snBanned: px => px === '3.3.3.3:80',
+      ptunAllowed: px => px !== '9.9.9.9:80',
+      VIDY_REFERER: 'https://www.vidy.st/', UA: 'ua',
+      vhLooksHtml: () => false,
+      diag: () => {},
+      proxiedGet: async px => {
+        triedNodes.push(px);
+        if (px === '2.2.2.2:80') return Buffer.alloc(2048, 0x47);
+        throw new Error('403');
+      },
+    };
+    vm.runInNewContext(vhsCode + '\nglobalThis.vhsFetchViaNodes=vhsFetchViaNodes;', vhsCtx);
+    const segBuf = await vhsCtx.vhsFetchViaNodes('https://atl.vividstone.top/tok123/seg0.ts', 'atl.vividstone.top', '403');
+    assert(segBuf && segBuf.length === 2048);
+    assert(triedNodes.includes('1.1.1.1:80') && triedNodes.includes('2.2.2.2:80'));
+    assert(!triedNodes.includes('3.3.3.3:80') && !triedNodes.includes('9.9.9.9:80') && !triedNodes.includes('@direct'));
+
+    // 8D: playable() selects HAGENTP for http:// and SAGENTP for https://; dead jonjal symbols stay purged
+    assert(src.includes("agent: u.indexOf('http:') === 0 ? HAGENTP : SAGENTP"), 'playable() must select HAGENTP for http:// string URLs');
+    for (const deadSym of ['V1NOTE_47', 'V1NOTE_UNUSED', 'VH_SEGPROBE', 'MM_DCHK', 'VH_WARMFAIL', 'function vidyRing(']) {
+      assert(!src.includes(deadSym), 'dead jonjal symbol must remain removed: ' + deadSym);
+    }
+  }
+
   console.log('multinode 9-server proxy pool audit tests passed');
 })().catch(err => {
   console.error(err);

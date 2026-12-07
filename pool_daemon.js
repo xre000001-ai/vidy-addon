@@ -23,7 +23,7 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const WORKERS = Number(process.env.DW || 20);        // ★ ২০ সমান্তরাল কর্মী
 const PER_CYCLE = Number(process.env.DN || 3000);    // ★ প্রতি ৫ মিনিটে ৩০০০ নোড-স্ক্যান
 const CYCLE_MS = Number(process.env.DMS || 300000);
-const MSMAX = Number(process.env.MSMAX || 3500);     // শুধু দ্রুত-পাস (সার্ভিং-বাজেটে ফেরে)
+const MSMAX = Number(process.env.MSMAX || 5500);     // ২-কল সেশন-প্রমাণিত নোডের জন্য ≤5500ms (server.js vidyMaxMsFor-এর সমতুল্য)
 const OUT = path.join(__dirname, 'vidy_px_verified.json');
 // ★ v1.24.0 (মাপা পাস-হার, আমাদের টার্গেটে): proxmint 47.5% · monosans 32.5% · litport 17.5% · thordata 10%
 //   বাকি সব ০–৭.৫% ⇒ গুণমান-তালিকা আলাদা রাখি, চক্রে সেগুলো আগে নিই।
@@ -43,7 +43,6 @@ const QLISTS = [
 const RXPAIR = /((?:\d{1,3}\.){3}\d{1,3})\s*<\/td>\s*<td[^>]*>\s*(\d{2,5})\b/g;
 function htmlPairs(t) { const o = []; let m; RXPAIR.lastIndex = 0; while ((m = RXPAIR.exec(t))) { const p = +m[2]; if (p >= 20 && p <= 65535) o.push(m[1] + ':' + p); } return o; }
 const LISTS = [
-  'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000',
   'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&supports_https=true',
   'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=us',
   'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=in',
@@ -51,9 +50,7 @@ const LISTS = [
   'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=br',
   'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=id',
   'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=vn',
-  'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=tr',
-  'https://raw.githubusercontent.com/zloi-user/hideip.me/main/http.txt',
-  'https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt'
+  'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=tr'
 ];
 const sp = px => { const i = px.indexOf(':'); return [px.slice(0, i), +px.slice(i + 1) || 8080]; };
 const get = u => new Promise(r => { const q = https.get(u, { timeout: 20000 }, res => { let b = ''; res.on('data', d => b += d); res.on('end', () => r(b)); }); q.on('error', () => r('')); q.on('timeout', () => { q.destroy(); r(''); }); });
@@ -101,16 +98,19 @@ async function session(px) {
 }
 const readVer = () => { try { return JSON.parse(fs.readFileSync(OUT, 'utf8')); } catch (e) { return {}; } };
 function saveVer(found) {
-  // ★★ v1.25.7 (মাপা: verified-ফাইলের ৮৪১ নোডের **একটাও** ts ছিল না, আর লাইভ-মাপে ওই পুলের
-  //   মাত্র ২৫% আসল সেশন পারত ⇒ ৬৫% ছিল মরা নোড, তবু ফাইলে চিরকাল থাকত)। এখন ফাইল আগে-পুরোনো বাদ দেয়,
-  //   আর প্রতিটা এন্ট্রি তার যাচাই-সময় বহন করে — সার্ভার রিস্টার্টেও বয়স অক্ষত থাকে।
-  const cur = readVer(); const m = Object.assign({}, cur, found);
-  const now = Date.now(), KEEP = Number(process.env.FKEEP || 2700000); // ৪৫ মিনিট
+  const cur = readVer(); const m = Object.assign({}, cur);
+  const now = Date.now(), KEEP = Number(process.env.FKEEP || 86400000);
+  for (const k of Object.keys(found)) {
+    const prev = cur[k] || {};
+    m[k] = { ms: found[k].ms, ts: found[k].ts, ok: (prev.ok || 0) + 1, att: (prev.att || 0) + 1, sessionProof: found[k].ts };
+  }
   let cut = 0;
   for (const k of Object.keys(m)) {
-    const ts = m[k] && m[k].ts;
-    if (!ts || now - ts > KEEP) { delete m[k]; cut++; }        // বয়স-অজানা/বাসি = জঞ্জাল
-    else if ((m[k].ms || 9999) > MSMAX) { delete m[k]; cut++; }
+    const rec = m[k] || {};
+    const ts = rec.ts;
+    const lim = (rec.sessionProof || (rec.ok || 0) > 0) ? MSMAX : Math.min(MSMAX, 3500);
+    if (!ts || now - ts > KEEP) { delete m[k]; cut++; }
+    else if ((rec.ms || 9999) > lim) { delete m[k]; cut++; }
   }
   fs.writeFileSync(OUT, JSON.stringify(m));
   console.log('[save] kept=' + Object.keys(m).length + ' cut=' + cut + ' fresh=' + Object.keys(found).length);
