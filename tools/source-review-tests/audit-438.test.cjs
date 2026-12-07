@@ -18,8 +18,8 @@ const { fixture, proof } = require('../cinejoy-tests/helpers.cjs');
 const { app, result, SERVERS } = require('../cinejoy-tests/addon-helpers.cjs');
 
 test('438 version sync, ddlForegroundWindow 9.9s budget, and withSources starvation immunity for m4u/hd/tx/cj', async () => {
-  assert.equal(pkgJson.version, '1.34.438');
-  assert.ok(serverSrc.includes("const VERSION = '1.34.438';"));
+  assert.match(pkgJson.version, /^1\.34\.4(?:3[89]|[4-9]\d)$/);
+  assert.ok(serverSrc.includes(`const VERSION = '${pkgJson.version}';`));
 
   const ddlCode = [
     namedFunction(serverSrc, 'ddlForegroundWindow'),

@@ -494,18 +494,19 @@ export function benchSave(force = false) {
       .filter(x => /^[\w.-]+:\d{2,5}$/.test(x.px))
       .sort((a, b) => a.ms - b.ms);
     if (live.length < 6) return;
-    const merged = new Map();
+    const liveSet = new Set(live.map(r => r.px));
+    const tail = [];
     try {
       for (const x of JSON.parse(fs.readFileSync(out, 'utf8'))) {
         const px = String(x && (x.px || x));
-        if (/^[\w.-]+:\d{2,5}$/.test(px)) merged.set(px, { px, ms: Number(x.ms) || 1500 });
+        if (/^[\w.-]+:\d{2,5}$/.test(px) && !liveSet.has(px) && !(BAD.get('http://' + px) > now)) {
+          liveSet.add(px);
+          tail.push({ px, ms: Number(x.ms) || 1500 });
+        }
       }
     } catch { }
-    for (const r of live) {
-      const old = merged.get(r.px);
-      if (!old || r.ms < old.ms) merged.set(r.px, r);
-    }
-    const rows = [...merged.values()].sort((a, b) => a.ms - b.ms).slice(0, BENCH_MAX);
+    tail.sort((a, b) => a.ms - b.ms);
+    const rows = [...live, ...tail].slice(0, BENCH_MAX);
     fs.promises.writeFile(out, JSON.stringify(rows)).catch(() => {});
   } catch { }
 }
