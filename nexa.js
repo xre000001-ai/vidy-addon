@@ -120,13 +120,13 @@ try { capDiskLoad(); } catch (eDL) { }   /* ★ v1.34.395: বুটে ডি�
    কোল্ড chromium লঞ্চ ≈৯–১৪সে ⇒ BeamUp গেটওয়ে ৫০৪ দেয়। তাই একটাই ব্রাউজার জীবিত রেখে
    প্রতি টাইটেলে নতুন ট্যাব খুলি ⇒ warm ক্যাপচার ১–৩সে। ওয়ার্কার মরে গেলে নিজে থেকে আবার। */
 const WORKER_ON = process.env.NEXA_CAP_WORKER === undefined ? 1 : String(process.env.NEXA_CAP_WORKER) !== '0';
-let WK = null, WK_BUF = '', WK_WAIT = [], WK_STARTED = 0, WK_OK = 0, WK_ERR = 0;
+let WK = null, WK_BUF = '', WK_WAIT = new Map(), WK_SEQ = 0, WK_STARTED = 0, WK_OK = 0, WK_ERR = 0;
 
 function wkSpawn() {
   if (WK) return WK;
   try {
     const ch = require('child_process').spawn(process.execPath, [CAP_PY, '--serve'], { stdio: ['pipe', 'pipe', 'ignore'] });
-    ch.on('close', (code) => { note('worker-exit code=' + code); WK = null; WK_STARTED = 0; const w = WK_WAIT; WK_WAIT = []; for (const f of w) f(null); });
+    ch.on('close', (code) => { note('worker-exit code=' + code); WK = null; WK_STARTED = 0; const w = [...WK_WAIT.values()]; WK_WAIT.clear(); for (const f of w) f(null); });
     ch.on('error', () => { WK = null; });
     ch.stdout.setEncoding('utf8');
     ch.stdout.on('data', (d) => {
@@ -138,7 +138,14 @@ function wkSpawn() {
         let j = null;
         try { j = JSON.parse(line); } catch (e) { j = null; }
         if (j && j.ready) { note('worker-ready pid=' + j.pid); return; }
-        const f = WK_WAIT.shift();
+        let f = null;
+        if (j && j.rid !== undefined) {
+          f = WK_WAIT.get(j.rid) || null;
+          WK_WAIT.delete(j.rid);
+        } else {
+          const firstKey = WK_WAIT.keys().next();
+          if (!firstKey.done) { f = WK_WAIT.get(firstKey.value); WK_WAIT.delete(firstKey.value); }
+        }
         if (f) f(j);
       }
     });
@@ -153,9 +160,10 @@ function capWorker(platform, id, S, E, ms) {
     const ch = wkSpawn();
     if (!ch) return resolve(null);
     let done = false;
-    const payload = { args: { platform, id: String(id), timeout: String(Math.max(10, Math.round((ms || 20000) / 1000))) } };
+    const rid = ++WK_SEQ;
+    const payload = { rid, args: { platform, id: String(id), timeout: String(Math.max(10, Math.round((ms || 20000) / 1000))) } };
     if (E) { payload.args.s = String(S); payload.args.e = String(E); }
-    const entry = (j) => { if (done) return; done = true; clearTimeout(tm);
+    const entry = (j) => { if (done) return; done = true; WK_WAIT.delete(rid); clearTimeout(tm);
       if (j && j.ok && Array.isArray(j.variants) && j.variants.length) {
         /* ★ v1.34.371: worker-এর সফল ফল সরাসরি CAP_CACHE-এ (আগে capFetch-এর ক্যাশ-চেক আগেই
            bad-এন্ট্রি ফেরত দিত ⇒ ক্যাপচার সফল হয়েও কার্ড ০) */
@@ -168,15 +176,15 @@ function capWorker(platform, id, S, E, ms) {
         } catch (e) { }
       } WK_LAST = { ok: !!(j && j.ok), ms: (j && (j.total || j.ms)) || 0, tries: j && j.tries, err: j && j.err, nav: j && j.navMs, at: Date.now() };
     if (j && j.ok) { WK_OK++; note('cap-worker ok ' + platform + id + ' (' + ((j && (j.ms || j.total)) || 0) + 'ms, ' + ((j.variants || []).length) + ' res)'); } else { WK_ERR++; note('cap-worker-miss ' + platform + id + ': ' + ((j && j.err) || 'timeout') + ' (' + ((j && (j.total || j.ms)) || 0) + 'ms, launch ' + ((j && j.launchMs) || '?') + ', nav ' + ((j && j.navMs) || '?') + ', first ' + ((j && j.firstAt) || '-') + ')'); } resolve(j); };
-    WK_WAIT.push(entry);
-    try { ch.stdin.write(JSON.stringify(payload) + '\n'); } catch (e) { entry(null); return; }
+    WK_WAIT.set(rid, entry);
     const tm = setTimeout(() => entry(null), Math.max(20000, (ms || 20000) + 12000));
+    try { ch.stdin.write(JSON.stringify(payload) + '\n'); } catch (e) { entry(null); return; }
   });
 }
 
 function capWarm() { if (WORKER_ON) wkSpawn(); }
 let WK_LAST = null;
-function capWorkerStats() { return { on: WORKER_ON ? 1 : 0, up: WK ? Math.round((Date.now() - WK_STARTED) / 1000) : 0, ok: WK_OK, err: WK_ERR, queued: WK_WAIT.length, started: WK_STARTED ? 1 : 0, last: WK_LAST }; }
+function capWorkerStats() { return { on: WORKER_ON ? 1 : 0, up: WK ? Math.round((Date.now() - WK_STARTED) / 1000) : 0, ok: WK_OK, err: WK_ERR, queued: WK_WAIT.size, started: WK_STARTED ? 1 : 0, last: WK_LAST }; }
 
 
 let API = null, API_P = null, HS_P = null, SESS_AT = 0, BLOCK_UNTIL = 0;
@@ -187,6 +195,7 @@ const ENV_BAD_UNTIL = new Map();                    // codename → cooldown (BA
 const DIAG = { init: 0, initErr: '', sess: 0, sessErr: '', plan: 0, planErr: 0, pl200: 0, pl404: 0, pl400: 0, open: 0, cards: 0, probeOk: 0, probeFail: 0, last: [] };
 const CARD_CACHE = new Map();   // key → {at, cards}
 const PROBE_CACHE = new Map();  // url → {at, ok, quality, ct}
+let NEX_MARK = 0;
 const CARD_TTL = Number(process.env.NEXA_CARD_TTL || 1800000);   /* ★ ৩০ মিনিট (ক্যাপচারের সমান) */
 const PROBE_TTL = Number(process.env.NEXA_PROBE_TTL || 600000);
 const MAXC = 400;
@@ -268,9 +277,10 @@ function pxReq(px, method, url, body, hdrs, timeoutMs, maxBytes) {
     const phost = String(pxs.px).slice(0, ci), pport = Number(String(pxs.px).slice(ci + 1)) || 8080;
     px = pxs;
     const sock = net.connect({ host: phost, port: pport });
+    let tlsSock = null;
     let done = false;
     const to = setTimeout(() => { bail(new Error('px-timeout')); }, Math.max(3000, timeoutMs || 12000));
-    function bail(e) { if (done) return; done = true; clearTimeout(to); try { sock.destroy(); } catch (e2) { } reject(e); }
+    function bail(e) { if (done) return; done = true; clearTimeout(to); try { if (tlsSock) tlsSock.destroy(); } catch (e1) { } try { sock.destroy(); } catch (e2) { } reject(e); }
     sock.once('error', bail);
     sock.once('connect', () => {
       let ch = 'CONNECT ' + u.hostname + ':' + port + ' HTTP/1.1\r\nHost: ' + u.hostname + ':' + port + '\r\n';
@@ -284,27 +294,30 @@ function pxReq(px, method, url, body, hdrs, timeoutMs, maxBytes) {
       if (i < 0) return;
       sock.removeListener('data', onData);
       if (!/^HTTP\/1\.[01] 200/.test(buf.slice(0, i).toString('latin1'))) return bail(new Error('px-refused'));
-      const stream = isHttps ? tls.connect({ socket: sock, servername: u.hostname, rejectUnauthorized: false }) : sock;
-      const go = () => {
-        let hx = method + ' ' + (u.pathname + u.search) + ' HTTP/1.1\r\nHost: ' + u.hostname + '\r\nConnection: close\r\n';
+      const extra = buf.slice(i + 4);
+      const hostHdr = u.port ? (u.hostname + ':' + u.port) : u.hostname;
+      const runHttp = (stream, initialPlain) => {
+        let hx = method + ' ' + (u.pathname + u.search) + ' HTTP/1.1\r\nHost: ' + hostHdr + '\r\nConnection: close\r\n';
         for (const k of Object.keys(hdrs || {})) { if (hdrs[k] !== undefined && hdrs[k] !== null) hx += k + ': ' + hdrs[k] + '\r\n'; }
         if (body) hx += 'content-length: ' + body.length + '\r\n';
         stream.write(Buffer.from(hx + '\r\n', 'latin1'));
         if (body) stream.write(body);
-        const chunks = [isHttps ? Buffer.alloc(0) : buf.slice(i + 4)];
+        const chunks = [];
         let head = '', hdrDone = false;
-        stream.on('data', d2 => {
+        const onChunk = d2 => {
           if (!hdrDone) {
             head += d2.toString('latin1');
             const j = head.indexOf('\r\n\r\n');
             if (j < 0) return;
             hdrDone = true;
-            if (isHttps) chunks.push(Buffer.from(head.slice(j + 4), 'latin1'));
+            if (head.length > j + 4) chunks.push(Buffer.from(head.slice(j + 4), 'latin1'));
             head = head.slice(0, j);
             return;
           }
           chunks.push(d2);
-        });
+        };
+        if (initialPlain && initialPlain.length) onChunk(initialPlain);
+        stream.on('data', onChunk);
         stream.on('close', () => {
           if (done) return;
           done = true; clearTimeout(to);
@@ -323,55 +336,19 @@ function pxReq(px, method, url, body, hdrs, timeoutMs, maxBytes) {
           const code = parseInt((head.split('\r\n')[0] || '').split(' ')[1] || '0', 10);
           const hcopy = {};
           for (const ln of head.split('\r\n').slice(1)) { const c = ln.indexOf(':'); if (c > 0) hcopy[ln.slice(0, c).toLowerCase()] = ln.slice(c + 1).trim(); }
+          try { sock.destroy(); } catch (e3) { }
           resolve({ code, body: raw, headers: hcopy });
         });
         stream.once('error', bail);
       };
-      if (isHttps) tls.connect({ socket: sock, servername: u.hostname, rejectUnauthorized: false }, () => { }).destroy(); // (no-op guard)
       if (isHttps) {
-        const tl = tls.connect({ socket: sock, servername: u.hostname, rejectUnauthorized: false }, () => {
-          let hx = method + ' ' + (u.pathname + u.search) + ' HTTP/1.1\r\nHost: ' + u.hostname + '\r\nConnection: close\r\n';
-          for (const k of Object.keys(hdrs || {})) { if (hdrs[k] !== undefined && hdrs[k] !== null) hx += k + ': ' + hdrs[k] + '\r\n'; }
-          if (body) hx += 'content-length: ' + body.length + '\r\n';
-          tl.write(Buffer.from(hx + '\r\n', 'latin1'));
-          if (body) tl.write(body);
-          const chunks = [buf.slice(i + 4)];
-          let head = '', hdrDone = false;
-          tl.on('data', d2 => {
-            if (!hdrDone) {
-              head += d2.toString('latin1');
-              const j = head.indexOf('\r\n\r\n');
-              if (j < 0) return;
-              hdrDone = true;
-              chunks.push(Buffer.from(head.slice(j + 4), 'latin1'));
-              head = head.slice(0, j);
-              return;
-            }
-            chunks.push(d2);
-          });
-          tl.on('close', () => {
-            if (done) return;
-            done = true; clearTimeout(to);
-            let raw = Buffer.concat(chunks);
-            if (/transfer-encoding: *chunked/i.test(head)) {
-              const out = []; let p2 = 0;
-              while (p2 < raw.length) {
-                const e = raw.indexOf('\r\n', p2); if (e < 0) break;
-                const n = parseInt(raw.slice(p2, e).toString('latin1'), 16);
-                if (!n) break;
-                out.push(raw.slice(e + 2, e + 2 + n)); p2 = e + 2 + n + 2;
-              }
-              raw = Buffer.concat(out);
-            }
-            if (maxBytes && raw.length > maxBytes) raw = raw.slice(0, maxBytes);
-            const code = parseInt((head.split('\r\n')[0] || '').split(' ')[1] || '0', 10);
-            const hcopy = {};
-            for (const ln of head.split('\r\n').slice(1)) { const c = ln.indexOf(':'); if (c > 0) hcopy[ln.slice(0, c).toLowerCase()] = ln.slice(c + 1).trim(); }
-            resolve({ code, body: raw, headers: hcopy });
-          });
-          tl.once('error', bail);
-        });
-      } else { go(); }
+        const tlsOpts = { socket: sock, servername: u.hostname, rejectUnauthorized: false };
+        if (extra.length) tlsOpts.head = extra;
+        tlsSock = tls.connect(tlsOpts, () => runHttp(tlsSock, null));
+        tlsSock.once('error', bail);
+      } else {
+        runHttp(sock, extra);
+      }
     };
     sock.on('data', onData);
   });
@@ -582,7 +559,7 @@ async function getMapping(ms) {
       const r = await upFetch(MAP_URL, { ms: Math.max(4000, ms || 12000), maxBytes: 4 * 1024 * 1024 });
       if (r.code !== 200) { note('map http-' + r.code); return MAP; }
       const j = JSON.parse(r.body.toString('utf8'));
-      const t2a = new Map(), a2t = new Map();
+      const t2a = new Map(), a2t = new Map(), i2t = new Map();
       const rows = Array.isArray(j && j.a) ? j.a : [];
       for (const row of rows) {
         const aid = Number(row && row[0]) || 0; if (!aid) continue;
@@ -594,9 +571,16 @@ async function getMapping(ms) {
           const arr = t2a.get(tmdbId);
           if (arr.indexOf(aid) < 0) arr.push(aid);
           if (!a2t.has(aid)) a2t.set(aid, { tmdbId: tmdbId, tv: isTv });
+          if (e && typeof e[2] === 'string' && /^tt\d+$/i.test(e[2])) i2t.set(e[2].toLowerCase(), tmdbId);
         }
       }
-      MAP = { t2a: t2a, a2t: a2t, ids: t2a.size, at: Date.now() };
+      if (j && j.i && typeof j.i === 'object') {
+        for (const [ik, tv] of Object.entries(j.i)) {
+          const tid = Number(tv) || 0;
+          if (tid && /^tt\d+$/i.test(ik)) i2t.set(ik.toLowerCase(), tid);
+        }
+      }
+      MAP = { t2a: t2a, a2t: a2t, i2t: i2t, ids: t2a.size, at: Date.now() };
       MAP_AT = Date.now();
       note('map loaded ' + t2a.size + ' tmdb ids');
       return MAP;
@@ -818,44 +802,7 @@ function capCards(j, meta, origin, extraHdrs) {
   return out;
 }
 
-function __legacyCapCards(j, meta, origin, extraHdrs) {
-  const out = [];
-  const seen = new Set();
-  const vs = (j.variants || []).slice(0, 4);
-  for (const v of vs) {
-    if (!v || !v.url || seen.has(v.url)) continue;
-    seen.add(v.url);
-    const h = Number(v.h) || 0;
-    const q = h >= 2160 ? 2160 : h >= 1440 ? 1440 : h >= 1080 ? 1080 : h >= 720 ? 720 : h >= 480 ? 480 : 0;
-    const srv = j.server || meta.label || 'nexa';
-    const cod = (() => {   /* কোডেক-মেটা master-এ থাকলে দেখাই; না থাকলে কিছু বলি না (বানানো নয়) */
-      const c = String(j && j.codecs || '').toLowerCase();
-      if (!c) return '';
-      if (c.indexOf('hvc1') >= 0 || c.indexOf('hev1') >= 0) return 'HEVC';
-      if (c.indexOf('avc1') >= 0) return 'H.264';
-      if (c.indexOf('av01') >= 0) return 'AV1';
-      if (c.indexOf('vp09') >= 0) return 'VP9';
-      return '';
-    })();
-    const txt = '\u25a4 ' + (meta.title || '') + ' (' + (meta.year || '') + ')'
-      + '\n' + '\u25a6 ' + srv + ' \u00b7 ' + (v.res || 'auto') + (cod ? ' \u00b7 ' + cod : '') + capAudioTag(j)
-      + '\n' + '\u229e nexa \u25e7 ' + (q ? q + 'p' : 'Auto');
-    const bh = { notWebReady: false, isBingeable: true, filename: 'nexa-' + mlsNorm(srv) + '-' + (q || 'auto') + '.m3u8' };
-    const hdrs = Object.assign({}, j.headers || {}, extraHdrs || {});
-    if (Object.keys(hdrs).length) bh.proxyHeaders = { request: hdrs };
-    out.push({
-      name: '\u25a5 ' + (q || 'Auto') + ' \u25a5',
-      title: txt, description: txt,
-      quality: q ? String(q) : '',
-      url: nexRelayUrl(v.url, origin) + (capIsMuxed(j, v) ? '?a=' + nexB(j.audio) : ''),
-      behaviorHints: bh,
-      bingeGroup: 'nex|' + mlsNorm(meta.title || '') + '::' + (meta.e ? 'S' + meta.s + 'E' + meta.e : 'm'),
-    });
-  }
-  return out;
-}
-
-const NEX_VER = '1.34.404';
+const NEX_VER = '1.34.434';
 async function nexStreams(tmdbId, type, s, e, origin, opts) {
   opts = opts || {};
   const TAG = String(opts.tag || '-');
@@ -873,7 +820,7 @@ async function nexStreams(tmdbId, type, s, e, origin, opts) {
   if (!id && /^tt\d+$/i.test(String(tmdbId || ''))) {
     try {
       const mp0 = await getMapping(4000);
-      const t0m = mp0 && mp0.i2t ? mp0.i2t.get(String(tmdbId)) : 0;
+      const t0m = mp0 && mp0.i2t ? mp0.i2t.get(String(tmdbId).toLowerCase()) : 0;
       if (t0m) { id = Number(t0m) || 0; note('imdb→tmdb ' + tmdbId + ' = ' + id); }
     } catch (e) { }
     if (!id) { note('imdb-map-miss ' + tmdbId); return []; }

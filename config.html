@@ -1443,7 +1443,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
       var shown=0;
       [].forEach.call(h.querySelectorAll('.card'),function(c){
         var txtOk=!q||(c.dataset.hay||'').indexOf(q)>=0;
-        var fOk=!onlyFiltered||!!c.querySelector('.fgroup.filtered')||(c.id==='tune-v'&&(st.sub===0||(st.srv.length&&st.srv.length!==SRVS.length)))||((c.id==='tune-mlb'&&st.mlbr>0)||(c.id==='tune-mls'&&st.mlsr>0));
+        var fOk=!onlyFiltered||!!c.querySelector('.fgroup.filtered')||(c.id==='tune-v'&&(st.sub===0||(st.srv.length&&st.srv.length!==SRVS.length)))||((c.id==='tune-mlb'&&st.mlbr>0)||(c.id==='tune-mls'&&st.mlsr>0))||(c.id==='tune-rt'&&st.rtsrv.length>0)||(c.id==='tune-cj'&&st.cjsrv.length>0);
         var ok=txtOk&&fOk;
         c.classList.toggle('tune-hidden',!ok);
         if(ok)shown++;
@@ -1622,6 +1622,9 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
       var fb=c.querySelector('.fbtn');if(!fb)return;
       var n=c.querySelectorAll('.fgroup.filtered').length;
       if(c.id==='tune-v'&&st.sub===0)n++;
+      if(c.id==='tune-v'&&st.srv.length&&st.srv.length!==SRVS.length)n++;
+      if(c.id==='tune-rt'&&st.rtsrv.length>0)n++;
+      if(c.id==='tune-cj'&&st.cjsrv.length>0)n++;
       if(c.id==='tune-mlb'&&st.mlbr>0)n++;
       if(c.id==='tune-mls'&&st.mlsr>0)n++;
       fb.classList.toggle('has-f',n>0);
@@ -1661,7 +1664,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
       if(x[0]==='mlb'&&!ql.length&&st.mlbr)ql=[st.mlbr];
       if(x[0]==='mls'&&!ql.length&&st.mlsr)ql=[st.mlsr];
       if(ql.length){var _isCap=!Array.isArray(rawQ)||!rawQ.length;s.appendChild(el('div','chip',x[1]+' '+(_isCap?'≤'+ql[0]+'p':ql.slice().sort(function(a,b){return b-a;}).join('/')+'p only')));}
-      if(ll.length)s.appendChild(el('div','chip',x[1]+' '+ll.slice(0,2).join('/')+(ll.length>2?'+'+ll.length:'')));
+      if(ll.length)s.appendChild(el('div','chip',x[1]+' '+ll.slice(0,2).join('/')+(ll.length>2?'+'+(ll.length-2):'')));
     });
     if(st.cj===1&&st.cjsrv.length)s.appendChild(el('div','chip','CineJoy '+(4-st.cjsrv.length)+' of 4 servers'));
     if(st.v===1){if(st.sub===0)s.appendChild(el('div','chip','no subs')); if(st.srv.length&&st.srv.length!==SRVS.length)s.appendChild(el('div','chip',st.srv.length+' servers'));}

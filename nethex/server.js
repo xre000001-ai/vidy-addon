@@ -441,7 +441,7 @@ const server = http.createServer(async (req, res) => {
               if (!x.length) {
                 setTimeout(() => {
                   resolve(m[1], imdb, season, episode)
-                    .then(y => { if (y.length) cacheSet(key, y); })
+                    .then(y => { if (y.length) cacheSet(key, y, POS_TTL); })
                     .catch(() => {});
                 }, 45000).unref?.();
               }
@@ -451,10 +451,15 @@ const server = http.createServer(async (req, res) => {
             .finally(() => { if (INFLIGHT_RESOLVE.get(key) === p) INFLIGHT_RESOLVE.delete(key); });
           INFLIGHT_RESOLVE.set(key, p);
         }
-        streams = await Promise.race([
-          p,
-          new Promise(r => setTimeout(() => r(null), 30000)),
-        ]);
+        let raceTimer = null;
+        try {
+          streams = await Promise.race([
+            p,
+            new Promise(r => { raceTimer = setTimeout(() => r(null), 30000); }),
+          ]);
+        } finally {
+          if (raceTimer) clearTimeout(raceTimer);
+        }
         if (streams === null) {
           p.catch(() => {});
           return send(res, 200, { streams: [], message:

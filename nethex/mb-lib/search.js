@@ -45,6 +45,7 @@ const PINNED_JWT =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjg2ODc3MDY4MzU0NTU0Njg3OTIsImF0cCI6MywiZXh0IjoiMTc4OTE4NTA5MSIsImV4cCI6MTc5Njk2MTA5MSwiaWF0IjoxNzg5MTg0NzkxfQ.Tqn8Ulm3swjwkJcF3mXWkI6JVsFlOLBPsCrGq_XAwsU";
 
 let jwtState = { token: PINNED_JWT, fetchedAt: 0 };
+let jwtInflight = null;
 
 function jwtExpiryMs(token) {
   try {
@@ -140,18 +141,21 @@ async function calibrateMajority() {
 }
 
 async function ensureJwt() {
-  if (!jwtState.token) {
-    const t = await calibrateMajority();
-    if (t) jwtState = { token: t, fetchedAt: Date.now() };
-    return jwtState.token;
+  const exp = jwtState.token ? jwtExpiryMs(jwtState.token) : 0;
+  const needRefresh = !jwtState.token || (exp && Date.now() > exp - 7 * 24 * 3600 * 1000);
+  if (!needRefresh) return jwtState.token;
+  if (!jwtInflight) {
+    jwtInflight = (async () => {
+      try {
+        const t = await calibrateMajority();
+        if (t) jwtState = { token: t, fetchedAt: Date.now() };
+      } finally {
+        jwtInflight = null;
+      }
+      return jwtState.token;
+    })();
   }
-  // Refresh only when the token is within 7 days of its real expiry.
-  const exp = jwtExpiryMs(jwtState.token);
-  if (exp && Date.now() > exp - 7 * 24 * 3600 * 1000) {
-    const t = await calibrateMajority();
-    if (t) jwtState = { token: t, fetchedAt: Date.now() };
-  }
-  return jwtState.token;
+  return jwtInflight;
 }
 
 const MAX_BFF_PAGES = 10; // safety cap for the page walk
@@ -166,19 +170,29 @@ async function searchPage(keyword, page) {
 async function hedgedPost(url, headers, body, { hedgeMs = 600, timeoutMs = 3500 } = {}) {
   return new Promise((resolve) => {
     let settled = false;
-    const settle = (v) => { if (!settled) { settled = true; resolve(v); } };
-    const fire = (delay) => setTimeout(() => {
-      if (settled) return;
-      apiFetch(url, { method: "POST", headers, body, signal: AbortSignal.timeout(timeoutMs) })
-        .then((r) => {
-          if (!r) return;
-          if (r.status === 401 || r.status === 403) { settle({ unauthorized: true }); return; }
-          if (r.ok) settle(r);
-        })
-        .catch(() => {});
-    }, delay);
+    const timers = [];
+    const settle = (v) => {
+      if (!settled) {
+        settled = true;
+        for (const t of timers) clearTimeout(t);
+        resolve(v);
+      }
+    };
+    const fire = (delay) => {
+      const t = setTimeout(() => {
+        if (settled) return;
+        apiFetch(url, { method: "POST", headers, body, signal: AbortSignal.timeout(timeoutMs) })
+          .then((r) => {
+            if (!r) return;
+            if (r.status === 401) { settle({ unauthorized: true }); return; }
+            if (r.ok) settle(r);
+          })
+          .catch(() => {});
+      }, delay);
+      timers.push(t);
+    };
     fire(0); fire(hedgeMs);
-    setTimeout(() => settle(null), timeoutMs + hedgeMs + 500);
+    timers.push(setTimeout(() => settle(null), timeoutMs + hedgeMs + 500));
   });
 }
 
@@ -374,23 +388,26 @@ function normItem(s) {
 // Fallback: classic SSR search page scrape (__NUXT_DATA__ parsing)
 // ---------------------------------------------------------------------------
 
-function resolveNuxt(nuxt, obj) {
+function resolveNuxt(nuxt, obj, depth = 0, seen = new Set()) {
   // NUXT_DATA stores objects whose integer values reference array indices.
   if (obj === null || obj === undefined) return null;
   if (typeof obj !== "object") return obj;
-  if (Array.isArray(obj)) return obj.map((v) => resolveNuxt(nuxt, v));
+  if (depth > 24 || seen.has(obj)) return null;
+  const nextSeen = new Set(seen);
+  nextSeen.add(obj);
+  if (Array.isArray(obj)) return obj.map((v) => resolveNuxt(nuxt, v, depth + 1, nextSeen));
 
   const result = {};
   for (const [key, val] of Object.entries(obj)) {
     if (typeof val === "number" && val >= 0 && val < nuxt.length) {
       const resolved = nuxt[val];
       if (typeof resolved === "object" && resolved !== null) {
-        result[key] = resolveNuxt(nuxt, resolved);
+        result[key] = resolveNuxt(nuxt, resolved, depth + 1, nextSeen);
       } else {
         result[key] = resolved;
       }
     } else if (typeof val === "object" && val !== null) {
-      result[key] = resolveNuxt(nuxt, val);
+      result[key] = resolveNuxt(nuxt, val, depth + 1, nextSeen);
     } else {
       result[key] = val;
     }

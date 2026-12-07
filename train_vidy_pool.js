@@ -12,19 +12,38 @@ function pxFetch(px, url, timeoutMs) {
     const s = net.connect({ host: ph, port: pp });
     const to = setTimeout(() => { try { s.destroy(); } catch (_) { } reject(new Error('timeout')); }, timeoutMs);
     const bail = e => { clearTimeout(to); try { s.destroy(); } catch (_) { } reject(e); };
+    const tgt = u.hostname + ':' + (u.port || 443);
     s.once('error', bail);
-    s.once('connect', () => s.write('CONNECT ' + u.host + ':443 HTTP/1.1\r\nHost: ' + u.host + ':443\r\n\r\n'));
+    s.once('connect', () => s.write('CONNECT ' + tgt + ' HTTP/1.1\r\nHost: ' + tgt + '\r\n\r\n'));
     let buf = Buffer.alloc(0);
     const onD = d => {
       buf = Buffer.concat([buf, d]);
       const i = buf.indexOf('\r\n\r\n'); if (i < 0) return;
       s.removeListener('data', onD);
       if (!/^HTTP\/1\.[01] 200/.test(buf.slice(0, i).toString('latin1'))) return bail(new Error('refused'));
-      const t = tls.connect({ socket: s, servername: u.hostname, rejectUnauthorized: false }, () => {
-        t.write('GET ' + (u.pathname + u.search) + ' HTTP/1.1\r\nHost: ' + u.hostname + '\r\nUser-Agent: ' + UA + '\r\nAccept: */*\r\nConnection: close\r\n\r\n');
+      const extra = buf.slice(i + 4);
+      const t = tls.connect(Object.assign({ socket: s, servername: u.hostname, rejectUnauthorized: false }, extra.length ? { head: extra } : {}), () => {
+        const VH = (u.hostname === 'api.wecollege.net') ? 'Referer: https://www.vidy.st/\r\nOrigin: https://www.vidy.st\r\n' : '';
+        t.write('GET ' + (u.pathname + u.search) + ' HTTP/1.1\r\nHost: ' + u.hostname + '\r\nUser-Agent: ' + UA + '\r\nAccept: */*\r\n' + VH + 'Connection: close\r\n\r\n');
         const ch = [];
         t.on('data', x => ch.push(x));
-        t.on('end', () => { clearTimeout(to); const b = Buffer.concat(ch); const st = +(b.toString('latin1', 9, 13)); const k = b.indexOf('\r\n\r\n'); resolve({ st, body: b.slice(k + 4).toString('utf8') }); });
+        t.on('end', () => {
+          clearTimeout(to);
+          const b = Buffer.concat(ch); const st = +(b.toString('latin1', 9, 13)); const k = b.indexOf('\r\n\r\n');
+          const head = k >= 0 ? b.slice(0, k).toString('latin1') : '';
+          let raw = k >= 0 ? b.slice(k + 4) : Buffer.alloc(0);
+          if (/transfer-encoding:\s*chunked/i.test(head)) {
+            const out = []; let p = 0;
+            while (p < raw.length) {
+              const e = raw.indexOf('\r\n', p); if (e < 0) break;
+              const n = parseInt(raw.slice(p, e).toString('latin1').split(';')[0], 16);
+              if (!n) break;
+              out.push(raw.slice(e + 2, e + 2 + n)); p = e + 2 + n + 2;
+            }
+            raw = Buffer.concat(out);
+          }
+          resolve({ st, body: raw.toString('utf8') });
+        });
         t.on('error', bail);
       });
       t.on('error', bail);
@@ -59,16 +78,20 @@ async function session(px) {
 
   const t0 = Date.now(); let i = 0, tries = 0, ok = 0; const found = {};
   const deadline = t0 + SECS * 1000;
+  const toEntryMap = (obj) => {
+    const nowTs = Date.now();
+    return Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, { ms: v, ts: nowTs, ok: 1, att: 1, sessionProof: nowTs }]));
+  };
   const worker = async () => {
     while (i < queue.length && Date.now() < deadline) {
       const px = queue[i++]; tries++;
       try { const ms = await session(px); if (ms <= MSMAX) { found[px] = ms; ok++; if (ok % 10 === 0) console.log('[train] +' + ok + ' verified (tries=' + tries + ', ' + Math.round((Date.now() - t0) / 1000) + 's)'); } }
       catch (e) { }
-      if (tries % 200 === 0) { const merged = Object.assign({}, ver, Object.fromEntries(Object.entries(found).map(([k, v]) => [k, { ms: v }]))); fs.writeFileSync(OUT, JSON.stringify(merged)); }
+      if (tries % 200 === 0) { const merged = Object.assign({}, ver, toEntryMap(found)); fs.writeFileSync(OUT, JSON.stringify(merged)); }
     }
   };
   await Promise.all(Array.from({ length: CONC }, worker));
-  const merged = Object.assign({}, ver, Object.fromEntries(Object.entries(found).map(([k, v]) => [k, { ms: v }])));
+  const merged = Object.assign({}, ver, toEntryMap(found));
   fs.writeFileSync(OUT, JSON.stringify(merged));
   const n = Object.keys(merged).length;
   console.log('[train] শেষ — নতুন-পাস=' + ok + ' tries=' + tries + ' verified-মোট=' + n + ' সময়=' + Math.round((Date.now() - t0) / 1000) + 's');

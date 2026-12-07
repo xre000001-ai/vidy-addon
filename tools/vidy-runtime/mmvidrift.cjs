@@ -16,10 +16,17 @@ function orionStreams(html) {
   if (i < 0) return [];
   const j = s.indexOf('[', i);
   if (j < 0) return [];
-  let depth = 0, end = -1;
+  let depth = 0, end = -1, inStr = false, esc = false;
   for (let k = j; k < s.length; k++) {
     const c = s[k];
-    if (c === '[') depth++;
+    if (inStr) {
+      if (esc) esc = false;
+      else if (c === '\\') esc = true;
+      else if (c === '"') inStr = false;
+      continue;
+    }
+    if (c === '"') inStr = true;
+    else if (c === '[') depth++;
     else if (c === ']') { depth--; if (depth === 0) { end = k + 1; break; } }
   }
   if (end < 0) return [];

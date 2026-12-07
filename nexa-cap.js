@@ -175,6 +175,10 @@ async function capture(args, shared) {
     return out;
   }
   const NAMES = ['nova', 'onyx', 'flux', 'sylver', 'orion'];
+  const absUri = (ref, base) => {
+    if (!ref) return null;
+    try { return new URL(ref, base).href; } catch (e) { return ref; }
+  };
   const parseOne = (bodyObj) => {
     const body = bodyObj.src, u0 = bodyObj.url;
     const isMaster = body.includes('EXT-X-STREAM-INF');
@@ -187,12 +191,12 @@ async function capture(args, shared) {
           const mRes = ln.match(/RESOLUTION=(\d+)x(\d+)/);
           const mBw = ln.match(/BANDWIDTH=(\d+)/);
           let u3 = null;
-          for (let j = i + 1; j < Math.min(i + 4, lines.length); j++) { const t2 = lines[j].trim(); if (t2 && !t2.startsWith('#')) { u3 = t2; break; } }
+          for (let j = i + 1; j < Math.min(i + 4, lines.length); j++) { const t2 = lines[j].trim(); if (t2 && !t2.startsWith('#')) { u3 = absUri(t2, u0); break; } }
           if (u3) { const h = mRes ? Math.min(Number(mRes[1]), Number(mRes[2])) : null; vs.push({ res: mRes ? mRes[1] + 'x' + mRes[2] : null, h, bw: mBw ? Number(mBw[1]) : 0, url: u3 }); }
         }
         const mA = ln.match(/^#EXT-X-MEDIA[^\n]*TYPE=AUDIO[^\n]*/);
         if (mA && !audio) {
-          const mu = mA[0].match(/URI="([^"]+)"/); if (mu) audio = mu[1];
+          const mu = mA[0].match(/URI="([^"]+)"/); if (mu) audio = absUri(mu[1], u0);
           const mn = mA[0].match(/NAME="([^"]+)"/); if (mn) audioName = mn[1];
         }
       }
@@ -215,53 +219,6 @@ async function capture(args, shared) {
   out.codecs = first.codecs || ''; out.master = first.master;
   out.ok = true;
   out.ms = Date.now() - t0;
-  return out;
-}
-
-/* ---- পুরনো একক-সোর্স পার্সিং (আর ব্যবহার হয় না, রেফারেন্সের জন্য রাখা) ---- */
-function __legacyParse(body, src) {
-  if (got.master) {
-    const lines = body.split('\n'); const variants = []; let audio = null;
-    for (let i = 0; i < lines.length; i++) {
-      const ln = lines[i].trim();
-      if (ln.startsWith('#EXT-X-STREAM-INF')) {
-        const mRes = ln.match(/RESOLUTION=(\d+)x(\d+)/);
-        const mBw = ln.match(/BANDWIDTH=(\d+)/);
-        let u3 = null;
-        for (let j = i + 1; j < Math.min(i + 4, lines.length); j++) {
-          const s = lines[j].trim(); if (s && !s.startsWith('#')) { u3 = s; break; }
-        }
-        if (u3) {
-          const h = mRes ? Math.min(Number(mRes[1]), Number(mRes[2])) : null;
-          variants.push({ res: mRes ? mRes[1] + 'x' + mRes[2] : null, h, bw: mBw ? Number(mBw[1]) : 0, url: u3 });
-        }
-      }
-      const mA = ln.match(/^#EXT-X-MEDIA.*URI="([^"]+)"/);
-      if (mA && !audio) audio = mA[1];
-    }
-    variants.sort((a, b) => ((b.h || 0) - (a.h || 0)) || ((b.bw || 0) - (a.bw || 0)));
-    out.ok = variants.length > 0;
-    /* master-এর কাঁচা লাইন রেখে দিই — CODECS/AUDIO/FRAME-RATE দেখানোর জন্য */
-    try {
-      out.masterTxt = body.split('\n').filter(l => l.startsWith('#EXT-X-STREAM-INF') || l.startsWith('#EXT-X-MEDIA')).slice(0, 8).map(l => l.slice(0, 300));
-      const cod = (body.match(/CODECS="([^"]+)"/) || [])[1] || '';
-      const fm = (body.match(/FRAME-RATE=([\d.]+)/) || [])[1] || '';
-      out.codecs = cod; out.fps = fm;
-    } catch (e) { }
-    Object.assign(out, { variants, audio, master: src.url });
-    /* কোন সোর্স থেকে এল (DOM-এর সোর্স-তালিকা থেকে অনুমান; সাইট দেখায় Nova/Onyx/Flux/Sylver/Orion) */
-    try {
-      const nm = (body.match(/# Brand:\s*([^\n]+)/) || [])[1] || '';
-      out.brand = nm.trim().slice(0, 40);
-      out.server = ['nova', 'onyx', 'flux', 'sylver', 'orion'][Math.min(4, Math.max(0, (out.hops || 0)))] || 'nexa';
-    } catch (e) { }
-    if (!out.ok) out.err = 'master-empty';
-  } else {
-    const segs = (body.match(/#EXTINF/g) || []).length;
-    out.ok = segs > 20;
-    Object.assign(out, { variants: [{ res: null, h: null, bw: 0, url: src.url }], segs });
-    if (!out.ok) out.err = 'decoy-short';
-  }
   return out;
 }
 
@@ -338,16 +295,20 @@ if (require.main === module) {
         chain = chain.then(async () => {
           let req = {};
           try { req = JSON.parse(line); } catch (e) { process.stdout.write(JSON.stringify({ ok: false, err: 'bad-json' }) + '\n'); return; }
+          const rid = req && req.rid != null ? req.rid : undefined;
           const t0 = Date.now();
           try {
             if (!browserP) browserP = getBrowser();
             const br = await browserP;
             const out = await capture(req.args || {}, { browser: br });
+            if (rid !== undefined) out.rid = rid;
             out.warm = 1; out.total = Date.now() - t0;
             process.stdout.write(JSON.stringify(out) + '\n');
           } catch (e) {
             browserP = null;
-            process.stdout.write(JSON.stringify({ ok: false, err: 'worker:' + String(e && e.message || e).slice(0, 100), total: Date.now() - t0 }) + '\n');
+            const errOut = { ok: false, err: 'worker:' + String(e && e.message || e).slice(0, 100), total: Date.now() - t0 };
+            if (rid !== undefined) errOut.rid = rid;
+            process.stdout.write(JSON.stringify(errOut) + '\n');
           }
         });
       }

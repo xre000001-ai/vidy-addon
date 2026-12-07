@@ -195,7 +195,7 @@ export async function fetchJsonRotating(url, headers, opts = {}) {
         await new Promise((r) => setTimeout(r, 200));
       }
     }
-    if (!px) { done++; maybeAllDone(); started--; return undefined; }
+    if (!px) { done++; maybeAllDone(); if (!settled2) kickNext(); return undefined; }
     tried.add(px);
     const ac = new AbortController();
     aborts.add(ac);

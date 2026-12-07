@@ -65,23 +65,36 @@ function connectOk(px, tmo) {
     let buf = ''; s.on('data', d => { buf += d.toString('latin1'); if (buf.indexOf('\r\n\r\n') >= 0) { clearTimeout(to); fin(/^HTTP\/1\.[01] 200/.test(buf)); } });
   });
 }
+function dechunkRaw(head, raw) {
+  if (!/transfer-encoding:\s*chunked/i.test(head)) return raw;
+  const out = []; let p = 0;
+  while (p < raw.length) {
+    const e = raw.indexOf('\r\n', p); if (e < 0) break;
+    const n = parseInt(raw.slice(p, e).toString('latin1').split(';')[0], 16);
+    if (!n) break;
+    out.push(raw.slice(e + 2, e + 2 + n)); p = e + 2 + n + 2;
+  }
+  return Buffer.concat(out);
+}
 function pxFetch(px, url, timeoutMs) {
   return new Promise((resolve, reject) => {
     const u = new URL(url), [ph, pp] = sp(px); const s = net.connect({ host: ph, port: pp });
     const to = setTimeout(() => { try { s.destroy(); } catch (_) { } reject(new Error('timeout')); }, timeoutMs);
     const bail = e => { clearTimeout(to); try { s.destroy(); } catch (_) { } reject(e); };
+    const tgt = u.hostname + ':' + (u.port || 443);
     s.once('error', bail);
-    s.once('connect', () => s.write('CONNECT ' + u.host + ':443 HTTP/1.1\r\nHost: ' + u.host + ':443\r\n\r\n'));
+    s.once('connect', () => s.write('CONNECT ' + tgt + ' HTTP/1.1\r\nHost: ' + tgt + '\r\n\r\n'));
     let buf = Buffer.alloc(0);
     const onD = d => {
       buf = Buffer.concat([buf, d]); const i = buf.indexOf('\r\n\r\n'); if (i < 0) return;
       s.removeListener('data', onD);
       if (!/^HTTP\/1\.[01] 200/.test(buf.slice(0, i).toString('latin1'))) return bail(new Error('refused'));
-      const t = tls.connect({ socket: s, servername: u.hostname, rejectUnauthorized: false }, () => {
+      const extra = buf.slice(i + 4);
+      const t = tls.connect(Object.assign({ socket: s, servername: u.hostname, rejectUnauthorized: false }, extra.length ? { head: extra } : {}), () => {
         const VH = (u.hostname === 'api.wecollege.net') ? 'Referer: https://www.vidy.st/\r\nOrigin: https://www.vidy.st\r\n' : ''; // ★ v1.21.9: vidy-API হেডার ছাড়া ৪০৩ (মাপা) — নইলে ডেমনের যাচাই ০%
         t.write('GET ' + (u.pathname + u.search) + ' HTTP/1.1\r\nHost: ' + u.hostname + '\r\nUser-Agent: ' + UA + '\r\nAccept: */*\r\n' + VH + 'Connection: close\r\n\r\n');
         const ch = []; t.on('data', x => ch.push(x));
-        t.on('end', () => { clearTimeout(to); const b = Buffer.concat(ch); const st = +(b.toString('latin1', 9, 13)); const k = b.indexOf('\r\n\r\n'); resolve({ st, body: b.slice(k + 4).toString('utf8') }); });
+        t.on('end', () => { clearTimeout(to); const b = Buffer.concat(ch); const st = +(b.toString('latin1', 9, 13)); const k = b.indexOf('\r\n\r\n'); const head = k >= 0 ? b.slice(0, k).toString('latin1') : ''; const raw = k >= 0 ? dechunkRaw(head, b.slice(k + 4)) : Buffer.alloc(0); resolve({ st, body: raw.toString('utf8') }); });
         t.on('error', bail);
       }); t.on('error', bail);
     }; s.on('data', onD);
