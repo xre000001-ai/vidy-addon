@@ -25,11 +25,10 @@ import { fetchJsonRotating } from "./pool.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Play streams for one variant; falls back to the download endpoint.
- *  v2.4.0 RETRY-UNTIL-REAL-EMPTY: every attempt rides a DIFFERENT pool
- *  exit (fetchJsonRotating).  A variant is declared empty only after
- *  2 rounds x (2 play + 2 download) fresh-exit attempts all came back
- *  empty — a geo/churn window on one exit can no longer eat streams. */
+/** Play streams for one variant; hedges download behind play (380ms) and aborts
+ *  the losing leg immediately when play wins. Skips round-2 retry when BOTH
+ *  play and download returned valid HTTP-200 empty arrays (e.g. an un-dubbed
+ *  episode), so lagging dubs never hold up available Original/English streams. */
 async function variantStreams(subjectId, detailPath, season, episode) {
   const referer = `${SITE}/play/${detailPath}`;
   const playUrl = `${API}/wefeed-h5api-bff/subject/play?subjectId=${subjectId}&se=${season}&ep=${episode}&detailPath=${encodeURIComponent(detailPath)}`;
@@ -37,34 +36,51 @@ async function variantStreams(subjectId, detailPath, season, episode) {
   const H = commonHeaders(referer);
   let streams = [];
   for (let round = 0; round < 2; round++) {
-    // v2.6.0 PARALLEL: play+download race TOGETHER (was sequential —
-    // empty-play variants paid an extra full round-trip); both ride
-    // hedged rotating exits (parallel search across proxies).
-    const [res, res2] = await Promise.all([
-      fetchJsonRotating(playUrl, H, { attempts: 2, ms: 3000, hedgeMs: 650 }),
-      fetchJsonRotating(dlUrl, H, { attempts: 2, ms: 3000, hedgeMs: 650 }),
-    ]);
-    streams = res.ok ? res.data?.data?.streams || [] : [];
-    if (streams.length === 0) {
-      streams = res2.ok ? res2.data?.data?.downloads || [] : [];
+    const ms = round === 0 ? 2800 : 2400;
+    const dlAc = new AbortController();
+    let dlPr = null;
+    const startDl = () => {
+      if (!dlPr) dlPr = fetchJsonRotating(dlUrl, H, { attempts: 2, ms, hedgeMs: 600, signal: dlAc.signal });
+      return dlPr;
+    };
+    const dlTimer = setTimeout(() => { startDl().catch(() => {}); }, 380);
+    dlTimer.unref?.();
+    const res = await fetchJsonRotating(playUrl, H, { attempts: 2, ms, hedgeMs: 600 });
+    clearTimeout(dlTimer);
+    const playArr = res.ok && Array.isArray(res.data?.data?.streams) ? res.data.data.streams : null;
+    streams = playArr || [];
+    if (streams.length > 0) {
+      try { dlAc.abort(); } catch {}
+      break;
     }
+    const res2 = await startDl();
+    const dlArr = res2.ok && Array.isArray(res2.data?.data?.downloads) ? res2.data.data.downloads : null;
+    streams = dlArr || [];
     if (streams.length > 0 || round === 1) break;
-    await sleep(250);
+    // Both endpoints returned clean HTTP-200 JSON with 0 files -> genuinely empty dub/ep
+    if (playArr !== null && dlArr !== null) break;
+    await sleep(120);
   }
   if (process.env.NXDUMP && streams.length) console.error('[NXDUMP] raw:', JSON.stringify(streams).slice(0, 2500));
   return streams;
 }
 
 /** Captions for one variant, using its highest-res stream's videoId. */
+const CAPTION_TTL = 30 * 60 * 1000;
+const CAPTION_MAX = 400;
+const captionCache = new Map();
 async function variantCaptions(subjectId, detailPath, season, episode, videoId) {
   if (!videoId) return [];
+  const ck = `${subjectId}:${detailPath}:${videoId}`;
+  const hit = captionCache.get(ck);
+  if (hit && Date.now() - hit.at < CAPTION_TTL) return hit.items;
   const referer = `${SITE}/play/${detailPath}`;
   const res = await fetchJsonRotating(
     `${API}/wefeed-h5api-bff/subject/caption?format=MP4&id=${videoId}&subjectId=${subjectId}&detailPath=${encodeURIComponent(detailPath)}`,
     commonHeaders(referer), { attempts: 2, ms: 3000, hedgeMs: 600 }
   );
   if (!res.ok) return [];
-  return (res.data?.data?.captions || [])
+  const items = (res.data?.data?.captions || [])
     .map((c) => ({
       lanName: c.lanName || c.lan || "",
       lanCode: c.lan || "",
@@ -72,6 +88,13 @@ async function variantCaptions(subjectId, detailPath, season, episode, videoId) 
       size: parseInt(c.size || 0),
     }))
     .filter((c) => c.url);
+  if (items.length) {
+    if (!captionCache.has(ck) && captionCache.size >= CAPTION_MAX) {
+      captionCache.delete(captionCache.keys().next().value);
+    }
+    captionCache.set(ck, { at: Date.now(), items });
+  }
+  return items;
 }
 
 function normQuality(s) {
@@ -94,42 +117,56 @@ function normQuality(s) {
   };
 }
 
-// v2.9.1 DETAIL CACHE: every episode of a series re-pays the SAME detail
-// round-trip; a 30min cache makes binge navigation near-instant.  Pure
-// upper-layer caching — the pool path itself is untouched.
+// v2.9.1 DETAIL CACHE + INFLIGHT DEDUPE: every episode of a series re-pays the
+// SAME detail round-trip; a 30min cache makes binge navigation near-instant.
 const DETAIL_TTL = 30 * 60 * 1000;
 const DETAIL_MAX = 300;
 const detailCache = new Map();   // detailPath -> { at, data }
+const detailInflight = new Map();
 async function getDetail(detailPath) {
   const e = detailCache.get(detailPath);
   if (e && Date.now() - e.at < DETAIL_TTL) return { ok: true, status: 200, data: e.data };
-  let detail = await fetchJsonRotating(
-    `${API}/wefeed-h5api-bff/detail?detailPath=${encodeURIComponent(detailPath)}`,
-    commonHeaders(), { attempts: 2, ms: 3500, hedgeMs: 700 }
-  );
-  if (!detail.ok || !detail.data) {
-    // v2.4.0: one more full rotating round before "subject not found" —
-    // a real miss needs several DIFFERENT exits agreeing
-    await sleep(300);
-    detail = await fetchJsonRotating(
+  const fl = detailInflight.get(detailPath);
+  if (fl) return fl;
+  const pr = (async () => {
+    let detail = await fetchJsonRotating(
       `${API}/wefeed-h5api-bff/detail?detailPath=${encodeURIComponent(detailPath)}`,
-      commonHeaders(), { attempts: 3, ms: 3500, hedgeMs: 700 }
+      commonHeaders(), { attempts: 2, ms: 3200, hedgeMs: 650 }
     );
-  }
-  if (detail.ok && detail.data) {
-    if (!detailCache.has(detailPath) && detailCache.size >= DETAIL_MAX) {
-      detailCache.delete(detailCache.keys().next().value);
+    if (!detail.ok || !detail.data) {
+      await sleep(200);
+      detail = await fetchJsonRotating(
+        `${API}/wefeed-h5api-bff/detail?detailPath=${encodeURIComponent(detailPath)}`,
+        commonHeaders(), { attempts: 3, ms: 3200, hedgeMs: 650 }
+      );
     }
-    detailCache.set(detailPath, { at: Date.now(), data: detail.data });
+    if (detail.ok && detail.data) {
+      if (!detailCache.has(detailPath) && detailCache.size >= DETAIL_MAX) {
+        detailCache.delete(detailCache.keys().next().value);
+      }
+      detailCache.set(detailPath, { at: Date.now(), data: detail.data });
+    }
+    return detail;
+  })();
+  detailInflight.set(detailPath, pr);
+  try { return await pr; } finally {
+    if (detailInflight.get(detailPath) === pr) detailInflight.delete(detailPath);
   }
-  return detail;
 }
 
-/** Entry point. params: { id, season, episode } -> { status, body }. */
+// v2.10.6 STREAM MATRIX CACHE (15min): /subtitles/ reuses resolved variant
+// streams from /stream/ in 0ms without re-hitting /subject/play or /download.
+const STREAM_MTX_TTL = 15 * 60 * 1000;
+const STREAM_MTX_MAX = 400;
+const matrixStreamCache = new Map();   // `${detailPath}:${se}:${ep}` -> { at, streamResults }
+const matrixStreamInflight = new Map();
+
+/** Entry point. params: { id, season, episode, wantSubs, subsMaxMs } -> { status, body }. */
 export async function run(params) {
   const detailPath = String(params.id || params.detailPath || "").trim();
   const season = parseInt(params.season) || 0; // 0 = movie
   const episode = parseInt(params.episode) || 0;
+  const wantSubs = params.wantSubs !== false;
 
   if (!detailPath) {
     return {
@@ -152,15 +189,6 @@ export async function run(params) {
     return { status: 404, body: { error: "Subject not found", detailPath } };
   }
 
-  // Language variants: raw BFF dub entries carry `type` (0 = dubbed audio,
-  // 1 = subtitle-language variant) and `original` (true = Original Audio).
-  // Only type 0 is kept - hardsubbed releases (type 1) are skipped; the
-  // aggregated soft captions cover those languages.
-  //
-  // EMPTY-dubs fallback: some entries have NO dub variants while the streams
-  // live on the MAIN subject (movies especially). The main subject is then
-  // treated as one unnamed Original Audio variant - otherwise the matrix
-  // would return zero languages and clients would show nothing playable.
   const dubsRaw = (subject.dubs || []).filter((d) => d.type === 0 && d.detailPath);
   const dubs = dubsRaw.length > 0
     ? dubsRaw
@@ -181,51 +209,73 @@ export async function run(params) {
   const seasons = detail.data?.data?.resource?.seasons || [];
   const seasonInfo = isTv && seasons.length > 0 ? seasons.find((s) => s.se === se) || null : null;
 
-  // Streams for every variant, in parallel (each with its OWN referer)
-  const streamResults = await Promise.all(
-    dubs.map((d) =>
-      variantStreams(String(d.subjectId || subject.subjectId), d.detailPath, se, ep).then(
-        (streams) => ({ dub: d, streams })
-      )
-    )
-  );
+  const smKey = `${detailPath}:${se}:${ep}`;
+  const smHit = matrixStreamCache.get(smKey);
+  let streamResults;
+  if (smHit && Date.now() - smHit.at < STREAM_MTX_TTL) {
+    streamResults = smHit.streamResults;
+  } else {
+    let smPr = matrixStreamInflight.get(smKey);
+    if (!smPr) {
+      smPr = Promise.all(
+        dubs.map((d) =>
+          variantStreams(String(d.subjectId || subject.subjectId), d.detailPath, se, ep).then(
+            (streams) => ({ dub: d, streams })
+          )
+        )
+      ).then((rows) => {
+        if (rows.some((r) => r.streams.length > 0)) {
+          if (!matrixStreamCache.has(smKey) && matrixStreamCache.size >= STREAM_MTX_MAX) {
+            matrixStreamCache.delete(matrixStreamCache.keys().next().value);
+          }
+          matrixStreamCache.set(smKey, { at: Date.now(), streamResults: rows });
+        }
+        return rows;
+      });
+      matrixStreamInflight.set(smKey, smPr);
+      smPr.finally(() => { if (matrixStreamInflight.get(smKey) === smPr) matrixStreamInflight.delete(smKey); });
+    }
+    streamResults = await smPr;
+  }
 
-  // Captions: query variants that HAVE streams. Original Audio first (it
-  // carries the richest caption set), then any dub variant. Union per
-  // language, first (richest) wins.
-  const captionVariants = streamResults
-    .filter((r) => r.streams.length > 0)
-    .sort((a, b) => (b.dub.original ? 1 : 0) - (a.dub.original ? 1 : 0));
-  // ★ v1.17.32: ক্যাপশন-স্টেপ **স্ট্রিম-উত্তরকে আটকে রাখত** (variantCaptions প্রতিটার জন্য আলাদা
-  //   BFF-রাউন্ডট্রিপ) — অ্যাডনের দরকার শুধু streams; সাবটাইটেল আসে আলাদা `/subtitles` রুটে।
-  //   তাই সর্বোচ্চ `NX_CAP_MS` (ডিফল্ট ৯০০ms) অপেক্ষা, না এলে সাব-লাইন ছাড়াই ফল।
-  const capP = Promise.all(
-    captionVariants.map((r) => {
-      const free = r.streams
-        .filter((s) => s.url && !s.vipLocked)
-        .sort((a, b) => (b.resolutions || b.resolution || 0) - (a.resolutions || a.resolution || 0));
-      const chosen = free[0] || r.streams[0];
-      return variantCaptions(
-        String(r.dub.subjectId || subject.subjectId),
-        r.dub.detailPath,
-        se,
-        ep,
-        String(chosen?.id || "")
-      );
-    })
-  ).catch(() => []);
-  const captionLists = await Promise.race([
-    capP,
-    new Promise(r => setTimeout(() => r([]), Math.max(200, Number(process.env.NX_CAP_MS || 0) || 900)))
-  ]);
-  const seenLan = new Set();
+  // Captions: skipped completely when wantSubs === false (/stream/ route) so
+  // stream resolution never waits on NX_CAP_MS or burns caption proxy slots.
   const subtitles = [];
-  for (const list of captionLists) {
-    for (const cap of list) {
-      const key = (cap.lanName || cap.lanCode || "").toLowerCase();
-      if (!key || seenLan.has(key)) continue;
-      seenLan.add(key);
-      subtitles.push(cap);
+  if (wantSubs) {
+    const captionVariants = streamResults
+      .filter((r) => r.streams.length > 0)
+      .sort((a, b) => (b.dub.original ? 1 : 0) - (a.dub.original ? 1 : 0));
+    if (captionVariants.length > 0) {
+      const capMs = Math.max(200, Number(params.subsMaxMs || process.env.NX_CAP_MS || 0) || 900);
+      const capP = Promise.all(
+        captionVariants.map((r) => {
+          const free = r.streams
+            .filter((s) => s.url && !s.vipLocked)
+            .sort((a, b) => (b.resolutions || b.resolution || 0) - (a.resolutions || a.resolution || 0));
+          const chosen = free[0] || r.streams[0];
+          return variantCaptions(
+            String(r.dub.subjectId || subject.subjectId),
+            r.dub.detailPath,
+            se,
+            ep,
+            String(chosen?.id || "")
+          );
+        })
+      ).catch(() => []);
+      let capTmr = null;
+      const captionLists = await Promise.race([
+        capP,
+        new Promise((r) => { capTmr = setTimeout(() => r([]), capMs); }),
+      ]).finally(() => { if (capTmr) clearTimeout(capTmr); });
+      const seenLan = new Set();
+      for (const list of captionLists) {
+        for (const cap of list) {
+          const key = (cap.lanName || cap.lanCode || "").toLowerCase();
+          if (!key || seenLan.has(key)) continue;
+          seenLan.add(key);
+          subtitles.push(cap);
+        }
+      }
     }
   }
 

@@ -1,11 +1,11 @@
 {
   "name": "vidy-addon",
-  "version": "1.34.435",
+  "version": "1.34.436",
   "main": "server.js",
   "scripts": {
     "start": "node --expose-gc --max-old-space-size=512 server.js",
     "test": "npm run test:syntax && npm run test:dom && npm run test:unit",
-    "test:syntax": "node --check server.js && node server.js selftest",
+    "test:syntax": "node --check server.js && node --check nethex/server.js && node server.js selftest",
     "test:dom": "node config.test.js",
     "test:unit": "node --test tools/source-review-tests/*.test.cjs tools/card-text-tests/*.test.cjs tools/cinejoy-tests/*.test.cjs && npm run test:vidy && npm run test:hdhub && npm run test:streams && npm run test:mls && npm run test:mlbd",
     "test:vidy": "for f in tools/vidy-tests/test_*.cjs; do node \"$f\" || exit 1; done",

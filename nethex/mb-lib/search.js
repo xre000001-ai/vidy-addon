@@ -1,5 +1,5 @@
 import { apiFetch } from './http.js';
-import { poolOnce } from './pool.js';
+import { poolOnce, poolStats, benchJwt } from './pool.js';
 // Search core: POST /api/search?q=<title>&limit=20&page=1
 //
 // Primary source: movieboxonline.net's own search backend, the shared BFF
@@ -24,7 +24,7 @@ import { poolOnce } from './pool.js';
 // and parse their __NUXT_DATA__ blobs.
 
 import crypto from "node:crypto";
-import { API, SITE, UA, commonHeaders } from "./upstream.js";
+import { API, SITE, UA } from "./upstream.js";
 
 // ---------------------------------------------------------------------------
 // Anonymous JWT handling (module scope survives across warm invocations).
@@ -46,6 +46,7 @@ const PINNED_JWT =
 
 let jwtState = { token: PINNED_JWT, fetchedAt: 0 };
 let jwtInflight = null;
+let jwtRefreshFailAt = 0;
 
 function jwtExpiryMs(token) {
   try {
@@ -76,17 +77,18 @@ function bffHeaders(extra = {}) {
 }
 
 /** Mint a fresh anonymous JWT (search-suggest with an empty Authorization). */
-async function mintToken(keyword) {
+async function mintToken(keyword, exclude = null) {
   try {
-    const r = await apiFetch(`${API}/wefeed-h5api-bff/subject/search-suggest`, {
-      method: "POST",
-      headers: bffHeaders({ Authorization: "", "X-Client-Token": clientToken() }),
-      body: JSON.stringify({ keyword, perPage: 10 }),
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!r.ok) return null;
+    const r = await hedgedPost(
+      `${API}/wefeed-h5api-bff/subject/search-suggest`,
+      bffHeaders({ Authorization: "", "X-Client-Token": clientToken() }),
+      JSON.stringify({ keyword, perPage: 10 }),
+      { hedgeMs: 550, timeoutMs: 3500, exclude }
+    );
+    if (!r || r.unauthorized || !r.ok) return null;
     const xuser = r.headers.get("x-user");
     if (!xuser) return null;
+    try { await r.arrayBuffer(); } catch {}
     const token = JSON.parse(xuser).token;
     return typeof token === "string" && token ? token : null;
   } catch {
@@ -98,13 +100,13 @@ async function mintToken(keyword) {
  *  header at all, so this never churns the pinned identity. */
 async function suggest(keyword) {
   try {
-    const r = await apiFetch(`${API}/wefeed-h5api-bff/subject/search-suggest`, {
-      method: "POST",
-      headers: bffHeaders({ Authorization: `Bearer ${jwtState.token}` }),
-      body: JSON.stringify({ keyword, perPage: 10 }),
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!r.ok) return null;
+    const r = await hedgedPost(
+      `${API}/wefeed-h5api-bff/subject/search-suggest`,
+      bffHeaders({ Authorization: `Bearer ${jwtState.token}` }),
+      JSON.stringify({ keyword, perPage: 10 }),
+      { hedgeMs: 650, timeoutMs: 3000 }
+    );
+    if (!r || r.unauthorized || !r.ok) return null;
     const data = await r.json();
     const words = (data?.data?.items || [])
       .map((i) => i?.word)
@@ -120,11 +122,10 @@ async function suggest(keyword) {
  *  result order matches at least one other (majority vote). Falls back to the
  *  first successfully minted token when no agreement is found. */
 async function calibrateMajority() {
-  // v2.6.0 PARALLEL: mint+verify ALL candidates in ONE parallel round
-  // (was 6 serial round-trips — every JWT-expiry window crawled).
-  const minted = await Promise.all([mintToken("movie"), mintToken("movie"), mintToken("movie")]);
+  const used = new Set();
+  const minted = await Promise.all([mintToken("movie", used), mintToken("movie", used), mintToken("movie", used)]);
   const candidates = minted.filter(Boolean);
-  if (candidates.length === 0) return null;
+  if (candidates.length === 0) return benchJwt() || null;
   if (candidates.length === 1) return candidates[0];
   const orders = await Promise.all(candidates.map((t) => searchPageWith(t, "odyssey", 1).then(
     (sig) => (sig ? sig.items.map((i) => String(i?.subjectId || "")).join(",") : null)
@@ -140,15 +141,15 @@ async function calibrateMajority() {
   return candidates[0];
 }
 
-async function ensureJwt() {
-  const exp = jwtState.token ? jwtExpiryMs(jwtState.token) : 0;
-  const needRefresh = !jwtState.token || (exp && Date.now() > exp - 7 * 24 * 3600 * 1000);
-  if (!needRefresh) return jwtState.token;
+function kickJwtRefresh() {
   if (!jwtInflight) {
     jwtInflight = (async () => {
       try {
         const t = await calibrateMajority();
-        if (t) jwtState = { token: t, fetchedAt: Date.now() };
+        if (t) { jwtState = { token: t, fetchedAt: Date.now() }; jwtRefreshFailAt = 0; }
+        else jwtRefreshFailAt = Date.now();
+      } catch {
+        jwtRefreshFailAt = Date.now();
       } finally {
         jwtInflight = null;
       }
@@ -158,50 +159,89 @@ async function ensureJwt() {
   return jwtInflight;
 }
 
-const MAX_BFF_PAGES = 10; // safety cap for the page walk
-
-async function searchPage(keyword, page) {
-  return searchPageWith(jwtState.token, keyword, page);
+async function ensureJwt() {
+  const now = Date.now();
+  let exp = jwtState.token ? jwtExpiryMs(jwtState.token) : 0;
+  const needRefresh = !jwtState.token || (exp && now > exp - 7 * 24 * 3600 * 1000);
+  if (!needRefresh) return jwtState.token;
+  // Instant 0ms promotion from pool.js's already search-verified 90-day x-user JWT!
+  const bTok = benchJwt();
+  if (bTok) {
+    const bExp = jwtExpiryMs(bTok);
+    if (!jwtState.token || bExp > exp) {
+      jwtState = { token: bTok, fetchedAt: now };
+      exp = bExp;
+    }
+  }
+  const hardExpired = !jwtState.token || (exp && now >= exp - 120000);
+  if (!hardExpired) {
+    // Token still works right now: refresh in background with 60s failure cooldown, NEVER stall foreground!
+    if (now - jwtRefreshFailAt > 60000 && poolStats().healthy > 0) kickJwtRefresh().catch(() => {});
+    return jwtState.token;
+  }
+  return kickJwtRefresh();
 }
 
-/** v2.9.1: two pool exits race the same POST (600ms apart); the first OK
- *  response wins.  Cuts the single-exit latency tail — still 100% pool
- *  (apiFetch), no direct path exists. */
-async function hedgedPost(url, headers, body, { hedgeMs = 600, timeoutMs = 3500 } = {}) {
+const MAX_BFF_PAGES = 10; // safety cap for the page walk
+
+async function searchPage(keyword, page, opts) {
+  return searchPageWith(jwtState.token, keyword, page, opts);
+}
+
+/** v2.10.6: two distinct pool exits race the same POST (550ms apart); the
+ *  instant one wins (or outer signal aborts), all sibling legs + timers are
+ *  aborted cleanly without penalizing healthy exits. */
+async function hedgedPost(url, headers, body, { hedgeMs = 550, timeoutMs = 3500, exclude = null, signal = null } = {}) {
+  if (signal?.aborted) return null;
   return new Promise((resolve) => {
     let settled = false;
+    let done = 0;
     const timers = [];
-    const settle = (v) => {
+    const ctrls = new Set();
+    const usedExits = exclude instanceof Set ? exclude : new Set();
+    const settle = (v, winnerAc = null) => {
       if (!settled) {
         settled = true;
         for (const t of timers) clearTimeout(t);
+        for (const ac of ctrls) { if (ac !== winnerAc) { try { ac.abort(); } catch {} } }
+        if (signal) signal.removeEventListener("abort", onOuterAbort);
         resolve(v);
       }
     };
+    const onOuterAbort = () => settle(null);
+    if (signal) signal.addEventListener("abort", onOuterAbort, { once: true });
     const fire = (delay) => {
       const t = setTimeout(() => {
-        if (settled) return;
-        apiFetch(url, { method: "POST", headers, body, signal: AbortSignal.timeout(timeoutMs) })
+        if (settled || signal?.aborted) return;
+        const ac = new AbortController();
+        ctrls.add(ac);
+        const legTmr = setTimeout(() => ac.abort(), timeoutMs);
+        timers.push(legTmr);
+        apiFetch(url, { method: "POST", headers, body, signal: ac.signal, exclude: usedExits })
           .then((r) => {
-            if (!r) return;
-            if (r.status === 401) { settle({ unauthorized: true }); return; }
-            if (r.ok) settle(r);
+            if (settled) { try { r?.body?.cancel?.(); } catch {} return; }
+            if (r && r.status === 401) { settle({ unauthorized: true }, ac); return; }
+            if (r && r.ok) { settle(r, ac); return; }
+            if (++done >= 2) settle(null);
           })
-          .catch(() => {});
+          .catch(() => { if (!settled && ++done >= 2) settle(null); })
+          .finally(() => { clearTimeout(legTmr); ctrls.delete(ac); });
       }, delay);
       timers.push(t);
     };
     fire(0); fire(hedgeMs);
-    timers.push(setTimeout(() => settle(null), timeoutMs + hedgeMs + 500));
+    const maxTmr = setTimeout(() => settle(null), timeoutMs + hedgeMs + 400);
+    timers.push(maxTmr);
   });
 }
 
-async function searchPageWith(token, keyword, page) {
+async function searchPageWith(token, keyword, page, opts = {}) {
   if (!token) return null;
   const r = await hedgedPost(
     `${API}/wefeed-h5api-bff/subject/search`,
     bffHeaders({ Authorization: `Bearer ${token}` }),
-    JSON.stringify({ keyword, page, perPage: 0, subjectType: 0 })
+    JSON.stringify({ keyword, page, perPage: 0, subjectType: 0 }),
+    opts
   );
   if (!r) return null;
   if (r.unauthorized) return "UNAUTHORIZED";
@@ -236,9 +276,6 @@ function setScore(r, wanted) {
     const raw = String(it?.title || "");
     const t = nz(raw);
     if (!t || JUNK_RE.test(raw)) continue;
-    // v2.9.6: a foreign-script variant ('JUJUTSU KAISEN [عربي]') normalizes to the
-    // bare wanted name and used to win as EXACT — starving the ASCII multi-dub
-    // subject that actually carries the Hindi dub. Cap it at noise level.
     const capped = nonAscii(raw) && !wForeign;
     if (capped) { sc = Math.max(sc, 1); continue; }
     if (t === w) return 4;
@@ -249,17 +286,20 @@ function setScore(r, wanted) {
   return sc;
 }
 async function searchConsensus(keyword, page, wanted) {
-  // v2.9.9 EARLY-EXIT: যেকোনো-exit-যখনই-কাঙ্ক্ষিত-টাইটেল-নাম-মেনে-ফেরত-দেয় (score >= 3),
-  // তখনই-সেটেল — exact/prefix-ম্যাচের-পরে-majority-ভোট-আর-উন্নতি-করে-না, শুধু-লেটেন্সি-যোগ-করে
-  // (আগে-তিনটার-জন্য-অপেক্ষা → search ~2.9s; প্রথম-শক্তিশালী-সেট ~1.2s-এ-আসে)।
-  // অস্পষ্ট/জাংক-সেট-আগের-মতোই-majority-ভোটে-পড়ে।
   return new Promise((resolve) => {
     let left = 3, settled = false, best = null, bs = -1; const okRs = [];
-    const fin = (v) => { if (!settled) { settled = true; resolve(v); } };
+    const sharedExits = new Set();
+    const ac = new AbortController();
+    const fin = (v) => {
+      if (!settled) {
+        settled = true;
+        try { ac.abort(); } catch {}
+        resolve(v);
+      }
+    };
     const onDone = () => {
       if (!okRs.length) return fin(null);
       if (bs >= 3) return fin(best);
-      // no set contains the title well: majority catalog keeps the index sane
       const counts = new Map();
       for (const r of okRs) {
         const sig = r.items.map(i => String(i?.subjectId || "")).join(",");
@@ -271,7 +311,7 @@ async function searchConsensus(keyword, page, wanted) {
       return fin(best);
     };
     for (let i = 0; i < 3; i++) {
-      searchPage(keyword, page).then((r) => {
+      searchPage(keyword, page, { hedgeMs: 900, timeoutMs: 3200, exclude: sharedExits, signal: ac.signal }).then((r) => {
         if (settled) return;
         if (r === "UNAUTHORIZED") return fin("UNAUTHORIZED");
         if (r && r.items && r.items.length) {
@@ -296,22 +336,20 @@ async function bffSearch(keyword, page, limit) {
   let total = 0;
   let hasMore = false;
   let anyPageSucceeded = false;
-  // v2.9.4: prefetch the NEXT page while the current one is being folded in
-  // (the walk used to be strictly serial; JOIN dedupes overlaps)
   let nextP = null;
   for (let p = 0; p < MAX_BFF_PAGES; p++) {
     if (all.length >= limit) break;
     let res = nextP ? await nextP : (p === 0 ? await searchConsensus(keyword, page + p, keyword) : await searchPage(keyword, page + p));
     nextP = null;
     if (res && res !== "UNAUTHORIZED" && res.items.length) {
-      const total = res.total || 0;
-      if (all.length + res.items.length < Math.min(limit, total || 1e9)) {
+      const tot = res.total || 0;
+      if (res.hasMore && all.length + res.items.length < Math.min(limit, tot || 1e9)) {
         nextP = searchPage(keyword, page + p + 1);
       }
     }
     if (res === "UNAUTHORIZED") {
       const t = await calibrateMajority();
-      jwtState = { token: t, fetchedAt: Date.now() };
+      if (t) jwtState = { token: t, fetchedAt: Date.now() };
       if (!jwtState.token) break;
       res = await searchPage(keyword, page + p);
       if (res === "UNAUTHORIZED" || res === null) break;
@@ -320,27 +358,14 @@ async function bffSearch(keyword, page, limit) {
       if (p === 0) return null; // primary source broken -> SSR fallback
       break; // later page failed -> serve what we already have
     }
-    // v2.4.1: a pool exit can serve a lying EMPTY first page (geo
-    // catalog, status 200).  3 different exits must AGREE on empty;
-    // if they do, the whole bench is suspicious -> force a fresh pool
-    // pass (new candidate wave, search-verified) and try once more.
+    // Never stall foreground requests on a synchronous 20-35s poolOnce(true) scrape!
     if (p === 0 && res.items.length === 0) {
-      let allEmpty = true;
-      for (let k = 0; k < 2; k++) {
-        await new Promise((r) => setTimeout(r, 250));
-        const res2 = await searchPage(keyword, page);
-        if (res2 && res2 !== "UNAUTHORIZED" && res2.items.length) {
-          res = res2;
-          allEmpty = false;
-          break;
-        }
-      }
-      if (allEmpty) {
-        await poolOnce(true);            // fresh, search-verified exits
-        const res3 = await searchPage(keyword, page);
-        if (res3 && res3 !== "UNAUTHORIZED" && res3.items.length) {
-          res = res3;
-        }
+      await new Promise((r) => setTimeout(r, 150));
+      const res2 = await searchPage(keyword, page, { hedgeMs: 500, timeoutMs: 2800 });
+      if (res2 && res2 !== "UNAUTHORIZED" && res2.items.length) {
+        res = res2;
+      } else if (poolStats().healthy < 6) {
+        poolOnce().catch(() => {});
       }
     }
     anyPageSucceeded = true;
@@ -439,7 +464,7 @@ function extractSubjectsFromNuxt(nuxt) {
   return results;
 }
 
-/** Entry point. params: { q, limit, page } -> { status, body }. */
+/** Entry point. params: { q, limit, page, withSuggestions } -> { status, body }. */
 export async function run(params) {
   const q = String(params.q || "").trim();
   const limit = Math.min(parseInt(params.limit) || 20, 60);
@@ -449,8 +474,11 @@ export async function run(params) {
     return { status: 400, body: { error: "Missing q parameter. Example: /api/search?q=one+piece" } };
   }
 
-  // Primary: movieboxonline.net BFF search (rich index + suggestions).
-  const [searchRes, sugg] = await Promise.all([bffSearch(q, page, limit), suggest(q)]);
+  // Primary: movieboxonline.net BFF search (skip unused suggest() unless explicitly requested).
+  const [searchRes, sugg] = await Promise.all([
+    bffSearch(q, page, limit),
+    params.withSuggestions ? suggest(q) : Promise.resolve(null),
+  ]);
   if (searchRes) {
     const results = searchRes.items.map(normItem).filter(Boolean);
     return {
@@ -481,7 +509,7 @@ export async function run(params) {
     try {
       const r = await apiFetch(siteUrl, {
         headers: { "User-Agent": UA, Accept: "text/html" },
-        signal: AbortSignal.timeout(12000),
+        signal: AbortSignal.timeout(5000),
       });
       if (!r.ok) continue;
       const html = await r.text();

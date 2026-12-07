@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.435';
+const VERSION = '1.34.436';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -170,7 +170,9 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const VIDY_REFERER = 'https://www.vidy.st/';
 const API = 'https://api.wecollege.net';
 const TMDBP = 'https://db.wecollege.net/3';
-function tmdbGet(path, timeoutMs) { // v1.13.7 IMDb/ফ্রি-পাবলিক-প্রথম: অফিসিয়াল api.themoviedb.org আগে + ৬৫০ms হেজে আয়না (db.wecollege.net) — ঠান্ডা প্রথম-ট্যাপে কখনো ৬–১৫সে আটকে না থাকে
+function tmdbGet(path, timeoutMs) { // v1.13.7 IMDb/ফ্রি-পাবলিক-প্রথম: অফিসিয়াল api.themoviedb.org আগে + ৬৫০ms হেজে আয়না (db.wecollege.net) + ইন-ফ্লাইট ডিডিউপ
+  const fl = tmdbGet._fl || (tmdbGet._fl = {});
+  if (fl[path]) return fl[path];
   const tmo = Math.max(1200, Math.min(Number(timeoutMs) || 4500, 6000));
   const sep = path.indexOf('?') >= 0 ? '&' : '?';
   const primary = pooledGet('https://api.themoviedb.org/3' + path + sep + 'api_key=' + TMDBK, Math.min(tmo, 3800));
@@ -183,7 +185,13 @@ function tmdbGet(path, timeoutMs) { // v1.13.7 IMDb/ফ্রি-পাবলি
     }, Math.min(650, Math.floor(tmo / 3)));
     if (hTimer && hTimer.unref) hTimer.unref();
   });
-  return Promise.any([primary, hedge]).finally(() => { done = true; if (hTimer) clearTimeout(hTimer); });
+  const pr = Promise.any([primary, hedge]).finally(() => {
+    done = true;
+    if (hTimer) clearTimeout(hTimer);
+    if (fl[path] === pr) delete fl[path];
+  });
+  fl[path] = pr;
+  return pr;
 }
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const SERVERS = ['miami', 'atlanta', 'seattle', 'boise', 'phoenix', 'dallas', 'austin', 'delhi', 'munich', 'cancun', 'vegas', 'oakland', 'portland', 'orlando', 'paris', 'reno', 'tampa', 'nashville', 'chicago']; // full server family — 7 veterans + 9 discovered from the official player bundle (live-probed)
@@ -775,7 +783,7 @@ function pxRecMM(px, good, ms) {
   MM_RUN.set(px, h);
 }
 async function mmCheckerWave() { // pxCheckerWave's twin — bench = vidbolt reachable + alive
-  if (mmChkBusy || !MM_POOL.length || Date.now() < MMR_ACTIVE_UNTIL) return; mmChkBusy = true;
+  if (mmChkBusy || !MM_POOL.length || Date.now() < MMR_ACTIVE_UNTIL || (typeof INFLIGHT_STREAM !== 'undefined' && INFLIGHT_STREAM > 0)) return; mmChkBusy = true;
   try {
     const tnow = Date.now();
     // v1.34.259: width follows the shortfall (bench low => probe more), and stands down when the loop lags.
@@ -869,14 +877,14 @@ setTimeout(() => {
     if (MM_POOL.length < mmDiscCap || MM_SITE.size < 40 || Date.now() - (st.lastAt || 0) > 600000) MM_DISCOVERY.tick().catch(() => { });
   }, Number(process.env.MMDISCGAP || 120000)).unref?.();
 }, 30000).unref?.();
-function mmCheckerStart() { const loop = () => { setTimeout(() => { Promise.resolve(mmCheckerWave()).catch(() => { }).finally(loop); }, Number(process.env.MMCHKMS || 18000)); }; loop(); }
+function mmCheckerStart() { const loop = () => { const t = setTimeout(() => { Promise.resolve(mmCheckerWave()).catch(() => { }).finally(loop); }, Number(process.env.MMCHKMS || 18000)); if (t && t.unref) t.unref(); }; loop(); }
 mmResolverBenchStart();
 // The general homepage bench is not a resolver bench. Verify the actual API
 // independently, with bounded work and no negative scoring of other MM hosts.
 // An empty source array proves only API reachability, not a usable source draw.
 async function mmResolverBenchWave() {
   const now0 = Date.now();
-  if (MM_RESOLVE_CHECK_BUSY || mmChkBusy || MM_DISC_ACTIVE || now0 < MMR_ACTIVE_UNTIL || (typeof MM_RESOLVE_COOL_UNTIL !== 'undefined' && now0 < MM_RESOLVE_COOL_UNTIL) || !MM_POOL.length || now0 - MM_RESOLVE_LAST_WAVE < 30000) return;
+  if (MM_RESOLVE_CHECK_BUSY || mmChkBusy || MM_DISC_ACTIVE || now0 < MMR_ACTIVE_UNTIL || (typeof INFLIGHT_STREAM !== 'undefined' && INFLIGHT_STREAM > 0) || (typeof MM_RESOLVE_COOL_UNTIL !== 'undefined' && now0 < MM_RESOLVE_COOL_UNTIL) || !MM_POOL.length || now0 - MM_RESOLVE_LAST_WAVE < 30000) return;
   MM_RESOLVE_CHECK_BUSY = true; MM_RESOLVE_LAST_WAVE = now0;
   try {
     const now = Date.now();
@@ -1601,7 +1609,7 @@ function pxsGet(url, opt) {
 // pool সবসময় সক্রিয়: প্রতি ৪৫সে-তে সাম্প্রতিক কী-গুলোতে কম-প্রমাণিত থাকলে ব্যাকগ্রাউন্ডে গরম করে
 let pxsWarmBusy = false;
 const pxsWarmTimer = setInterval(() => {
-  if (pxsWarmBusy) return; pxsWarmBusy = true;
+  if (pxsWarmBusy || INFLIGHT_STREAM > 0) return; pxsWarmBusy = true;
   try {
     const now = Date.now(), todo = [];
     for (const [k, st] of PXS) {
@@ -1612,7 +1620,7 @@ const pxsWarmTimer = setInterval(() => {
       if (todo.length >= 3) break;
     }
     for (const [k, u] of todo) pxsGet(u, { key: k, n: 3, tmo: 7000 }).catch(() => { });
-  } finally { setTimeout(() => { pxsWarmBusy = false; }, 2000); }
+  } finally { setTimeout(() => { pxsWarmBusy = false; }, 2000).unref?.(); }
 }, 90000);
 if (pxsWarmTimer.unref) pxsWarmTimer.unref();
 // ================= v1.22.0: প্রতিটি সোর্সের **নিজের আলাদা প্রক্সি-পুল** (ইউজার: "12 ta source 12 ta proxy pool") =================
@@ -1660,7 +1668,7 @@ function spoolSave() {
       if (ks.length > 450) { ks.sort((a, b) => (bucket[a].ms || 9999) - (bucket[b].ms || 9999)); for (const px of ks.slice(450)) delete bucket[px]; } // v1.34.64: spool save trim 3x
       o[k] = bucket;
     }
-    fs.writeFileSync(SPOOL_FILE, JSON.stringify(o));
+    fs.promises.writeFile(SPOOL_FILE, JSON.stringify(o)).catch(() => {});
   } catch (e) { }
 }
 function spoolPick(key, n, seedPx) {
@@ -1774,7 +1782,7 @@ async function spoolTrain() {
   if (spoolBusy) return; spoolBusy = true;
   try {
     if (process.uptime() < Number(process.env.SPBOOT || 20)) return;
-    const _serving = Date.now() - LAST_STREAM_AT < 3000;
+    const _serving = Date.now() - LAST_STREAM_AT < 3000 || INFLIGHT_STREAM > 0;
     if (!_serving) await spoolDiscoverFresh().catch(() => {});
     const sourceKeys = Object.keys(SRC_PROBE);
     let remaining = sourceKeys.length;
@@ -1804,6 +1812,7 @@ async function spoolTrain() {
       }
     };
     await Promise.all(Array.from({ length: Math.min(lowFresh ? 4 : 1, sourceKeys.length) }, sourceWorker));
+    if (INFLIGHT_STREAM > 0) return;
     // Reverify older verified entries
     const oldest = [];
     const reverifyServing = _serving || Date.now() - LAST_STREAM_AT < 3000 || INFLIGHT_STREAM > 0 || Date.now() < MMR_ACTIVE_UNTIL;
@@ -2339,6 +2348,9 @@ let ACT_LAST = Date.now();                       // শেষ অনুরোধ
 setImmediate(() => {
   try {
     server.prependListener('request', (req, res) => {          // prepend ⇒ হ্যান্ডলারের আগেই চলে
+      const _u0 = String(req.url || '');
+      const _isBg = !!(req.headers && req.headers['x-bg-fetch']) || /[?&](?:bgfull|slow)=1/.test(_u0) || /^\/_health\b/.test(_u0);
+      if (_isBg) return;
       ACT_LAST = Date.now();
       try { SK.fg = (SK.fg || 0) + 1; } catch (e) { }
       let done = false;
@@ -2632,7 +2644,7 @@ const VY_REFILL = require('./tools/vidy-runtime/active_refill.cjs').create({
 setTimeout(() => {
   VY_REFILL.tick().catch(() => {});
   setInterval(() => {
-    if (vidyReadyCount() < Number(process.env.VYTARGET || 80)) VY_REFILL.tick().catch(() => {});
+    if (vidyReadyCount() < Number(process.env.VYTARGET || 80) && !(INFLIGHT_STREAM > 0 && vidyReadyCount() >= 20)) VY_REFILL.tick().catch(() => {});
   }, Number(process.env.VYREFILLMS || 10000)).unref?.();
 }, Number(process.env.VYREFILLBOOT || 12000)).unref?.();
 // ===== v1.18.0 (ইউজার: "vidy etoh rate limit … giant server Miami, Boise, Atlanta, also phoenix") =====
@@ -2756,12 +2768,13 @@ async function vidySessionFor(srv, px, tmdbId) { // নির্দিষ্ট 
 function vidyIsMine(px) { return process.env.VYEXCL === '0' ? false : VIDY_OK.has(px); }
 let vhotBusy = false;
 async function vhotWarm() {
-  if (vhotBusy) return; vhotBusy = true;
+  if (vhotBusy || INFLIGHT_STREAM > 0) return; vhotBusy = true;
   try {
-    const busyNow = () => (Date.now() - LAST_STREAM_AT) < 1200;
+    const busyNow = () => INFLIGHT_STREAM > 0 || (Date.now() - LAST_STREAM_AT) < 1200;
     const allNine = (typeof SERVERS_ON !== 'undefined' && Array.isArray(SERVERS_ON) && SERVERS_ON.length) ? SERVERS_ON : ['miami', 'boise', 'atlanta', 'munich', 'chicago', 'vegas', 'oakland', 'portland', 'reno'];
     const order = [...new Set([...VPRIO, ...VGIANT, ...allNine])];   // ★ v1.26.7 + v1.34.432: ৯টি সক্রিয় সার্ভারেই PXPL বেঞ্চ তৈরি (vegas/oakland/portland/reno বাদ পড়ত)
     for (const srv of order) {
+      if (INFLIGHT_STREAM > 0) break;
       // ★ v1.26.7: আগে **পুরো লুপ বন্ধ** হয়ে যেত ⇒ ব্যস্ত সময়ে হট-সেট TTL-এ মরে গিয়ে miami/boise মিস করত।
       //   এখন ব্যস্ত থাকলেও প্রায়োরিটি সার্ভার এক-এক নোড করে রিফিল হয় (কম খরচ), বাকিরা অপেক্ষা করে।
       if (busyNow() && !(isPrio(srv) && (vhotPick(srv, 99).length < Number(process.env.PXHOTN || 2)))) continue;   // ★ v1.26.7: ব্যস্ত সময়ে শুধু **ঘাটতিতে থাকা** প্রায়োরিটি-শহর
@@ -2774,6 +2787,7 @@ async function vhotWarm() {
         const _bn116 = pxplGood(srv, 99).length; const _dw116 = _bn116 < 3 ? 4 : _bn116 < 6 ? 3 : 2;   // v1.34.116: bench patla server-e beshi discovery (advanced training), shokto bench-e kom (quota discipline)
         const _disc = _discRanked.filter(px => !VPX_BUSY.get(px) && vpxLeft(px) >= 3 && have.indexOf(px) < 0).filter(px => { const e2 = PXPL.get(srv + '|' + px); if (!e2) return true; if (e2.ok > 0 && Date.now() - e2.ts < 20 * 60 * 1000) return false; return Date.now() - e2.ts > 12 * 60 * 1000; }).slice(0, _dw116);   // v1.34.111: proved-fresh (ok, <20min) node abar train noy — or quota user-harvest-er jonno thak (round1 97.6% vs round2 collapse = quota-wave pattern)
         for (const px of _disc) {
+          if (INFLIGHT_STREAM > 0) break;
           if (!vpxTake(px)) continue;
           try { await vySlot(3000); } catch (e) { vpxFree(px); continue; }
           try { const _vs2 = await vidySessionFor(srv, px); vidyPlTrain(srv, px, _vs2).catch(() => { }); }
@@ -2781,6 +2795,7 @@ async function vhotWarm() {
           finally { vyFree(); vpxFree(px); }
         }
       } catch (e) { }
+      if (INFLIGHT_STREAM > 0) break;
       const need = Number(process.env.PXHOTN || 2) + (isPrio(srv) ? Number(process.env.PXHOTN_PRIO || 0) : 0) - have.length;   // ★ v1.26.7: ডিফল্টে বাড়তি নয় (প্রতি নোডে ২–৪ কলের কোটা)   // ★ v1.26.7: miami/boise ২টি অতিরিক্ত হট-নোড
       if (need <= 0) continue;
       // আগে **পিন করা নোডগুলোই পুনঃযাচাই** (স্থিরতা), তারপর নতুন
@@ -2788,6 +2803,7 @@ async function vhotWarm() {
       const stale = pinned.filter(px => vhotPick(srv, 99).indexOf(px) < 0 && vpxLeft(px) > 0);
       const cands = stale.concat([...VIDY_OK.keys()].filter(px => have.indexOf(px) < 0 && !VPX_BUSY.get(px) && vpxLeft(px) >= 3)).slice(0, need + 1);
       for (const px of cands) {
+        if (INFLIGHT_STREAM > 0) break;
         if (!vpxTake(px)) continue;
         try { await vySlot(3000); } catch (e) { vpxFree(px); continue; }
         try { const _vs = await vidySessionFor(srv, px); vhotRec(srv, px); vidyPlTrain(srv, px, _vs).catch(() => { }); if (DBG) console.error('[vhot] ' + srv + ' ✓ ' + px); }   // v1.34.108: session-pass-er pore playlist-proof (background)
@@ -2795,9 +2811,9 @@ async function vhotWarm() {
         finally { vyFree(); vpxFree(px); }
       }
     }
-  } finally { setTimeout(() => { vhotBusy = false; }, 3000); }
+  } finally { setTimeout(() => { vhotBusy = false; }, 3000).unref?.(); }
 }
-setTimeout(() => vhotWarm(), 18000);
+setTimeout(() => vhotWarm(), 18000).unref?.();
 const vhotTimer = setInterval(() => vhotWarm(), Number(process.env.PXHOTMS || 150000)); if (vhotTimer.unref) vhotTimer.unref();
 
 let vidyRR = 0;   // ★ সার্ভার-ভিত্তিক রাউন্ড-রবিন: প্রতিটি সার্ভার আলাদা verified IP পায় (কোটা ছড়ায়)
@@ -3199,12 +3215,29 @@ function findTmdbInfo(imdb, type) {
     memoSet('snm:' + imdb, exact.l);
     return { name: exact.l, year: String(exact.y || '') };
   });
+  const _seedExtra = (r, v) => {
+    try {
+      if (r && r.id) {
+        const tp = type === 'series' ? 'series' : 'movie';
+        memoSet('t2i:' + tp + ':' + r.id, imdb);
+        if (tp === 'series') memoSet('t2i:tv:' + r.id, imdb);
+        if (v.name) { memoSet('nm:' + tp + ':' + r.id, v.name); if (tp === 'series') memoSet('nm:tv:' + r.id, v.name); }
+        if (v.year > 0 && typeof YEAR_CACHE !== 'undefined') YEAR_CACHE.set((tp === 'series' ? 'tv' : 'mv') + ':' + r.id, v.year);
+        if (r.original_language && typeof OL_CACHE !== 'undefined') {
+          const lc = String(r.original_language).toLowerCase();
+          OL_CACHE.set('i:' + imdb, { ts: Date.now(), v: lc });
+          OL_CACHE.set('t:' + r.id, { ts: Date.now(), v: lc });
+        }
+      }
+    } catch (_) { }
+  };
   const tmdbDirectFind = () => tmdbGet('/find/' + encodeURIComponent(imdb) + '?external_source=imdb_id', 3400).then(body => {
     const j = JSON.parse(body);
     const r = (type === 'series' ? (j.tv_results || []) : (j.movie_results || []))[0] || null;
     if (r && r.id) {
       const v = { id: r.id, name: r.name || r.title || '', year: parseInt(String(r.first_air_date || r.release_date || '').slice(0, 4), 10) || 0 };
       if (v.name && !memoGet('snm:' + imdb, 86400000)) memoSet('snm:' + imdb, v.name);
+      _seedExtra(r, v);
       memoSet(key, v);
       return v;
     }
@@ -3222,7 +3255,7 @@ function findTmdbInfo(imdb, type) {
     .catch(() => pooledGet(TMDBP + '/find/' + encodeURIComponent(imdb) + '?external_source=imdb_id', 3200).then(body => {
       const j = JSON.parse(body);
       const r = (type === 'series' ? (j.tv_results || []) : (j.movie_results || []))[0] || null;
-      if (r && r.id) { const v = { id: r.id, name: r.name || r.title || '', year: parseInt(String(r.first_air_date || r.release_date || '').slice(0, 4), 10) || 0 }; memoSet(key, v); return v; }
+      if (r && r.id) { const v = { id: r.id, name: r.name || r.title || '', year: parseInt(String(r.first_air_date || r.release_date || '').slice(0, 4), 10) || 0 }; _seedExtra(r, v); memoSet(key, v); return v; }
       throw new Error('find-empty');
     }))
     .catch(() => Promise.any([cinemetaMeta(2800), suggMeta()]).then(m5 => {
@@ -3269,10 +3302,19 @@ function nameForTmdb(tmdbId, type) {
   const hit = memoGet(key, 86400000);
   if (hit) return Promise.resolve(hit);
   if (memoGet(key + ':neg', 15000)) return Promise.resolve(''); // v1.34.435: ক্ষণিক নেটওয়ার্ক-ত্রুটিতে ১০মিনিট ব্ল্যাকআউট নয় — শুধু সত্যিকারের 404/খালিতে ১৫সে
-  return dedupe(key, () => tmdbGet('/' + (type === 'series' || type === 'tv' ? 'tv/' : 'movie/') + tmdbId, 10000).then(b => { // v1.15.71: 'tv'-ও-গ্রহণ (Vidsrc-কলার)
+  const isTv = type === 'series' || type === 'tv';
+  return dedupe(key, () => tmdbGet('/' + (isTv ? 'tv/' : 'movie/') + tmdbId, 10000).then(b => { // v1.15.71: 'tv'-ও-গ্রহণ (Vidsrc-কলার)
     const j = JSON.parse(b);
     const v = j.name || j.title || '';
-    if (v) memoSet(key, v); else memoSet(key + ':neg', 1);
+    if (v) {
+      memoSet(key, v);
+      try {
+        const y = parseInt(String(j.release_date || j.first_air_date || '').slice(0, 4), 10) || 0;
+        if (y > 0 && typeof YEAR_CACHE !== 'undefined') YEAR_CACHE.set((isTv ? 'tv' : 'mv') + ':' + tmdbId, y);
+        if (j.original_language && typeof OL_CACHE !== 'undefined') OL_CACHE.set('t:' + tmdbId, { ts: Date.now(), v: String(j.original_language).toLowerCase() });
+        if (j.imdb_id && /^tt\d+$/.test(String(j.imdb_id))) memoSet('t2i:movie:' + tmdbId, String(j.imdb_id));
+      } catch (_) { }
+    } else memoSet(key + ':neg', 1);
     return v;
   }).catch(e => { if (/http_404/.test(String((e && e.message) || ''))) memoSet(key + ':neg', 1); return ''; }));
 }
@@ -3422,11 +3464,22 @@ async function nxStreams(imdb, type, s, e) {
     let alive = [];
     for (let att = 0; att < 3 && !alive.length; att++) {
       if (att > 0) { if (nxBudget - (Date.now() - t3) < 900) break; await new Promise(r => setTimeout(r, 400)); }
+      let shouldRetry = false;
       try {
         const b = await directGet(NEXBASE + '/stream/' + type + '/' + path2 + '.json', Math.max(1200, nxBudget - (Date.now() - t3)));
-        alive = (JSON.parse(b).streams || []).filter(x => x && typeof x.url === 'string' && /^https?:/.test(x.url));
-      } catch (eA) { alive = []; }
+        const pj = JSON.parse(b);
+        alive = (pj.streams || []).filter(x => x && typeof x.url === 'string' && /^https?:/.test(x.url));
+        // Only retry when nethex timed out ("resolving...") or bench warmed up after a cold-boot 0ms empty
+        if (!alive.length && ((pj && pj.message) || (nxWasCold && NXBENCH > 0))) shouldRetry = true;
+      } catch (eA) {
+        alive = [];
+        shouldRetry = true;
+        if (/ECONNREFUSED|ECONNRESET|socket hang up/i.test(String(eA && eA.message || '')) && typeof nxBenchHealth === 'function') {
+          nxBenchHealth().catch(() => {});
+        }
+      }
       if (DBG) console.error('[nxdbg] nethex att=' + att + ' n=' + alive.length + ' @' + (Date.now() - t3) + 'ms');
+      if (!alive.length && !shouldRetry) break;
     }
     const nxMs = Date.now() - t3;
     // v1.11.7: চূড়ান্ত-ইউনিফর্ম-কার্ড — ⧉ Title | Year | / ⧠ SsEe • EpTitle / ⊞ Server ⌗ Audio (resolution শুধু name-এ, Subs-লেখা নেই)
@@ -3473,15 +3526,18 @@ async function nxStreams(imdb, type, s, e) {
 const T2IFLIGHT = new Map(); // dedupe concurrent tmdb→imdb translations (tap + prewarm share one mirror call)
 const SUBS_CACHE = new Map(); // subtitles-রিসোর্স → ৩০মিন (চাইল্ডের-ব্যয়বহুল-চেইন-পুনরাবৃত্তি-নয়)
 async function tmdbToImdb(tmdbId, type) { // NetHex is tt-only — translate tmdb-native ids through the mirror
-  const k = 't2i:' + type + ':' + tmdbId;
-  const hit = memoGet(k, 86400000);
+  const cleanId = String(tmdbId || '').replace(/^tmdb:?/i, '').trim();
+  if (!/^\d+$/.test(cleanId)) return '';
+  const isTv = type === 'tv' || type === 'series';
+  const k = 't2i:' + (isTv ? 'series' : 'movie') + ':' + cleanId;
+  const hit = memoGet(k, 86400000) || (isTv ? memoGet('t2i:tv:' + cleanId, 86400000) : '');
   if (hit) return hit;
   if (memoGet(k + ':neg', 30000)) return ''; // v1.34.435: ক্ষণিক-ব্যর্থতায় ১০মিনিট নয় — মাত্র ৩০সে
   const fl = T2IFLIGHT.get(k);
   if (fl) return fl;
   const pr = (async () => {
     try {
-      const b = await tmdbGet('/' + (type === 'tv' || type === 'series' ? 'tv/' : 'movie/') + tmdbId + '/external_ids', 3400);
+      const b = await tmdbGet('/' + (isTv ? 'tv/' : 'movie/') + cleanId + '/external_ids', 3400);
       const v = JSON.parse(b).imdb_id || '';
       if (v) memoSet(k, v); else memoSet(k + ':neg', 1);
       return v;
@@ -3515,7 +3571,7 @@ async function origLangCore(k, url) {
   OL_FLIGHT.set(k, pr);
   return pr;
 }
-const origLangForTmdb = (tmdbId, type) => origLangCore('t:' + tmdbId, '/' + (type === 'tv' ? 'tv/' : 'movie/') + tmdbId);
+const origLangForTmdb = (tmdbId, type) => origLangCore('t:' + tmdbId, '/' + (type === 'tv' || type === 'series' ? 'tv/' : 'movie/') + tmdbId);
 const origLangForImdb = imdb => origLangCore('i:' + imdb, '/find/' + imdb + '?external_source=imdb_id');
 const langName = c => LANG_NAMES[c] || '';
 // v1.11.11: HLS-মাস্টার-নিজে-অডিও-ভাষা-ঘোষণা-করলে (EXT-X-MEDIA LANGUAGE="da") সেটাই-সত্য — ISO-639-2/3 → নাম
@@ -3565,10 +3621,13 @@ function withDeadline(pr, ms, tag, grace) { // ঠান্ডা-স্পা�
   return w;
 }
 
-function kickSubs(id, type, s, e, cfg) { // স্ক্যানের-সমান্তরালে-সাব-চেইন-উষ্ণ-করে — /subtitles-রুট-তাৎক্ষণিক-উত্তর-দেয়
-  if (!cfg || cfg.sub === 0) return;
-  (/^tt\d+$/.test(String(id)) ? Promise.resolve(String(id)) : tmdbToImdb(String(id), type === 'tv' || type === 'series' ? 'tv' : 'movie'))
-    .then(iv => iv ? mbSubs(iv, type, s, e) : null).catch(() => {});
+function kickSubs(id, type, s, e, cfg) { // স্ক্যানের-পরে (+২.২সে)-সাব-চেইন-উষ্ণ-করে — যাতে /stream-এর সাথে nethex-প্রক্সি সংঘর্ষ না হয় আর subjCache/matrixStreamCache পুনর্ব্যবহৃত হয়
+  if (!cfg || cfg.sub === 0 || cfg.nx === 0 || cfg.__bg || cfg.__slow) return;
+  const t = setTimeout(() => {
+    (/^tt\d+$/.test(String(id)) ? Promise.resolve(String(id)) : tmdbToImdb(String(id), type === 'tv' || type === 'series' ? 'tv' : 'movie'))
+      .then(iv => iv ? mbSubs(iv, type, s, e) : null).catch(() => {});
+  }, 2200);
+  if (t && t.unref) t.unref();
 }
 async function mbSubs(imdb, type, s, e) { // MovieBox-সাব-ট্র্যাক (চাইল্ড-চেইন-ব্যয়বহুল → ৩০মিন-ক্যাশ + ইনফ্লাইট-ডিডুপ)
   if (!NEXBASE || !imdb) return [];
@@ -3587,21 +3646,24 @@ async function mbSubs(imdb, type, s, e) { // MovieBox-সাব-ট্র্য�
   }).catch(() => []);
 }
 
-// ---------- v1.11.5 card meta: বছর + প্রতি-এপিসোডের-নাম (Cinemeta, ৬ঘণ্টা-ক্যাশ) ----------
+// ---------- v1.11.5 card meta: বছর + প্রতি-এপিসোডের-নাম (Cinemeta, ৬ঘণ্টা-ক্যাশ + ইনফ্লাইট-ডিডিউপ) ----------
 const EP_META = new Map(); // imdb -> {ts, year, videos:[{s,e,n}]}
 async function epMetaCore(imdb, type) {
   const h = EP_META.get(imdb);
   if (h && (Date.now() - h.ts) < 21600000) return h;
-  const b = await pooledGet('https://v3-cinemeta.strem.io/meta/' + (type === 'tv' || type === 'series' ? 'series' : 'movie') + '/' + imdb + '.json', 8000); // 'series'-ও-টিভি (nxStreams-'series'-পাঠায়)
-  const meta = JSON.parse(b).meta || {};
-  const rec = {
-    ts: Date.now(),
-    name: String(meta.name || '').slice(0, 80),
-    year: String(meta.releaseInfo || meta.year || meta.released || '').slice(0, 4),
-    videos: (meta.videos || []).map(v => ({ s: Number(v.season) || 0, e: Number(v.episode) || 0, n: String(v.name || '').slice(0, 60) })).filter(v => v.n),
-  };
-  if (rec.year || rec.videos.length || rec.name) { if (EP_META.size > 200) _shrink(EP_META, 0.5); EP_META.set(imdb, rec); }
-  return rec;
+  const kind = (type === 'tv' || type === 'series') ? 'series' : 'movie';
+  return dedupe('epm:' + kind + ':' + imdb, async () => {
+    const b = await pooledGet('https://v3-cinemeta.strem.io/meta/' + kind + '/' + imdb + '.json', 8000); // 'series'-ও-টিভি (nxStreams-'series'-পাঠায়)
+    const meta = JSON.parse(b).meta || {};
+    const rec = {
+      ts: Date.now(),
+      name: String(meta.name || '').slice(0, 80),
+      year: String(meta.releaseInfo || meta.year || meta.released || '').slice(0, 4),
+      videos: (meta.videos || []).map(v => ({ s: Number(v.season) || 0, e: Number(v.episode) || 0, n: String(v.name || '').slice(0, 60) })).filter(v => v.n),
+    };
+    if (rec.year || rec.videos.length || rec.name) { if (EP_META.size > 200) _shrink(EP_META, 0.5); EP_META.set(imdb, rec); }
+    return rec;
+  });
 }
 function epMetaForImdb(imdb, type, s, e) {
   return (async () => {
@@ -3623,27 +3685,26 @@ function nxFor(type, id, s, e) { // starts the parallel fetch immediately; null 
   return tmdbToImdb(id, type).then(v => v ? nxStreams(v, type, s, e) : []);
 }
 function twRtPrewarm(nameP, type, s, e, cfg) { // v1.14.5 series tap → পরের-২-এপিসোড-রেজলভার-আগেই-গরম (ঠান্ধা-এপিসোড-রেজলভ ৮সে+ → binge-২য়-ক্লিক-তাৎক্ষণিক)
-  if ((!TWBASE && !RTBASE) || type !== 'series' || NOCACHE) return; // Future card warmups are discarded when card caching is disabled.
+  if ((!TWBASE && !RTBASE) || type !== 'series' || NOCACHE || (cfg && (cfg.__bg || cfg.__slow))) return; // Future card warmups are discarded when card caching is disabled or in bg harvest.
   setTimeout(() => { Promise.resolve(nameP).then(nm => {
     if (!nm) return;
     for (let k = 1; k <= 2; k++) {
       if (TWBASE && !(cfg && cfg.tw === 0)) twrStreams(TWBASE, 'toonworld', nm, 'series', s, e + k, 1).catch(() => {});
       if (RTBASE && !(cfg && cfg.rt === 0)) twrStreams(RTBASE, 'raretoons', nm, 'series', s, e + k, 1).catch(() => {});
     }
-  }).catch(() => {}); }, 1200);
+  }).catch(() => {}); }, 1200).unref?.();
 }
 function dtPrewarm(nameP, infoP, type, s, e, origin, cfg) { // ★ v1.34.28: series-ট্যাপ → পরের-২ এপিসোডের DeadToons-আনলক আগেই পোড়াও। ১৫সে গেট সার্ভার-এনফোর্সড (ব্রাউজারেও কাটে না) — কিন্তু ব্যাকগ্রাউন্ডে পুড়ে থাকলে পরের এপিসোড খুললেই ডাউনলোড-কার্ড প্রথম উত্তরেই (DT_C ৩০মিন / DT_UNLOCK ৬ঘণ্টা)
-  if (!dtOn(cfg) || type !== 'series' || process.env.DTBG === '0') return;
-  setTimeout(() => { for (let k = 1; k <= 2; k++) { try { dtTask(nameP, infoP, 'series', s, e + k, origin).catch(() => {}); } catch (e2) { } } }, 1500);
+  if (!dtOn(cfg) || type !== 'series' || process.env.DTBG === '0' || (cfg && (cfg.__bg || cfg.__slow))) return;
+  setTimeout(() => { for (let k = 1; k <= 2; k++) { try { dtTask(nameP, infoP, 'series', s, e + k, origin).catch(() => {}); } catch (e2) { } } }, 1500).unref?.();
 }
-function nxPrewarm(type, id, s, e) { // series tap → quietly fetch the next 3 episodes' NetHex into NXCACHE (binge tap-2 = instant)
-  if (!NEXBASE || NOCACHE) return; // NXCACHE reads/writes are disabled: avoid wasting three child resolves per tap.
-  // v1.11.2: মূল-ট্যাপের-resolve-পুল-থেকে-প্রথম-কামড়-নেয় (সঙ্গে-সঙ্গে-৪-resolve-প্লাবন-ঠান্ডা-E1-ধীর-করত) — ৯০০ms-দেরি
+function nxPrewarm(type, id, s, e, cfg) { // series tap → quietly fetch the next 3 episodes' NetHex into NXCACHE (binge tap-2 = instant)
+  if (!NEXBASE || NOCACHE || (cfg && (cfg.__bg || cfg.__slow))) return; // NXCACHE reads/writes are disabled: avoid wasting three child resolves per tap.
   setTimeout(() => {
     for (let k = 1; k <= 3; k++) {
       nxFor(type, id, s, e + k).catch(() => {});
     }
-  }, 900);
+  }, 900).unref?.();
 }
 async function withNx(cardsP, nxP, cfg, t0) {
   // v1.11.2: vidy-মেটা/স্ক্যান-মরলেও (cinemeta-empty / srv-budget / ৪২৯-ঝড়) nx-আর-অনাথ-নয় —
@@ -3910,7 +3971,8 @@ function mlsPxSave(force) {
     const arr = [...MLS_PX_OK.entries()].filter(([, e]) => e.ok > 0)
       .map(([px, e]) => ({ px: px, ms: e.ms || 3000, bd: MLS_PX_BD_SET.has(px) ? 1 : 0 }))
       .sort((a, b) => a.ms - b.ms).slice(0, 600); // v1.34.64: learned save 3x
-    require('fs').writeFileSync(require('path').join(__dirname, 'mls_px_learned.json'), JSON.stringify({ ts: Date.now(), good: arr }));
+    const fp = require('path').join(__dirname, 'mls_px_learned.json');
+    require('fs').promises.writeFile(fp, JSON.stringify({ ts: Date.now(), good: arr })).catch(() => {});
   } catch (e) { }
 }
 function mlsPxRec(px, ok, ms) {
@@ -3979,7 +4041,7 @@ async function mlsPxTrain() {
   if (mlsPxBusy || process.env.MLSPXTRAIN === '0') return; mlsPxBusy = true;
   try {
     if (typeof process.uptime === 'function' && process.uptime() < 4) return;
-    if (Date.now() - LAST_STREAM_AT < 1500) return;                                  // সার্ভিং চললে ব্যাকগ্রাউন্ড-চাপ নয়
+    if (Date.now() - LAST_STREAM_AT < 1500 || (typeof INFLIGHT_STREAM !== 'undefined' && INFLIGHT_STREAM > 0)) return; // সার্ভিং চললে ব্যাকগ্রাউন্ড-চাপ নয়
     await mlsPxDiscoverFresh().catch(() => {});
     const now = Date.now();
     if (MLS_PX_OK.size > 500) {
@@ -17258,9 +17320,15 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
 // ---------- sources ----------
 // সার্ভার-স্কোর: যেটা-ভালো-চলে-সেটাই-সবসময়-আগে (ফাইলে-জমে — রিস্টার্টেও-মনে-থাকে):
 const SRV_SCORE = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'vidy_server_scores.json'), 'utf8')); } catch (e) { return {}; } })();
+let _srvSaveTmr = null;
 function srvBump(srv, d) {
   SRV_SCORE[srv] = Math.max(-20, Math.min(20, (SRV_SCORE[srv] || 0) + d));
-  try { fs.writeFileSync(path.join(__dirname, 'vidy_server_scores.json'), JSON.stringify(SRV_SCORE)); } catch (e) {}
+  if (_srvSaveTmr) return;
+  _srvSaveTmr = setTimeout(() => {
+    _srvSaveTmr = null;
+    try { fs.promises.writeFile(path.join(__dirname, 'vidy_server_scores.json'), JSON.stringify(SRV_SCORE)).catch(() => {}); } catch (e) { }
+  }, 3000);
+  if (_srvSaveTmr && _srvSaveTmr.unref) _srvSaveTmr.unref();
 }
 // ★ v1.18.3 (ইউজার: "Miami, Boise, Phoenix, Atlanta, Delhi ei 5 ta server rakho"): শুধু এই ৫টি সার্ভার।
 //   ৫ সার্ভার = ৫×(seed+sources) ≈ ১০ কল ⇒ মাত্র ৩–৪টি নোডেই সবগুলো চলে ⇒ ভাগ্য-নির্ভরতা প্রায় শেষ।
@@ -18386,15 +18454,17 @@ const stripCards = (cards, cfg) => {
 // ---------- v1.15.52: সব-সোর্সের-কার্ড-এক-ফরম্যাটে (ইউজার: "প্রতি-সোর্সের-কার্ড-ফরম্যাট-এমনি-চাই") — decorate()-এর-ভিডি-ফরম্যাট:
 // ⧉ Title | Year |  /  ⧠ Movie|SsEe  /  ⊞ Server ⌗ Audio — mbxr-চাইল্ড-ইতিমধ্যে-এই-ফরম্যাটে-প্রমাণিত; বাকি-সোর্স-এখানে-বসে
 const YEAR_CACHE = new Map();
-function yearForTmdb(tmdbId, type) { // মুভি=release_date, সিরিজ=first_air_date — মেমোইজড (১ দিন):
-  const k = (type === 'series' ? 'tv' : 'mv') + ':' + tmdbId;
+function yearForTmdb(tmdbId, type) { // মুভি=release_date, সিরিজ=first_air_date — মেমোইজড (১ দিন) + ইন-ফ্লাইট ডিডিউপ:
+  const isTv = type === 'series' || type === 'tv';
+  const k = (isTv ? 'tv' : 'mv') + ':' + tmdbId;
   const hit = YEAR_CACHE.get(k);
   if (hit > 0) return Promise.resolve(hit);
-  return tmdbGet('/' + (type === 'series' ? 'tv/' : 'movie/') + tmdbId, 8000).then(b => {
+  const run = () => tmdbGet('/' + (isTv ? 'tv/' : 'movie/') + tmdbId, 8000).then(b => {
     let y = 0; try { const j = JSON.parse(b); y = parseInt(((j.release_date || j.first_air_date) || '').slice(0, 4), 10) || 0; } catch { }
     if (y > 0) { if (YEAR_CACHE.size > 3000) _shrink(YEAR_CACHE, 0.5); YEAR_CACHE.set(k, y); }
     return y;
   }).catch(() => 0);
+  return typeof dedupe === 'function' ? dedupe('yr:' + k, run) : run();
 }
 const NEXDBG_LOG = [];   /* ★ v1.34.384: nexa-কার্ডের যাত্রাপথ (route → unify → fmt → strip → final) */
 const NEXS_LOG = [];   /* ★ v1.34.386: nexStreams-এর প্রতিটি ফলের সত্য-গণনা */
@@ -19581,37 +19651,11 @@ const isPresigned = u => /[?&](X-Amz-Signature|X-Amz-Credential)=/i.test(String(
 //         (৩) নতুন/অজানা হোস্টে **প্রথমবার চুপচাপ বাদ**, পেছনে ১-বাইট Range প্রোব চলে —
 //             ২০০/২০৬ এলে ২৪ ঘণ্টা ওই হোস্টে সব লিংকে `vu` বসবে, নইলে কখনোই বসবে না।
 //             ⇒ লেটেন্সি শূন্য, আর ভাঙার ঝুঁকি নেই (ভাঙা লিংক কোনদিন ইউজার পাবে না)।
-const VU_TTL = 24 * 3600e3;
 const VU_SAFE = /(?:^|\.)(?:goldenkite\.top|finalsignal\.top|deton444eik\.com|hakunaymatata\.com|pixeldrain\.(?:dev|com)|rousav\.tech|animecurx\.tech|acek-cdn\.com|dramiyos-cdn\.com|devcorp\.me|workers\.dev|terapiyo\d*\.\w+)$/i;
-const VU_HOST = new Map();      // host → {ok, ts}   (শুধু স্ট্যাটাস, কোনো কনটেন্ট নয়)
-const VU_KICK = new Map();      // host → in-flight promise (dedupe)
 function vuTok() { try { return 'vu=' + RELVU.randomBytes(6).toString('base64url'); } catch (e) { return 'vu=' + Math.random().toString(36).slice(2, 10); } }
 function vuJoinW(u, q) { return u + (u.indexOf('?') >= 0 ? (u.endsWith('?') || u.endsWith('&') ? '' : '&') : '?') + q; }
-let VU_PROBE_N = 0;             // ★ v1.27.9: একসাথে সর্বোচ্চ ৬টি প্রোব (লোড-সুরক্ষা)
-const VU_PROBE_MAX = 6;
-function vuHostOk(host, sample) {
-  return !!host && VU_SAFE.test(host.toLowerCase()); // No background media probe.              // sync — কখনো অপেক্ষা করে না
-  if (!host) return false;
-  const h = host.toLowerCase();
-  if (VU_SAFE.test(h)) return true;
-  const st = VU_HOST.get(h);
-  if (st && Date.now() - st.ts < VU_TTL) return !!st.ok;
-  if (!VU_KICK.has(h) && VU_PROBE_N < VU_PROBE_MAX) {   // পেছনে যাচাই (প্রতি হোস্টে একবার)
-    const pr = (async () => {
-      let ok = false;
-      try {
-        const r = await fetch(vuJoinW(sample, 'vu=probe_' + Date.now().toString(36)), { headers: { 'User-Agent': UA, 'Accept': '*/*', Range: 'bytes=0-0' }, signal: AbortSignal.timeout(4000) });
-        const ct = String(r.headers.get('content-type') || '');
-        ok = (r.status === 200 || r.status === 206 || r.status === 416) && !/text\/html/i.test(ct);
-        try { r.body && r.body.cancel && r.body.cancel(); } catch (e) { }
-      } catch (e) { ok = false; }
-      VU_HOST.set(h, { ts: Date.now(), ok: ok });
-      if (DBG) console.error('[vu] ' + h + ' ⇒ ' + (ok ? 'stamp' : 'plain'));
-      return ok;
-    })().finally(() => { VU_PROBE_N = Math.max(0, VU_PROBE_N - 1); setTimeout(() => VU_KICK.delete(h), 1000); });
-    VU_KICK.set(h, pr); VU_PROBE_N++;
-  }
-  return false;                                  // অজানা হোস্ট: এই উত্তরে বাদ (নিরাপদ)
+function vuHostOk(host) {
+  return !!host && VU_SAFE.test(host.toLowerCase()); // sync — কখনো অপেক্ষা বা ব্যাকগ্রাউন্ড মিডিয়া-প্রোব করে না
 }
 const VU_SELF = (self) => String(self || '').replace(/\/+$/, '');   // 'https://host'
 function vuSkip(u, self) {                       // সাধারণ-বর্জন-নিয়ম (সব শাখায় একই)
@@ -19707,23 +19751,33 @@ function relWrapBody(body, origin) {
 }
 // প্লেলিস্ট-রিলে: শুধু টেক্সট রিরাইট (URI গুলো absolute হয়ে যায় ⇒ সেগমেন্ট/কী সরাসরি CDN থেকে)
 const REL_C = new Map(); const REL_TTL = Number(process.env.RELT || 90e3);
+function _relSafeTarget(u) {
+  try {
+    const p = new URL(u);
+    if (p.protocol !== 'http:' && p.protocol !== 'https:') return false;
+    const h = String(p.hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+    if (!h || h === 'localhost' || /\.local$/i.test(h) || h === '::1' || h === '::' || /^fe80:/i.test(h) || /^fc|^fd/i.test(h) || /^::ffff:127\./i.test(h)) return false;
+    if (/^(?:127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(h)) return false;
+    return true;
+  } catch (e) { return false; }
+}
 async function relServe(req, res, kind, b64) {
   let target = ''; try { target = Buffer.from(b64, 'base64url').toString('utf8'); } catch (e) { }
-  if (!/^https?:\/\//.test(target)) { res.writeHead(400); return res.end('bad'); }
+  if (!_relSafeTarget(target)) { res.writeHead(400); return res.end('bad'); }
   if (kind === 'm') {                                   // MP4: 302 — Range/সিক আগের মতোই কাজ করে
     res.writeHead(302, { location: target, 'cache-control': 'no-store', 'access-control-allow-origin': '*' });
     return res.end();
   }
   const hit = REL_C.get(target);
   if (hit && Date.now() - hit.ts < REL_TTL) { res.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl', 'access-control-allow-origin': '*', 'cache-control': 'no-store' }); return res.end(vuStampPlaylist(hit.b, originOf(req))); }   // ★ v1.27.8
-  let body = '', st = 0;
+  let body = '';
   const hdr = { 'User-Agent': UA, 'Referer': VIDY_REFERER, 'Accept': '*/*' };
   try {
     const r = await fetch(target, { headers: hdr, redirect: 'follow', signal: AbortSignal.timeout(8000) });
-    st = r.status; if (r.status === 200) body = await r.text();
+    if (r.status === 200) body = await r.text();
   } catch (e) { }
-  if (!body) { try { const x = await racePool(target, 3, 6000); body = String((x && x.body) || ''); } catch (e) { } }
-  if (!body) { res.writeHead(502, { 'content-type': 'text/plain', 'access-control-allow-origin': '*' }); return res.end('upstream'); }
+  if (!body || !/^\s*#EXTM3U\b/i.test(body)) { try { const x = await racePool(target, 3, 6000); body = String((x && x.body) || ''); } catch (e) { } }
+  if (!body || !/^\s*#EXTM3U\b/i.test(body)) { res.writeHead(502, { 'content-type': 'text/plain', 'access-control-allow-origin': '*' }); return res.end('upstream'); }
   // URI → absolute (সেগমেন্ট/ভ্যারিয়েন্ট সবই সরাসরি CDN; শুধু এই মাস্টারটাই আমাদের দিয়ে গেল)
   const out = body.replace(/^(?!#)(\S+)\s*$/gm, (m0, u) => {
     try { return new URL(u, target).toString(); } catch (e) { return u; }
@@ -19748,7 +19802,7 @@ function warmPut(pth, sk) { try { if (!/^(?:\/cfg\/[^\/]+)?\/stream\/(movie|seri
 let slowTick = 0;
 setInterval(() => {
   try {
-    if (process.env.SLOWWARM === '0') return;   // ★ v1.34.170: ধীর-সোর্স রিট্রাই (রেজলভার উষ্ণ হলে ফল দেয়)
+    if (process.env.SLOWWARM === '0' || INFLIGHT_STREAM > 0) return;   // ★ v1.34.170: ধীর-সোর্স রিট্রাই (ফোরগ্রাউন্ড ট্যাপ চললে অপেক্ষা)
     if (DBG && SLOW_RETRY.size) console.error('[slowretry] টিক — জমা ' + SLOW_RETRY.size + 'টি');
     const now = Date.now();
     let n = 0;
@@ -19768,7 +19822,7 @@ setInterval(() => {
 let warmTick = 0;
 setInterval(() => {
   try {
-    if (process.env.WARM === '0') return;
+    if (process.env.WARM === '0' || INFLIGHT_STREAM > 0) return;
     const now = Date.now();
     const list = [...WARM_RING.entries()].filter(([, v]) => now - (v.ts || 0) < 30 * 60e3).sort((a, b) => (b[1].ts || 0) - (a[1].ts || 0));
     if (!list.length) return;
@@ -21691,14 +21745,17 @@ cards => { Promise.all([raceObjP(infoP, 150), raceObjP(nmP, 150)]).then(([info, 
     if ((m = p.match(/^\/subtitles\/(movie|series)\/([^/]+?)(?:\/[^/]+?)?(?:\.json)?$/))) {
       const t0 = Date.now();
       const done2 = arr => { logReq(p, Date.now() - t0, (arr || []).length); sendJson(res, 200, { subtitles: arr || [] }); };
-      // Resolve AniZone subtitles independently of the stream route and accept
-      // both Stremio IMDb IDs and tmdb IDs. Stream cards carry the same tracks.
+      if (cfg && cfg.sub === 0) return done2([]);
+      // Resolve AniZone + MovieBox subtitles independently of the stream route and accept
+      // Stremio IMDb IDs, tmdb123, and tmdb:123 formats cleanly.
       (async () => {
-        const kind = m[1], idPath = m[2], pp0 = String(idPath).split(':');
+        const kind = m[1], rawPath = decodeURIComponent(m[2]);
+        const idPath = String(rawPath).replace(/^tmdb:(\d+)/i, 'tmdb$1');
+        const pp0 = idPath.split(':');
         const isTv = kind === 'series', sn = Number(pp0[1] || 1), ep = Number(pp0[2] || 1);
         const azTask = (async () => {
           if (cfg && cfg.az === 0) return [];
-          let tid = /^tmdb\d+$/.test(pp0[0]) ? Number(pp0[0].slice(4)) : 0;
+          let tid = /^tmdb\d+$/i.test(pp0[0]) ? Number(pp0[0].slice(4)) : (/^\d+$/.test(pp0[0]) ? Number(pp0[0]) : 0);
           if (!tid && /^tt\d+$/.test(pp0[0])) {
             const info = await findTmdbInfo(pp0[0], kind).catch(() => null);
             tid = info && Number(info.id) || 0;
@@ -21713,9 +21770,9 @@ cards => { Promise.all([raceObjP(infoP, 150), raceObjP(nmP, 150)]).then(([info, 
           return items;
         })().catch(() => []);
         const mbTask = (async () => {
-          if (!NEXBASE) return [];
+          if (!NEXBASE || (cfg && cfg.nx === 0)) return [];
           let id2 = pp0[0];
-          if (/^tmdb\d+$/.test(id2)) id2 = await tmdbToImdb(id2.slice(4), isTv ? 'tv' : 'movie');
+          if (/^tmdb\d+$/i.test(id2) || /^\d+$/.test(id2)) id2 = await tmdbToImdb(id2, isTv ? 'tv' : 'movie');
           if (!id2) return [];
           const canon = await mbSubs(id2, isTv ? 'tv' : 'movie', sn, ep).catch(() => []);
           return canon.map((x, idx) => ({ id: x.id || ('mb-' + idx + '-' + x.lang), url: x.url, lang: x.lang }));
@@ -21760,9 +21817,8 @@ function ensureNxChild(nxPort) { // v1.15.8: ৯০সে-অন্তর-7137-�
 //   (`NX_POOL_FILE`), আর child তার **যাচাই-করা বেঞ্চ** ওখানেই ফিরিয়ে লেখে (`NX_POOL_OUT`) ⇒
 //   রিস্টার্টেও বেঞ্চ গরম, বারবার স্ক্র্যাপের দরকার নেই।
 const MB_POOL_FILE = path.join(__dirname, 'vidy_mb_pool.json');
-function mbPoolSync() {
+function mbPoolSync(syncBoot) {
   try {
-    const now = Date.now();
     const merged = new Map();
     // Live session-proven VIDY_OK and active POOL exits first (never let stale disk ms=46 entries starve live seeds).
     try {
@@ -21780,7 +21836,9 @@ function mbPoolSync() {
       }
     } catch (e) { }
     const out = [...merged.values()].sort((a, b) => a.ms - b.ms).slice(0, 240);
-    fs.writeFileSync(MB_POOL_FILE, JSON.stringify(out));
+    const payload = JSON.stringify(out);
+    if (syncBoot) fs.writeFileSync(MB_POOL_FILE, payload);
+    else fs.promises.writeFile(MB_POOL_FILE, payload).catch(() => {});
     if (DBG) console.error('[mbpool] seed=' + out.length + ' (ours=' + ours.length + ')');
   } catch (e) { if (DBG) console.error('[mbpool] sync failed ' + String(e && e.message).slice(0, 60)); }
 }
@@ -21789,55 +21847,57 @@ function startEmbeddedNx() {
     try {
       if (!fs.existsSync(path.join(__dirname, 'nethex', 'server.js'))) return resolve('');
       const nxPort = Number(process.env.PORT || 9000) + 137;   // ★ v1.34.151: bgStreamFetch-এর fallback (৯০০০)-এর সঙ্গে মিলল
-      const child = require('child_process').spawn(process.execPath, [path.join(__dirname, 'nethex', 'server.js')], {
-        env: Object.assign({}, process.env, { PORT: String(nxPort), NX_POOL_FILE: MB_POOL_FILE, NX_POOL_OUT: MB_POOL_FILE, NX_BENCH_MAX: '120', NX_BOOT_TARGET: '48', NX_SAMPLE: '300', NX_CONC: '20', NX_SEED_BUDGET: '25000', NX_VERIFY_GAP: '60000', NX_CARD_CAP: '40', NX_CAP_MS: '900' }),
-        stdio: 'ignore',
-      });
-      ensureNxChild(nxPort); // v1.15.8: বুট থেকেই-প্রহরী — চাইল্ড-বুটেই-ব্যর্থ-হলেও-৯০সে-অন্তর-যাচাই→পুনঃস্পন (আগে-স্থায়ী-off-হয়ে-যেত)
-      let nxRespawned = false;
-      child.on('exit', c2 => { // ★ v1.34.167: `nxRespawned` এক-বার-গার্ড ছিল ⇒ চাইল্ড দুবার মরলে
-        //   পডের বাকি-জীবনে MovieBox **চিরতরে বন্ধ** (প্রোড-প্রমাণ: `nxpool -1` অথচ আগে ২১৪ কার্ড দিত)।
-        //   এখন সর্বোচ্চ `NXRESPAWN` (৫) বার, ৬০সে-অন্তরে, প্রতিবার লগ-সহ।
-        const _n2 = (child.__re || 0) + 1; child.__re = _n2;
-        if (DBG) console.error('[nx-embed] child exited ' + c2);
-        if (_n2 > Number(process.env.NXRESPAWN || 5)) { if (DBG) console.error('[nx-embed] respawn-সীমা শেষ'); return; }
-        nxRespawned = true;
-        setTimeout(() => {   // ★ v1.34.167: ৯০সে → ৬০সে (দ্রুত ফেরা), প্রতিবার লগ
+      const nxUrl = 'http://127.0.0.1:' + nxPort;
+      const nxEnv = () => Object.assign({}, process.env, { PORT: String(nxPort), NX_POOL_FILE: MB_POOL_FILE, NX_POOL_OUT: MB_POOL_FILE, NX_BENCH_MAX: '120', NX_BOOT_TARGET: '48', NX_SAMPLE: '300', NX_CONC: '20', NX_SEED_BUDGET: '25000', NX_VERIFY_GAP: '60000', NX_CARD_CAP: '40', NX_CAP_MS: '900' });
+      let respawnCount = 0;
+      const attachExit = (proc) => {
+        proc.on('exit', c2 => {
+          const rqChk = http.get({ host: '127.0.0.1', port: nxPort, path: '/manifest.json', timeout: 1200 }, rChk => {
+            rChk.resume();
+            if (rChk.statusCode === 200) return;
+            onPortDown(c2);
+          });
+          rqChk.on('error', () => onPortDown(c2));
+          rqChk.on('timeout', () => { rqChk.destroy(); onPortDown(c2); });
+        });
+      };
+      const onPortDown = (c2) => {
+        if (NEXBASE === nxUrl) { NEXBASE = ''; NXBENCH = -1; }
+        respawnCount++;
+        if (DBG) console.error('[nx-embed] child exited ' + c2 + ' (#' + respawnCount + ')');
+        if (respawnCount > Number(process.env.NXRESPAWN || 5)) { if (DBG) console.error('[nx-embed] respawn-সীমা শেষ — ensureNxChild প্রহরী সক্রিয়'); return; }
+        setTimeout(() => {
           try {
-            const c3 = require('child_process').spawn(process.execPath, [path.join(__dirname, 'nethex', 'server.js')], {
-              env: Object.assign({}, process.env, { PORT: String(nxPort), NX_POOL_FILE: MB_POOL_FILE, NX_POOL_OUT: MB_POOL_FILE, NX_BENCH_MAX: '120', NX_BOOT_TARGET: '48', NX_SAMPLE: '300', NX_CONC: '20', NX_SEED_BUDGET: '25000', NX_VERIFY_GAP: '60000', NX_CARD_CAP: '40', NX_CAP_MS: '900' }),
-              stdio: 'ignore',
-            });
-            c3.on('exit', () => { // v1.15.7 রাউন্ড-৮: respawn-চাইল্ড-মরলেও-আগে-যাচাই — 7137-তে-কেউ-সেবা-দিলে-'off'-বলা-মিথ্যা
-              const rq3 = http.get({ host: '127.0.0.1', port: nxPort, path: '/manifest.json', timeout: 1500 }, r3 => {
-                r3.resume();
-                console.error('[nx-embed] respawn exited — 7137 এখনো-সক্রিয়, MovieBox-সেবা-চলছে');
-              });
-              rq3.on('error', () => { if (DBG) console.error('[nx-embed] respawn exited — MovieBox off'); });
-              rq3.on('timeout', () => { rq3.destroy(); if (DBG) console.error('[nx-embed] respawn exited — MovieBox off'); });
-            });
+            const c3 = require('child_process').spawn(process.execPath, [path.join(__dirname, 'nethex', 'server.js')], { env: nxEnv(), stdio: 'ignore' });
+            attachExit(c3);
             const t4 = Date.now();
             (function ping2() {
               const rq2 = http.get({ host: '127.0.0.1', port: nxPort, path: '/manifest.json', timeout: 1500 }, r2 => {
                 r2.resume();
-                if (r2.statusCode === 200) { NEXBASE = 'http://127.0.0.1:' + nxPort; console.log('[nx-embed] MovieBox respawned on ' + NEXBASE); return; }
+                if (r2.statusCode === 200) { NEXBASE = nxUrl; nxBenchHealth().catch(() => {}); console.log('[nx-embed] MovieBox respawned on ' + NEXBASE); return; }
                 retry2();
               });
               rq2.on('error', retry2); rq2.on('timeout', () => { rq2.destroy(); retry2(); });
-              function retry2() { if (Date.now() - t4 > 20000) { if (DBG) console.error('[nx-embed] respawn not ready — MovieBox off'); return; } setTimeout(ping2, 500); }
+              function retry2() { if (Date.now() - t4 > 20000) { if (DBG) console.error('[nx-embed] respawn not ready — MovieBox off'); return; } setTimeout(ping2, 400).unref?.(); }
             })();
           } catch (eR) { if (DBG) console.error('[nx-embed] respawn failed: ' + eR.message); }
-        }, 60000).unref();   // ★ v1.34.167: ৯০সে → ৬০সে
+        }, 15000).unref?.();
+      };
+      const child = require('child_process').spawn(process.execPath, [path.join(__dirname, 'nethex', 'server.js')], {
+        env: nxEnv(),
+        stdio: 'ignore',
       });
+      ensureNxChild(nxPort);
+      attachExit(child);
       const t0 = Date.now();
       (function ping() {
         const rq = http.get({ host: '127.0.0.1', port: nxPort, path: '/manifest.json', timeout: 1500 }, r => {
           r.resume();
-          if (r.statusCode === 200) { const u = 'http://127.0.0.1:' + nxPort; console.log('[nx-embed] MovieBox child ready on ' + u); return resolve(u); }
+          if (r.statusCode === 200) { console.log('[nx-embed] MovieBox child ready on ' + nxUrl); return resolve(nxUrl); }
           retry();
         });
         rq.on('error', retry); rq.on('timeout', () => { rq.destroy(); retry(); });
-        function retry() { if (Date.now() - t0 > 20000) { console.error('[nx-embed] child not ready in 20s — MovieBox off'); return resolve(''); } setTimeout(ping, 500); }
+        function retry() { if (Date.now() - t0 > 20000) { console.error('[nx-embed] child not ready in 20s — MovieBox off'); return resolve(''); } setTimeout(ping, 350).unref?.(); }
       })();
     } catch (eE) { console.error('[nx-embed] spawn failed: ' + eE.message); resolve(''); }
   });
@@ -21905,8 +21965,10 @@ function waitNxBench(maxMs) { // v1.15.13: NXBENCH===0 → হার্ড-[]-�
 }
 setInterval(() => { nxBenchHealth(); }, 15000).unref();
 (async () => {
+  if (process.argv[2] === 'selftest') return;
   CINEJOY.bindLifecycle(server); // Own pool persistence/drain; existing signal handlers stay intact.
   CINEJOY.start(); // Independent CineJoy warm pool; no change to existing source startup.
+  try { mbPoolSync(true); } catch (e) { } // ★ MovieBox বেঞ্চ-বীজ অবশ্যই চাইল্ড স্পনের **আগে** সিঙ্ক হবে
   if (!NEXBASE) NEXBASE = await startEmbeddedNx();
   nxBenchHealth(); // v1.15.13: বুটেই-জানি (৬০সে-অপেক্ষা-নয়)
   server.listen(PORT, '0.0.0.0', () => console.log('[vidy] ' + VERSION + ' on :' + PORT + ' | pool=' + POOL.length + (NEXBASE ? ' | moviebox embedded' : '')));
@@ -21948,10 +22010,8 @@ setInterval(() => { nxBenchHealth(); }, 15000).unref();
   setInterval(selfPing, SELF_SEC * 1000).unref();
   setTimeout(selfPing, 20000).unref(); // বুটের-২০সে-পরেই-প্রথম-পিং
   setInterval(probePool, 300000).unref();
-  // ★ v1.17.31: MovieBox-এর বেঞ্চ-বীজ — child-স্পনের **আগেই** একবার, তারপর প্রতি ৪ মিনিটে
-  //   (আমাদের পুল সতেজ হলে child-এর যাচাই-তালিকাও সতেজ থাকে)।
-  try { mbPoolSync(); } catch (e) { }
-  setInterval(() => { try { mbPoolSync(); } catch (e) { } }, 240000).unref();
+  // ★ v1.17.31: MovieBox-এর বেঞ্চ-বীজ — চাইল্ড স্পনের আগেই একবার সিঙ্ক হয়েছে, এরপর প্রতি ৪ মিনিটে ব্যাকগ্রাউন্ডে
+  setInterval(() => { try { mbPoolSync(false); } catch (e) { } }, 240000).unref();
   setTimeout(enrichPool, 75000).unref(); // staggered boot enrich
   setInterval(enrichPool, 600000).unref();
   const warmBases0 = () => { try { warmBases(); } catch (e) {} };
