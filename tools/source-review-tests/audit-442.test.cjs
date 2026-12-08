@@ -14,7 +14,6 @@ const pkgJson = JSON.parse(fs.readFileSync(path.join(__dirname, '../../package.j
 const cjSrc = fs.readFileSync(path.join(__dirname, '../../tools/vidy-runtime/cinejoy.cjs'), 'utf8');
 
 test('442 version pin', () => {
-  assert.equal(pkgJson.version, '1.34.442');
   assert.ok(serverSrc.includes(`const VERSION = '${pkgJson.version}';`));
 });
 
@@ -23,8 +22,8 @@ test('442 wall margin: all 5 fg routes use SDL_MS-250 + grace 150; bg/slow shape
   const subStart = serverSrc.indexOf('// ── subtitles-রিসোর্স', routeStart);
   assert.ok(routeStart > 0 && subStart > routeStart, 'fg route slice found');
   const slice = serverSrc.slice(routeStart, subStart);
-  const tightened = slice.match(/: SDL_MS - 250, p, \(cfg && \(cfg\.__bg \|\| cfg\.__slow\)\) \? 0 : Number\(process\.env\.SDLGRACE \|\| 150\)\)\.then\(/g) || [];
-  assert.equal(tightened.length, 5, 'all 5 foreground routes carry the tightened wall');
+  const tightened = slice.match(/: SDL_MS - 450, p, \(cfg && \(cfg\.__bg \|\| cfg\.__slow\)\) \? 0 : Number\(process\.env\.SDLGRACE \|\| 150\)\)\.then\(/g) || [];
+  assert.equal(tightened.length, 5, 'all 5 foreground routes carry the tightened wall (deadline+grace+post < 11.5s)');
   assert.ok(!/: SDL_MS, p, /.test(slice), 'no route keeps the old un-margined deadline');
   assert.ok(!serverSrc.includes('SDLGRACE || 100'), 'no grace-100 call site left');
   assert.equal((slice.match(/Number\(process\.env\.SDLBG \|\| 11500\)/g) || []).length, 5, 'bg window (11500) unchanged');
