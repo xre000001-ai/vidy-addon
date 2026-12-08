@@ -95,7 +95,7 @@ test('447 bf guard: BF disabled stays disabled, or bfP is wired into a race', ()
 });
 
 test('447 version sync + window pins unchanged', () => {
-  assert.match(pkgJson.version, /^1\.34\.447$/);
+  assert.match(pkgJson.version, /^1\.34\.\d+$/, 'version-agnostic 1.34.x pin (no per-release churn)');
   assert.ok(serverSrc.includes("const VERSION = '" + pkgJson.version + "'"));
   assert.ok(/requested <= 9300 \? requested : 9200/.test(serverSrc), 'hm 9200');
   assert.ok(/requested <= 10400 \? requested : 9900/.test(serverSrc), 'ddl 9900');

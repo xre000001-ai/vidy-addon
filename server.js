@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.447';
+const VERSION = '1.34.448';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -3469,36 +3469,8 @@ function nameForTmdb(tmdbId, type) {
 }
 
 // ---------- seed (direct-first → 429-এ pool-race) ----------
-let seedCache = { key: null, seed: null, via: 'direct', px: null, ts: 0 };
-let seedInflight = null; // প্যারালাল-জোড়ায়-এক-ই-সিড-কল-শেয়ার-হোক
-function getSeed(tmdbId, force) {
-  if (!force && seedCache.seed && seedCache.key === tmdbId && (Date.now() - seedCache.ts) < 45000) { // বিংগে-বান্ধব — সিড-পুনর্ব্যবহার
-    return Promise.resolve(seedCache);
-  }
-  if (!force && seedInflight && seedInflight.key === tmdbId && (Date.now() - seedInflight.ts) < 8000) return seedInflight.p;
-  const url = API + '/seed?mediaId=' + tmdbId;
-  const p = (async () => {
-    // v1.15.7 (ইউজার-নির্দেশ, MovieBox-মডেল): টোকেন/সিড **পুল-থেকেই** — sticky-px-এ-পরের-সব-পথ-কল-ও-পুলে;
-    // প্লে-সবসময়-ইউজারের-নিজ-IP-তে। পুল-শূন্য/সর্বমৃত-হলে-শেষ-ভরসা direct (কখনো-ভাঙবে-না)
-    try {
-      const w = await racePool(url, 5, 9000);
-      const j = JSON.parse(w.body);
-      if (!j.seed) throw new Error('seed-empty-proxy');
-      seedCache = { key: tmdbId, seed: j.seed, via: 'proxy', px: w.px, ts: Date.now() };
-      return seedCache;
-    } catch (e) {
-      const b = await directGet(url, 6000);
-      const j = JSON.parse(b);
-      if (!j.seed) throw Object.assign(new Error('seed-empty'), { code: 429 });
-      seedCache = { key: tmdbId, seed: j.seed, via: 'direct', px: null, ts: Date.now() };
-      return seedCache;
-    }
-  })();
-  seedInflight = { key: tmdbId, p, ts: Date.now() };
-  return p;
-}
 // v1.15.5 রাউন্ড-২ (ইউজার: সব-সোর্স-পুল-না-হলে-IP-flag-ঝুঁকি): সুখপথে-direct (শূন্য-দেরি); ৪২৯/৪০৩/৫xx/নেট-ত্রুটিতে-
-// পুল-রেস-ফলব্যাক — getSeed-এর-প্রমাণিত-মডেল-মেটাডেটা-API-তেও (TMDB/Cinemeta/IMDb-suggestion এক-IP-ঘন-ব্যবহারে-throttle-করত-পারে)
+// পুল-রেস-ফলব্যাক — মেটাডেটা-API-তেও (TMDB/Cinemeta/IMDb-suggestion এক-IP-ঘন-ব্যবহারে-throttle-করত-পারে)
 function pooledGet(url, timeoutMs, n) {
   return directGet(url, timeoutMs).catch(e => {
     const c2 = String((e && (e.code || e.message)) || '');
@@ -6344,7 +6316,7 @@ async function twrStreams(base, tag, title, type, s, e, pre) {
   const tCore = showCore(tRaw); // v1.15.4: যেকোনো-আকৃতি → ক্যানোনিকাল-শো-নাম — সন্ধান/সিজন-ভ্যারিয়েন্ট/alt/গেট/ক্যাশ-সব-কোরে-চলে; কার্ড-লেখা-ইউজারের-মূল-নামে-ই
   // v1.15.8: কোনো-twr-ক্যাশ-নেই — প্রতি-ট্যাপ-রেজলভারে-তাজা-কোয়েরি (মিস-কখনো-পিন-হয়-না); prewarm-রেজলভার-উষ্ণ-রাখে-বলে-গতি-সুরক্ষিত
   const t3 = Date.now();
-  // w1 already queries tCore directly on tap-1; avoid duplicate concurrent rtWarm /find calls eating TWR_INFLIGHT.
+  // w1 already queries tCore directly on tap-1; avoid a duplicate concurrent /find eating TWR_INFLIGHT.
   const dRaw = deacc(tRaw); // v1.15.80-wip: অ্যাকসেন্টহীন-ভ্যারিয়েন্ট-প্রথম ('Pokémon'→'Pokemon' — সাইট-সার্চ-অ্যাকসেন্টে-MQ/PD-কার্ড-হারায়, প্রমাণিত)
   const tries = dRaw.toLowerCase() !== tRaw.toLowerCase() ? [dRaw, tCore] : [tCore]; // v1.15.4: ক্যানোনিকাল-পরের (খাঁটি-নামে-কোর===মূল — আচরণ-অপরিবর্তিত)
   if (tCore.toLowerCase() !== tRaw.toLowerCase()) tries.push(tRaw); // বিকৃত-আকৃতি-হলে-মূলটাও-১ম-ঢেউয়ে-সমান্তরালে
@@ -6685,28 +6657,6 @@ function rtJPut(u, b) {
   const k = String(u || '').replace(/([?&])_=\d+&?/, '$1').replace(/[?&]$/, '');
   if (RT_JC.size > 400) _shrink(RT_JC, 0.5);
   RT_JC.set(k, { ts: Date.now(), b: b });
-}
-const RTW_TS = new Map();   // 'tag|title|s|e' → শেষ প্রি-ওয়ার্ম
-function rtWarm(base, tag, title, type, s, e) {
-  try {
-    const k = tag + '|' + String(title || '').toLowerCase() + '|' + (type === 'series' ? ((s || 1) + 'x' + (e || 1)) : 'm');
-    const now = Date.now();
-    if (now - (RTW_TS.get(k) || 0) < Number(process.env.RTWCOOL || 90000)) return;   // ৯০সে-এ একবারই
-    RTW_TS.set(k, now);
-    if (RTW_TS.size > 400) for (const [k2, t2] of RTW_TS) if (now - t2 > 300000) RTW_TS.delete(k2);
-    if (TWR_INFLIGHT.n >= Number(process.env.TWRINF || 16)) return;
-    TWR_INFLIGHT.n++;
-    const qs = new URLSearchParams({ source: tag, title: String(title || ''), _: String(now) });
-    if (type === 'series') { qs.set('season', String(s || 1)); qs.set('episode', String(e || 1)); }
-    /* ★★★ v1.34.175: আগে প্রি-ওয়ার্ম ২.৬সে-তে abort হতো ⇒ রেজলভারের স্ক্র্যাপ শেষই হতো না ⇒ ক্যাশেও
-       বসত না ⇒ পরের কল আবার কোল্ড (মাপা: abort করা কলের পরেও ২য় ঢেউ ১৩.৪সে নিয়েছে)। এখন ১৬সে —
-       স্ক্র্যাপ শেষ হয়ে **আমাদের JSON-ক্যাশে** ফল জমে ⇒ পরের ট্যাপে rt তাৎক্ষণিক। */
-    const _wu = base + '/find?' + qs.toString();
-    directGet(_wu, Number(process.env.RTWARMTO || 16000))
-      .then(b => { rtJPut(_wu, b); if (DBG) console.error('[rtwarm] ✓ জমা (' + String(b || '').length + 'B) "' + String(title).slice(0, 24) + '"'); })
-      .catch(() => { }).finally(() => { TWR_INFLIGHT.n--; });
-    if (DBG) console.error('[rtwarm] ' + tag + ' "' + String(title).slice(0, 28) + '" প্রি-ওয়ার্ম');
-  } catch (e) { }
 }
 async function twrFetch(base, tag, title, type, s, e, t3, tmoMs) { // ★ v1.34.25: ব্যর্থতা/ধীর-শূন্যে null ফেরে ( [] মানে খাঁটি-শূন্য )
   const _tf0 = Date.now();
