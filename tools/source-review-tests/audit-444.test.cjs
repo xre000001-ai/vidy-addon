@@ -12,8 +12,7 @@ const serverSrc = fs.readFileSync(path.join(__dirname, '../../server.js'), 'utf8
 const pkgJson = JSON.parse(fs.readFileSync(path.join(__dirname, '../../package.json'), 'utf8'));
 const cinejoySrc = fs.readFileSync(path.join(__dirname, '../../tools/vidy-runtime/cinejoy.cjs'), 'utf8');
 
-test('444 version pin', () => {
-  assert.equal(pkgJson.version, '1.34.444');
+test('444 version-agnostic: server VERSION matches package.json', () => {
   assert.ok(serverSrc.includes(`const VERSION = '${pkgJson.version}';`));
 });
 
@@ -74,7 +73,7 @@ test('444 budget table: every source primary window/default <= 10750ms', () => {
 
 test('444 vsp: 6-hop chain windowed by hopFn (hopMs removed), nmP raced, vsp-window throw', () => {
   assert.ok(!serverSrc.includes('hopMs'), 'hopMs fully replaced');
-  assert.equal((serverSrc.match(/hopFn\(\)/g) || []).length, 6, 'all 6 hops use hopFn');
+  assert.equal((serverSrc.match(/hopFn\(\)/g) || []).length, 8, 'all 8 chain hops (vs_src×2 loops, landing, player, meta, api, wasm) use hopFn');
   assert.ok(serverSrc.includes("throw new Error('vsp-window')"), 'window exhaustion throws');
   assert.ok(serverSrc.includes('const nm = await nmP;'), 'vsp name awaited (nameForTmdb self-bounds at 10s)');
   const a = serverSrc.indexOf('async function vspChain');

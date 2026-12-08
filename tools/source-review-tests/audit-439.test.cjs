@@ -352,7 +352,7 @@ test('439 mlsSav races only gd-less seeds and a gd-only seed still skips live sc
     },
   };
   vm.createContext(ctx);
-  vm.runInContext(cut('const MLS_SAV = new Map', '// gdflix রেজলভ') + '\nglobalThis.fetchPage = mlsSav;', ctx);
+  vm.runInContext(cut('const MLS_SAV = new Map', 'async function mlsProve') + '\nglobalThis.fetchPage = mlsSav;', ctx);
   try {
     // gd-less (mcl-only) seed + ms>=3500 => live race runs and the fresh gd result wins.
     ctx.require = () => ({
