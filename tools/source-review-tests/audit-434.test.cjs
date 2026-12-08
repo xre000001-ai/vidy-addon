@@ -89,7 +89,7 @@ test('434 stream routes pass 4-arg withDeadline signature, request origin to vsp
   const slice = serverSrc.slice(routeStart, subStart);
 
   assert.ok(!slice.includes(', undefined, (cfg && (cfg.__bg || cfg.__slow))'), 'no stream route should pass undefined as withDeadline tag');
-  const okDeadlines = slice.match(/,\s*p,\s*\(cfg && \(cfg\.__bg \|\| cfg\.__slow\)\)\s*\?\s*0\s*:\s*Number\(process\.env\.SDLGRACE \|\| 100\)\)\.then\(/g) || [];
+  const okDeadlines = slice.match(/,\s*p,\s*\(cfg && \(cfg\.__bg \|\| cfg\.__slow\)\)\s*\?\s*0\s*:\s*Number\(process\.env\.SDLGRACE \|\| 150\)\)\.then\(/g) || [];
   assert.equal(okDeadlines.length, 5, 'all 5 movie/series stream routes must pass (pr, ms, p, grace) to withDeadline');
 
   const vspOriginCalls = slice.match(/vspStreams\([^\n]*originOf\(req\)\)/g) || [];

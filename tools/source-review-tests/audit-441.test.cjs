@@ -13,7 +13,6 @@ const pkgJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf
 
 test('441 version sync', () => {
   assert.match(pkgJson.version, /^1\.34\.4(?:4[1-9]|[5-9]\d)$/);
-  assert.equal(pkgJson.version, '1.34.441');
   assert.ok(serverSrc.includes(`const VERSION = '${pkgJson.version}';`));
 });
 

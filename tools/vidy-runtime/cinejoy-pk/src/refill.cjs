@@ -52,21 +52,23 @@ class Refiller{
   return {yielded,release:()=>{if(!released){released=true;this.foregrounds.delete(request);}}};
  }
  jobs(){
-  const pool=this.engine.pool,now=pool.clock(),needed=SERVERS.filter(s=>this.need(s)),known=[],freshFeed=[],unknown=[];
+  const pool=this.engine.pool,now=pool.clock(),needed=SERVERS.filter(s=>this.need(s)),known=[],seeded=[],freshFeed=[],unknown=[];
   for(const id of this.lastTried.keys())if(!pool.nodes[id])this.lastTried.delete(id);
   for(const n of Object.values(pool.nodes)){
    if(pool.busy.has(n.id)||(n.globalCoolUntil||0)>now||!needed.some(s=>this.due(n,s,now)))continue;
    if(Object.values(n.servers).some(b=>b.proof))known.push(n);
+   else if(Array.isArray(n.sources)&&n.sources.includes('vidy-pool-seed')&&!Object.values(n.servers).some(b=>b.fail>0)&&!this.lastTried.has(n.id))seeded.push(n);
    else if(Array.isArray(n.sources)&&n.sources.includes('fresh public candidate feed')&&!Object.values(n.servers).some(b=>b.fail>0)&&!this.lastTried.has(n.id))freshFeed.push(n);
    else unknown.push(n);
   }
-  const totalUnknown=freshFeed.length+unknown.length;
+  const totalUnknown=seeded.length+freshFeed.length+unknown.length;
   const speed=n=>Math.min(...Object.values(n.servers).map(b=>b.ewmaMs||1e9));
   known.sort((a,b)=>(this.lastTried.get(a.id)||0)-(this.lastTried.get(b.id)||0)||speed(a)-speed(b));
   // Reserve exploration slots, including an early slot before slow known nodes
   // can exhaust the batch deadline. Untested live-feed addresses go before static seeds.
   const explore=totalUnknown?Math.min(totalUnknown,known.length?(this.limit===1?this.singleTurn++%2:Math.max(1,Math.floor(this.limit/3))):this.limit):0;
-  const selectedKnown=known.slice(0,this.limit-explore),take=Math.min(totalUnknown,this.limit-selectedKnown.length),selectedUnknown=freshFeed.slice(0,take);
+  const selectedKnown=known.slice(0,this.limit-explore),take=Math.min(totalUnknown,this.limit-selectedKnown.length),selectedUnknown=seeded.slice(0,take);
+  for(let i=0;i<take-selectedUnknown.length&&i<freshFeed.length;i++)selectedUnknown.push(freshFeed[i]);
   const rem=take-selectedUnknown.length;
   for(let i=0;i<rem&&unknown.length;i++)selectedUnknown.push(unknown[(this.cursor+i)%unknown.length]);this.cursor+=rem;
   const jobs=[];while(selectedKnown.length||selectedUnknown.length){if(selectedKnown.length)jobs.push(selectedKnown.shift());if(selectedUnknown.length)jobs.push(selectedUnknown.shift());}

@@ -58,7 +58,7 @@ function cardsFor(result, sample, origin, config) {
     // group is declared. Captions never identify audio; do not alter tracks.
     const audio = langs.length === 1 ? langs[0] : langs.length === 2 ? 'Dual Audio' : langs.length > 2 ? 'Multi Audio' : 'Original Audio';
     const ep = sample.type === 'tv' ? ' \u23e3 S' + sample.season + 'E' + sample.episode + '\n' : '';
-    const title = '\u29c9 ' + sample.title + (sample.year ? ' | ' + sample.year + ' |' : ' |') + '\n' + ep + ' \u2318 CineJoy \u2317 ' + audio + ' \u2022 ' + result.server;
+    const title = '\u29c9 ' + (sample.title || ('TMDB ' + sample.tmdb)) + (sample.year ? ' | ' + sample.year + ' |' : ' |') + '\n' + ep + ' \u2318 CineJoy \u2317 ' + audio + ' \u2022 ' + result.server;
     const headers = { 'User-Agent': UA, Referer: 'https://cinejoy.pk/', Origin: 'https://cinejoy.pk' };
     out.push({
       name: '\u25a5 ' + (item.quality || 'Auto') + ' \u25a5', title, description: title,
@@ -71,9 +71,18 @@ function cardsFor(result, sample, origin, config) {
   }
   return out;
 }
+function fallbackSample(identity) {
+  // ★ v1.34.442: bare-identity fallback when TMDB metadata is unavailable (rate-limit/down).
+  // IMDb-only ids still require the mapping (the protocol queries by TMDB id) → null.
+  const id = String((identity && identity.id) || '');
+  if (!/^(?:tmdb)?\d{1,10}$/.test(id)) return null;
+  const sample = { type: identity.type === 'tv' ? 'tv' : 'movie', tmdb: id.replace(/^tmdb/, ''), imdb: '', title: '', year: '' };
+  if (sample.type === 'tv') { sample.season = String(identity.season || 1); sample.episode = String(identity.episode || 1); }
+  return sample;
+}
 class CineJoy {
-  constructor({ root = path.resolve(__dirname, '../..'), getMetadataJSON, engine, refiller, env = process.env, log = console.error } = {}) {
-    this.root = root; this.env = env; this.log = log; this.engine = engine || null; this.refiller = refiller || null;
+  constructor({ root = path.resolve(__dirname, '../..'), getMetadataJSON, engine, refiller, env = process.env, log = console.error, candidateSource } = {}) {
+    this.root = root; this.env = env; this.log = log; this.engine = engine || null; this.refiller = refiller || null; this.candidateSource = candidateSource || null;
     this.metadata = new Metadata(getMetadataJSON); this.active = new Map(); this.controllers = new Set();
     this.started = false; this.closed = false; this.closing = null; this.initialError = null;
     this.refillTimer = null; this.refillKick = null; this.discoveryTimer = null; this.discoveryKick = null; this.discoveryWork = null; this.discoveryController = null;
@@ -100,6 +109,17 @@ class CineJoy {
         pool.add(JSON.parse(fs.readFileSync(path.join(__dirname, 'cinejoy-pk/data/candidates.json'), 'utf8')).slice(0, 1200), 'CineJoy address-only seed');
         pool.save();
       }
+      // ★ v1.34.442 (Vidy-style candidate power): feed the trainer from our own proven
+      // pools (bench POOL / session-proven / local reserve) — the mbPoolSync pattern.
+      // Proofs stay source-specific: every node still earns the full same-proxy
+      // API+HLS+media proof here; only candidate quality changes.
+      try {
+        const extra = typeof this.candidateSource === 'function' ? this.candidateSource() : [];
+        if (Array.isArray(extra) && extra.length) {
+          const seeded = pool.add(extra, 'vidy-pool-seed');
+          if (seeded > 0) { pool.save(); this.log('[cinejoy] seeded ' + seeded + ' proven-pool candidates'); }
+        }
+      } catch (eSeed) { }
       this.engine = new Engine({ pool, sessionFactory: proxy => new Session(proxy, { timeout: 5500 }) });
       this.refiller = new Refiller(this.engine, { target: 6, parallel: 10, limit: 48, intervalMs: 60000, refreshBeforeMs: 150000 });
     } catch (e) { pool.close(); throw e; }
@@ -258,7 +278,14 @@ class CineJoy {
     // contract while the existing collector can still read cards.$pend.
     const mark = cards => { if (pending) Object.defineProperty(cards, '$pend', { value: true }); return cards; };
     try {
-      const sample = await this.metadata.load(identity, ctrl.signal);
+      const sample = await this.metadata.load(identity, ctrl.signal).catch(e => {
+        // ★ v1.34.442: TMDB enrichment failure must not zero the whole tap — the PK
+        // protocol keys on the TMDB id; title/year are optional payload hints.
+        const fb = fallbackSample(identity);
+        if (!fb) throw e;
+        this.event({ type: 'metadata-fallback', code: e && (e.code || e.name) });
+        return fb;
+      });
       // Lease the scarcest server's endpoints first, then restore public card order.
       const order = c.servers.slice().sort((a, b) => this.engine.pool.ready(a).length - this.engine.pool.ready(b).length);
       const lists = await Promise.all(order.map(async server => {
@@ -302,4 +329,4 @@ class CineJoy {
     return this.closing;
   }
 }
-module.exports = { create: options => new CineJoy(options), CineJoy, cleanConfig, cardsFor, subtitles, SERVERS, REVISION };
+module.exports = { create: options => new CineJoy(options), CineJoy, cleanConfig, cardsFor, subtitles, SERVERS, REVISION, fallbackSample };
