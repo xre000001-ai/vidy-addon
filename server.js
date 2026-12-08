@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.443';
+const VERSION = '1.34.444';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -9265,19 +9265,21 @@ function vspPipe(px, u, rng, res) { // প্রক্সি-সুরঙ্গ-
 let VSP_TS_UNTIL = 0, VSP_DIR_COOL_UNTIL = 0;
 async function vspChain(tmdbId, type, s, e, ent) { // পূর্ণ-চেইন → {urls, fileName} (স্যান্ডবক্স-প্রমাণিত-প্রতিলিপি)
   if (Date.now() < VSP_TS_UNTIL) return { urls: [], fileName: '' };
+  const hopFn = () => { const l = leftC(); if (l < 500) throw new Error('vsp-window'); return Math.min(Number(process.env.VSPHOP || 2200), Math.max(200, l)); }; // ★ v1.34.444: প্রতি-হপ-কখনো-উইন্ডো-ছাড়বে-না
+  const t0c = Date.now(); const WS = Number(process.env.VSPWS || 9800); const leftC = () => Math.max(0, WS - (Date.now() - t0c)); // ★ v1.34.444: ৯.৮সে-উইন্ডো
   const tvq = type === 'tv' ? '&s=' + (s || 1) + '&e=' + (e || 1) : '';
   const tryOnce = async px => {
     const emb = 'https://vidsrc.ir/embed/' + type + '/' + tmdbId;
-    const e1 = await vspText(emb, null, px, hopMs);
+    const e1 = await vspText(emb, null, px, hopFn());
     const api1 = (/data-api="([^"]+)"/.exec(e1) || [])[1];
     if (!api1) throw new Error('embed-noapi');
-    const j1 = JSON.parse(await vspText('https://vidsrc.ir' + api1.replace(/&amp;/g, '&') + tvq, emb, px, hopMs));
+    const j1 = JSON.parse(await vspText('https://vidsrc.ir' + api1.replace(/&amp;/g, '&') + tvq, emb, px, hopFn()));
     if (!j1.src) throw new Error('vssrc-empty');
-    const e2 = await vspText(j1.src, 'https://vidsrc.ir/', px, hopMs);
+    const e2 = await vspText(j1.src, 'https://vidsrc.ir/', px, hopFn());
     const pu = /playerUrl":"([^"]+)"/.exec(e2);
     if (!pu) throw new Error('playerUrl-none');
     const purl = new URL(j1.src).origin + JSON.parse('"' + pu[1] + '"');
-    const e3 = await vspText(purl, j1.src, px, hopMs);
+    const e3 = await vspText(purl, j1.src, px, hopFn());
     const cfgm = /window\.CONFIG = (\{.*?\});/s.exec(e3);
     if (!cfgm) throw new Error('CONFIG-none');
     const cfg = JSON.parse(cfgm[1]);
@@ -9287,11 +9289,11 @@ async function vspChain(tmdbId, type, s, e, ent) { // পূর্ণ-চেই�
       : cfg.api || '').replace(/&amp;/g, '&');
     if (!apiBase) throw new Error('api-none');
     const sep = apiBase.indexOf('?') > -1 ? '&' : '?';
-    const j4 = JSON.parse(await vspText(apiBase + sep + 'api_token=' + encodeURIComponent(cfg.apiToken), purl, px, hopMs));
+    const j4 = JSON.parse(await vspText(apiBase + sep + 'api_token=' + encodeURIComponent(cfg.apiToken), purl, px, hopFn()));
     if (!j4 || !j4.data || !j4.data.stream_urls) throw new Error('api-' + (j4 && j4.status_code || 'x'));
     let urls = j4.data.stream_urls;
     if (typeof urls === 'string') {
-      const wb = j4.vs && j4.vs.wasm_url ? await vspBuf(j4.vs.wasm_url, px, null, hopMs) : Buffer.from(j4.vs.wasm, 'base64');
+      const wb = j4.vs && j4.vs.wasm_url ? await vspBuf(j4.vs.wasm_url, px, null, hopFn()) : Buffer.from(j4.vs.wasm, 'base64');
       const ex = (await WebAssembly.instantiate(await WebAssembly.compile(new Uint8Array(wb)), {})).exports;
       const enc = Buffer.from(urls, 'base64');
       const ptr = ex.alloc(enc.length);
@@ -9302,7 +9304,6 @@ async function vspChain(tmdbId, type, s, e, ent) { // পূর্ণ-চেই�
     return { urls: urls.filter(u => /^https?:/.test(u)), fileName: String(j4.data.file_name || ''), apiToken: String(cfg.apiToken || '') }; // ★ v1.34.21: apiToken রিলে পর্যন্ত (generate.php-র নতুন শর্ত)
   };
   const sessBad = m => /CONFIG-none|api-4|api-3|playerUrl-none/.test(String(m || ''));
-  const hopMs = Number(process.env.VSPHOP || 2200);
   let tsHits = 0, settled = false, hT = null;
   const runPoolRace = async () => {
     const avoid = new Set(), pxCandidates = [];
@@ -9483,7 +9484,7 @@ async function vspStreams(tmdbId, type, s, e, vspq, origin) { // কার্ড
     const qm = /(\d{3,4})p/i.exec(r.fileName);
     const q = qm ? Math.min(Number(qm[1]), 2160) : 720;
     if (Array.isArray(vspq) && vspq.length && vspq.indexOf(q) < 0) { if (DBG) console.error('[vsp] ' + key + ' q=' + q + ' ছাঁকা'); return []; }
-    const nm = await nmP;
+    const nm = await nmP; // ★ v1.34.444: nameForTmdb নিজেই tmdbGet-১০০০০-এ বাউন্ড ⇒ vspStreams ≤~১০.১সে (ক্যাপের ভেতরে)
     const T = nm || 'Vidsrc';
     const epLine = type === 'tv' ? '\u29e0 S' + (s || 1) + 'E' + (e || 1) : '\u29e0 Movie';
     const txt = '\u29c9 ' + T + ' |\n' + epLine + '\n\u229e Vidsrc \u2317 English';
@@ -9582,17 +9583,18 @@ function ottSubsFor(pType, idStr) { // '/subtitles/series/tmdb93405:1:1' → [{i
 }
 async function ottStreams(tmdbId, type, s, e, ottq) { // সার্চ→ম্যাচ→detail→episode→sources; প্রথম-যাচাইকৃত-HLS→কার্ড
   const t3 = Date.now();
+  const WS = Number(process.env.OTTWS || 9800); const leftO = () => Math.max(0, WS - (Date.now() - t3)); // ★ v1.34.444: ৯.৮সে-উইন্ডো (সার্চ+detail+episode+name মোটে-ও ক্যাপ ছাড়বে না)
   try {
     const yP = yearForTmdb(tmdbId, type).catch(() => 0);
-    const T0 = await nameForTmdb(tmdbId, type).catch(() => '');
+    const T0 = await Promise.race([nameForTmdb(tmdbId, type).catch(() => ''), new Promise(r => setTimeout(() => r(''), Math.min(3500, Math.max(250, leftO()))))]); // ★ v1.34.444: TMDB-ঝুললেও উইন্ডো-ভেতরে
     if (!T0) return [];
     const isTv = type === 'series' || type === 'tv';
  // কল-সাইট-'tv'-পাঠায় (v1.15.72-ফিক্স: আগে-'series'-চেকে-টিভি-মুভি-শাখায়-পড়ত)
     const wantType = isTv ? 'drama' : 'movie';
-    const s1 = await ottGet(OTT_API + '/vod/search?page=1&keyword=' + encodeURIComponent(T0), 's:' + ottNorm(T0), 1800000);
+    const s1 = await Promise.race([ottGet(OTT_API + '/vod/search?page=1&keyword=' + encodeURIComponent(T0), 's:' + ottNorm(T0), 1800000), new Promise(r => setTimeout(() => r(null), Math.max(250, leftO())))]); // ★ v1.34.444
     const list = (s1 && (Array.isArray(s1.result) ? s1.result : s1.result && s1.result.list)) || [];
     const nt = ottNorm(T0);
-    const Y0 = await yP; // v1.15.75: বছর-সচেতন-ম্যাচ ("The Glory"→"The Glory Fades (2026)"-জাতীয়-ভুল-বন্ধ)
+    const Y0 = await Promise.race([yP, new Promise(r => setTimeout(() => r(0), Math.min(1500, Math.max(250, leftO()))))]); // v1.15.75 (★444: উইন্ডো-রেস)
     const scored = list.map(x => {
       const xy = parseInt(x.year, 10) || 0;
       if (Y0 && xy && Math.abs(xy - Y0) > 2) return { x, cl: '', sc: 999 };
@@ -9610,7 +9612,7 @@ async function ottStreams(tmdbId, type, s, e, ottq) { // সার্চ→ম�
     const ordered = pool.filter(z => z.sc < 90).sort((a, b) => a.sc - b.sc);
     if (!ordered.length) { if (DBG) console.error('[ott] ' + T0 + ' মেলেনি (' + list.length + '-প্রার্থী)'); return []; }
     const hit = ordered[0].x;
-    const d2 = await ottGet(OTT_API + '/vod/' + hit.id + '/detail', 'd:' + hit.id, 1800000);
+    const d2 = await Promise.race([ottGet(OTT_API + '/vod/' + hit.id + '/detail', 'd:' + hit.id, 1800000), new Promise(r => setTimeout(() => r(null), Math.max(250, leftO())))]); // ★ v1.34.444
     const det = (d2 && d2.result) || d2 || {};
     const eps = det.episodes || [];
     let want = null;
@@ -9620,7 +9622,7 @@ async function ottStreams(tmdbId, type, s, e, ottq) { // সার্চ→ম�
     let epid = want ? (want.identifier || want.id) : hit.id; // মুভি-এপিসোড-শূন্য-হলে-নিজ-id (প্রোব-প্রমাণ)
     let playId = want ? (want.playId || String(want.episode || 1)) : String(e || 1);
     if (isTv && !eps.length) { if (DBG) console.error('[ott] ' + T0 + ' তালিকা-শূন্য → সরাসরি-এপ-' + playId + '-চেষ্টা'); } // v1.15.74-উদ্ধার: eps=0-তালিকাও-episode/{n}-দেয় (SquidGame-S2E5-প্রমাণ)
-    const e3 = await ottGet(OTT_API + '/vod/' + epid + '/episode/' + playId, 'e:' + epid + '#' + playId, 600000);
+    const e3 = await Promise.race([ottGet(OTT_API + '/vod/' + epid + '/episode/' + playId, 'e:' + epid + '#' + playId, 600000), new Promise(r => setTimeout(() => r(null), Math.max(250, leftO())))]); // ★ v1.34.444
     const ed = (e3 && e3.result) || e3 || {};
     const srcs = (ed.sources || []).map(x2 => x2 && x2.url).filter(u2 => /^https?:\/\//.test(u2 || '') && u2.indexOf('/embed') < 0).sort((a, b) => (/\.m3u8/.test(b) ? 1 : 0) - (/\.m3u8/.test(a) ? 1 : 0)); // এমবেড-পাতা-বাদ; m3u8-আগে
     if (!srcs.length) { if (DBG) console.error('[ott] ' + T0 + ' সোর্স-শূন্য'); return []; }
@@ -9810,23 +9812,24 @@ function azSubtitleTracks(pl, origin) {
 }
 async function azStreams(tmdbId, type, s, e, azq, origin) { // সার্চ→সিজন/বছর-সচেতন-ম্যাচ→watch-পাতা→vidstack-HLS→কার্ড (মাত্র-২-পুল-কল; কার্ড-মেমো ৩০মিন)
   const t3 = Date.now();
+  const azLeft = () => Math.max(0, 9400 - (Date.now() - t3)); // ★ v1.34.444: প্রথম-ট্যাপউইন্ডো — নাম+সার্চ+watch+playlist সব এক-জানালায়
   try {
     const isTv0 = type === 'series' || type === 'tv';
     // Stream-card caching is disabled; page metadata and playback caches remain separate.
     const yP = yearForTmdb(tmdbId, type).catch(() => 0);
-    const T0 = await nameForTmdb(tmdbId, type).catch(() => '');
+    const T0 = await Promise.race([nameForTmdb(tmdbId, type).catch(() => ''), new Promise(r => setTimeout(() => r(''), Math.min(3500, Math.max(250, azLeft()))))]); // ★ v1.34.444: TMDB-ঝুললেও উইন্ডো-ভেতরে-ফিরে-আসে
     if (!T0) return [];
     const isTv = type === 'series' || type === 'tv';
     const seasonMetaP = isTv && Number(s || 1) >= 2 ? tmdbGet('/tv/' + tmdbId + '/season/' + Number(s), 2500).then(x => JSON.parse(x)).catch(() => null) : Promise.resolve(null);
     const nt = azNorm(T0);
-    const Y0 = await yP;
+    const Y0 = await Promise.race([yP, new Promise(r => setTimeout(() => r(0), Math.min(1500, Math.max(250, azLeft()))))]); // ★ v1.34.444: বছরও-উইন্ডোতে (সাধারণত ক্যাশে-হট)
     let list = [];
     { // v1.15.77: সব-কোয়েরি-সমান্তরাল + v1.34.437: সঠিক টাইটেল মিললে ০ms, নইলে ২২০ms গ্রেস (আগে ৭০০ms অলস অপেক্ষা + ৩২-সকেট জট)
       const qs = azQueries(T0);
       const rws = Array(qs.length).fill(null);
       let exactResolve = null;
       const exactHitP = new Promise(r => { exactResolve = r; });
-      const pending = qs.map((q, i) => azGet(AZ_BASE + '/anime?search=' + encodeURIComponent(q), 's:' + azNorm(q), 1800000, 4200, 6).then(v => {
+      const pending = qs.map((q, i) => azGet(AZ_BASE + '/anime?search=' + encodeURIComponent(q), 's:' + azNorm(q), 1800000, Math.min(4200, Math.max(600, azLeft())), 6).then(v => {
         rws[i] = v;
         const its = v ? azItems(v) : [];
         if (!its.length) return Promise.reject(Error('az-no-items'));
@@ -9899,8 +9902,8 @@ async function azStreams(tmdbId, type, s, e, azq, origin) { // সার্চ�
     const hit = pool2[0].x;
     const ep = isTv ? Number(e || 1) : 1;
     if (isTv && Number(hit.episode_count || 0) > 0 && ep > Number(hit.episode_count)) { if (DBG) console.error('[az] ' + T0 + ' E' + ep + ' > episode_count=' + hit.episode_count); return []; } // সত্যিই-নেই → সৎ-শূন্য
-    let wp = await azGet(AZ_BASE + '/anime/' + hit.slug + '/' + ep, 'w:' + hit.slug + '#' + ep, 600000, 4800 /* ★ v1.34.27 */);
-    if (!wp && Date.now() - t3 < 8900) /* ★ v1.34.27 */ { if (DBG) console.error('[az] watch-পুনঃচেষ্টা ' + hit.slug); wp = await azGet(AZ_BASE + '/anime/' + hit.slug + '/' + ep, 'w:' + hit.slug + '#' + ep, 600000, 3600, 14 /* ★ v1.34.27 */); } // ★ v1.34.24
+    let wp = await azGet(AZ_BASE + '/anime/' + hit.slug + '/' + ep, 'w:' + hit.slug + '#' + ep, 600000, Math.min(4800, Math.max(600, azLeft())) /* ★ v1.34.27 */);
+    if (!wp && Date.now() - t3 < 8900) /* ★ v1.34.27 */ { if (DBG) console.error('[az] watch-পুনঃচেষ্টা ' + hit.slug); wp = await azGet(AZ_BASE + '/anime/' + hit.slug + '/' + ep, 'w:' + hit.slug + '#' + ep, 600000, Math.min(3600, Math.max(600, azLeft())), 14 /* ★ v1.34.27 */); } // ★ v1.34.24
     const pl = wp ? azPlayer(wp) : null;
     if (!pl) { if (DBG) console.error('[az] ' + T0 + ' E' + ep + ' player-নেই (' + hit.slug + ') wp=' + (wp ? wp.length : 0) + ' src=' + (wp ? String(/"sources"/.test(wp)) : '-') + ' 404ish=' + (wp ? String(/not found|404/i.test(wp.slice(0, 3000))) : '-')); return []; } // ★ v1.34.24 diag
     // ★★ v1.34.21 (ইউজার: "1080 holeo 720 lekha ase, filter korle badh hoia Jai"): মাস্টার-প্রোব সরাসরি

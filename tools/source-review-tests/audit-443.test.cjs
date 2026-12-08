@@ -13,8 +13,7 @@ const vm = require('node:vm');
 const serverSrc = fs.readFileSync(path.join(__dirname, '../../server.js'), 'utf8');
 const pkgJson = JSON.parse(fs.readFileSync(path.join(__dirname, '../../package.json'), 'utf8'));
 
-test('443 version pin', () => {
-  assert.equal(pkgJson.version, '1.34.443');
+test('443 version-agnostic: server VERSION matches package.json', () => {
   assert.ok(serverSrc.includes(`const VERSION = '${pkgJson.version}';`));
 });
 
