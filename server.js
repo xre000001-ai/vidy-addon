@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.446';
+const VERSION = '1.34.447';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -17695,7 +17695,7 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
        (৪৫সে) পরে ওই পাথে **নীরব bg-হারভেস্ট** ⇒ উষ্ণ-ক্যাশ থেকে কার্ড এসে আমাদের ক্যাশে যোগ হয়
        (monotonic) ⇒ ইউজারের রিফ্রেশে সেগুলো দেখা যায়। */
     try {
-      const SLOW = ['rt', 'mlb', 'mls', 'hm', 'vsp', 'mm', 'cj', 'hd']; // ★ v1.34.442: mm/cjও tap1-শূন্য হলে +১৫সে bg-harvest; ★ v1.34.446: hdও (cold search-miss ট্যাপ১-শূন্য → stash backfill)
+      const SLOW = ['rt', 'mlb', 'mls', 'hm', 'vsp', 'mm', 'cj', 'hd', 'tw']; // ★ v1.34.442: mm/cjও tap1-শূন্য হলে +১৫সে bg-harvest; ★ v1.34.446: hdও (cold search-miss ট্যাপ১-শূন্য → stash backfill); ★ v1.34.447: twও (tp-গেটেড মাঝেমধ্যে-শূন্য; neg-cache ১৫সে ≈ SLOWSTEP ২০সে-এর সাথে সামঞ্জস্য)
       const _slowMiss = live.some((x2, i2) => SLOW.indexOf(x2.key) >= 0 && (!outs[i2] || !outs[i2].length));
       if (VRC_TTL > 0 && _slowMiss && SKEY && typeof SLOW_RETRY !== 'undefined') {
         const _srKey = (cfg && cfg.__reqUrl) ? String(cfg.__reqUrl) : ('/stream/' + String(SKEY).replace(/^\/?(stream\/)?/, ''));
@@ -21911,10 +21911,16 @@ cards => { unifyCards(cards, { tmdbId: Number(m[1]), type: 'movie', s: 0, e: 0 }
       const hdP = !(cfg && cfg.hd === 0) ? (async () => {
         const imP = tmdbToImdb(String(m[1]), 'tv').catch(() => '');
         const nmP0 = tp.catch(() => '');
-        const im = await Promise.race([imP, nmP0.then(n => n ? new Promise(r => setTimeout(() => r(''), 450)) : '')]);
+        // v1.34.447 (ফুল-রিভিশন): মুভি-রুটের মতো ডাবল-রেস ছাড়া ছিল — পুরনো
+        // race([imP, name+450-or-''])-এ tp দ্রুত ব্যর্থ ('') হলে im তাৎক্ষণিক ''
+        // হয়ে যেত এবং দ্বিতীয় অপেক্ষা ছিল না ⇒ imP এখনো চলতে থাকলেও
+        // hdStreams('','') → তাৎক্ষণিক [] — সিরিজ-hd নিষ্ক্রিয়। এখন firstIm +
+        // ৯০০ms দ্বিতীয়-রেস (মুভি-সমতুল্য): imdb পেলে imdb-ইনডেক্স-সার্চ চলে।
+        const firstIm = await Promise.race([imP, nmP0.then(n => n ? new Promise(r => setTimeout(() => r(''), 350)) : '')]);
+        const im = firstIm || await Promise.race([imP, new Promise(r => setTimeout(() => r(''), 900))]);
         const nm0 = im ? await Promise.race([nmP0, new Promise(r => setTimeout(() => r(''), 250))]) : await nmP0;
         return hdStreams(im || '', nm0 || '', 'tv', Number(m[2] || 1), Number(m[3] || 1), originOf(req), (cfg && cfg.hdq && cfg.hdq.length ? Math.max.apply(null, cfg.hdq) : (cfg && cfg.hdr || 0)), ddlOptions(t0, cfg));
-      })().catch(() => []) : null; // v1.17.51: HDHub4u-সিরিজ
+      })().catch(() => []) : null; // v1.17.51 → v1.34.447: HDHub4u-সিরিজ (movie-parity double race)
       const bfP = BF_ENABLED && !(cfg && cfg.bf === 0) ? bfStreams(Number(m[1]), '', 'series', Number(m[2] || 1), Number(m[3] || 1), originOf(req), cfg && cfg.bfr || 0, '', cfg && cfg.bfexo === 0 ? 0 : 1).catch(() => []) : null; // BollyFlix
       const vspP = !(cfg && cfg.vsp === 0) ? vspStreams(Number(m[1]), 'tv', Number(m[2] || 1), Number(m[3] || 1), cfg && cfg.vspq || [], originOf(req)).catch(() => []) : null; // v1.15.71: Vidsrc
       const ottP = !(cfg && cfg.ott === 0) ? ottStreams(Number(m[1]), 'tv', Number(m[2] || 1), Number(m[3] || 1), cfg && cfg.ottq || []).catch(() => []) : null; // v1.15.72: AsianTV

@@ -124,6 +124,6 @@ test('446 budget pins unchanged: hm 9200/9300, ddl 9900, HDB 9700, SDL 11400, SC
   assert.ok(serverSrc.includes('const SDL_MS = Number(process.env.SDL || 11400)'), 'SDL 11400');
   assert.ok(serverSrc.includes('Number(process.env.SCUT || 9300)'), 'SCUT 9300');
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '../../package.json'), 'utf8'));
-  assert.equal(pkg.version, '1.34.446');
+  assert.match(pkg.version, /^1\.34\.\d+$/, 'version-agnostic 1.34.x pin (no per-release churn)');
   assert.ok(serverSrc.includes("const VERSION = '" + pkg.version + "'"), 'server VERSION matches package.json');
 });
