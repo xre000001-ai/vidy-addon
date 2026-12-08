@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.440';
+const VERSION = '1.34.441';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -985,11 +985,26 @@ function pxRawRecent(n) { const out = []; for (let i = PX_RAW.length - 1; i >= 0
 function pxRawPush(list) {
   for (const px of list) { if (PX_RAW.length >= PX_RAW_CAP) break; if (PX_RAW_SEEN.has(px)) continue; PX_RAW_SEEN.add(px); PX_RAW.push(px); }
 } // v1.15.68 (ইউজার): ২×-স্কেল — ক্যাপ ১৫৪→৩০৮, বেস ১৭→৩৪
+// ★ v1.34.441 (ইউজার: "proxy bhalo babe bhalo porimane joma hoi"): ডিস্কের স্থানীয় রিজার্ভ —
+//   pxhttp.jsonসহ একই-নামের ফাইলগুলো এখন enrichPool-এর প্রার্থীতেও যোগ হয় (আগে শুধু MLSBD ব্যবহার করত)।
+//   প্রতিটি নমুনায় অর্ধেক রিমোট-লিস্ট + অর্ধেক লোকাল; দুটোই একই মান-দরজা (google-204 <২.৫সে) পাস করলে POOL-ে।
+//   রিমোট খালি হলে (ইন্টারনেট-নিষ্ক্রিয়) নমুনার পুরোটাই লোকাল থেকে — সংগ্রহ কখনো থেমে থাকে না।
+const PX_LOCAL = (() => {
+  const out = [], seen = new Set();
+  const push = x => { const s = String(x || '').trim(); if (/^\d{1,3}(?:\.\d{1,3}){3}:\d{2,5}$/.test(s) && !seen.has(s)) { seen.add(s); out.push(s); } };
+  for (const f of ['pxhttp.json', 'pxbig.json', 'px.json', 'proxies.json']) {
+    try { const a = JSON.parse(fs.readFileSync(path.join(__dirname, f), 'utf8')); (Array.isArray(a) ? a : []).forEach(push); } catch (e) { }
+  }
+  return out.slice(0, Number(process.env.PXLOCALCAP || 40000));
+})();
 let _training = false, _lastEnrich = 0;
 async function enrichPool() {
   if (_training || process.env.PX_ENRICH === '0' || !POOL.length || Date.now() < MMR_ACTIVE_UNTIL || INFLIGHT_STREAM > 0 || !loopOk()) return;
   if (process.uptime() < Number(process.env.PXBOOT || 45)) return; // boot settle guard (runs after initial pool checks settle)
-  const _gap = (POOL.length < 150) ? Number(process.env.PXGAP || 60000) : ((VIDY_OK.size < Number(process.env.VPXMAX || 240)) ? 300000 : 420000);
+  const _benchN = POOL.filter(c => PX_SITE.has(c.px)).length;   // ★ v1.34.441: বেঞ্চ-কম হলে দ্রুত সংগ্রহ
+  const _gap = (POOL.length < 150) ? Number(process.env.PXGAP || 60000)
+    : (_benchN < Number(process.env.PXBMIN || 60) ? Number(process.env.PXGAPB || 120000)   // ★ v1.34.441: bench<60 → ২মিন (আগে ট্রিগার gap-এ আটকে যেত)
+      : ((VIDY_OK.size < Number(process.env.VPXMAX || 240)) ? 300000 : 420000));
   if (POOL.length >= 150 && Date.now() - _lastEnrich < _gap) return;
   _training = true; _lastEnrich = Date.now();
   try {
@@ -1055,11 +1070,20 @@ async function enrichPool() {
     //   premium সোর্সের নোড আগে যাচাই হয়।
     const t1 = new Set(), t2 = new Set();
     qtxts.forEach((t, i2) => { if (!t) return; const set = (i2 < Number(process.env.QT1 || 6)) ? t1 : t2; for (const px of (t.match(rx) || [])) set.add(px); for (const px of rxHtml(t)) set.add(px); });
-    const cands = shuffle(all.filter(px => t1.has(px)))       // T1 (premium)
+    const remoteC = shuffle(all.filter(px => t1.has(px)))       // T1 (premium)
       .concat(shuffle(all.filter(px => !t1.has(px) && t2.has(px))))  // T2
       .concat(shuffle(all.filter(px => !t1.has(px) && !t2.has(px)))); // বাকি সব
-    pxRawPush(cands); // ★ v1.17.56: vidy-প্রশিক্ষণের জন্যে তাজা-প্রার্থী জমা
-    const sample = cands.slice(0, Number(process.env.PXSAMPLE || 240)), good = [];
+    // ★ v1.34.441: লোকাল রিজার্ভ (pxhttp ইত্যাদি) — POOL-এ নেই এমন লোকাল প্রার্থী, রিমোটের সাথে ডিডুপ
+    const rset = new Set(remoteC);
+    const localC = shuffle(PX_LOCAL.filter(px => !have.has(px) && !rset.has(px)));
+    const cands = remoteC.concat(localC);   // রিমোট আগে ⇒ PX_RAW-এ রিমোটই "নতুন" (pxRawRecent রিমোটকে আগে দেয়)
+    pxRawPush(cands); // ★ v1.17.56: vidy-প্রশিক্ষণের জন্যে তাজা-প্রার্থী জমা (এখন লোকাল-সহ)
+    // ★ v1.34.441: ক্ষুধারত হলে বড় নমুনা; নমুনার অর্ধেক লোকাল (লোকাল না থাকলে সব রিমোট — আগেরমতো)
+    const _hungry = POOL.length < 300 || _benchN < Number(process.env.PXBMIN || 60);
+    const sampleN = _hungry ? Number(process.env.PXSAMPLEBIG || 600) : Number(process.env.PXSAMPLE || 240);
+    const rShare = localC.length ? Math.min(remoteC.length, Math.ceil(sampleN / 2)) : Math.min(remoteC.length, sampleN);
+    const sample = remoteC.slice(0, rShare).concat(localC.slice(0, sampleN - rShare));
+    const good = [];
     for (let i = 0; i < sample.length && POOL.length < PX_CAP; i += 20) {
       if (Date.now() < MMR_ACTIVE_UNTIL || INFLIGHT_STREAM > 0 || !loopOk()) break;
       const res = await Promise.all(sample.slice(i, i + 20).map(px => new Promise(r2 => {
