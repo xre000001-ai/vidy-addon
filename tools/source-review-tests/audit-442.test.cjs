@@ -31,8 +31,11 @@ test('442 wall margin: all 5 fg routes use SDL_MS-250 + grace 150; bg/slow shape
 });
 
 test('442 SLOW retry list covers mm and cj', () => {
-  assert.ok(serverSrc.includes("const SLOW = ['rt', 'mlb', 'mls', 'hm', 'vsp', 'mm', 'cj'];"),
-    'tap1-শূন্য সোর্স +১৫সে bg-harvest তালিকায়');
+  const m = serverSrc.match(/const SLOW = \[([^\]]+)\]/);
+  assert.ok(m, 'SLOW list exists');
+  const list = m[1].split(',').map(s => s.trim().replace(/'/g, ''));
+  for (const k of ['rt', 'mlb', 'mls', 'hm', 'vsp', 'mm', 'cj']) assert.ok(list.includes(k), k + ' in SLOW');
+  // v1.34.446 extends the same list with hd (superset assertion keeps 442's contract)
 });
 
 test('442 mm catalog miss: MM_EMPTY marker, no blackout advance, cool 90s not 300s', () => {

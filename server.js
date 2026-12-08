@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.445';
+const VERSION = '1.34.446';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -251,6 +251,13 @@ function warmBases() {
     if (!b) continue;
     directGet(b + '/_health', 8000).catch(() => {});
   }
+  // v1.34.446: hm/hd first-tap DNS+TLS warm (bg, same boot+90s cadence — zero
+  // tap-path cost): the hindmovie host family and the hd base root, plus
+  // hdResolveBase() so the first hdSearch of the hour does not pay its 2.2s
+  // endpoint resolution (its internal hourly gate keeps this from re-probing).
+  try { directGet('https://' + HM_HOST + '/', 8000).catch(() => {}); } catch (_) {}
+  try { if (typeof HD_BASE === 'string' && HD_BASE) directGet(HD_BASE + '/', 8000).catch(() => {}); } catch (_) {}
+  try { if (typeof hdResolveBase === 'function') hdResolveBase().catch(() => {}); } catch (_) {}
 }
 let MMR_ACTIVE_UNTIL = 0; // v1.15.98: MM-স্ট্রিমিং চলাকালীন পটভূমির ভারী প্রক্সি-ওয়েভ ও এনরিচ স্থগিত রাখার টাইমস্ট্যাম্প
 let _probePoolBusy = false;
@@ -8465,7 +8472,14 @@ function hmStreams(tmdbId, title, type, s, e, origin, maxh, request = {}) {
   if (inf && Date.now() - inf.ts < 60000) return inf.p;
   if (HM_INF.size > 300) HM_INF.clear();
   const hmStarted = Date.now();
-  const hmDeadline = Number.isFinite(Number(request.deadline)) ? Math.max(hmStarted + 500, Number(request.deadline) - 380) : request.deadline;
+  // v1.34.446: bg/slow callers pass deadline 0 ("no absolute deadline") but
+  // Number.isFinite(0) is true — the old Math.max(start+500, 0-380) silently
+  // starved EVERY bg harvest (SLOWRETRY hm) to a 500ms cards() budget, so a
+  // tap1-zero hm title could never recover in the background. Only a POSITIVE
+  // deadline is an absolute cutoff; 0/absent keeps the full cards() budget
+  // (bg hmRace cap 9400 and the fg -380 reserve are unchanged).
+  const _hmRdl = Number(request.deadline);
+  const hmDeadline = Number.isFinite(_hmRdl) && _hmRdl > 0 ? Math.max(hmStarted + 500, _hmRdl - 380) : 0;
   const upgraded = HM_UPGRADE ? HM_UPGRADE.cards(String(title || ''), type, s, e,
     (u, fn, q) => hmCard(String(title || ''), type === 'series' || type === 'tv' ? '\u29e0 S' + s + 'E' + e : '\u29e0 Movie', q, u, fn),
     11000, { key: String(tmdbId || ''), imdbPromise: request.imdb ? Promise.resolve(request.imdb) : tmdbToImdb(String(tmdbId), type === 'series' || type === 'tv' ? 'tv' : 'movie').catch(() => ''), imdb: request.imdb || '', deadline: hmDeadline }) : null;
@@ -10761,22 +10775,24 @@ async function hdResolveBase() {
   return HD_BASE_P;
 }
 async function hdApiSearch(q, limit, ms) {
-  await hdResolveBase().catch(() => HD_BASE);
+  // v1.34.446: the pingora index does not need HD_BASE — fire it FIRST and only
+  // await hdResolveBase() for the HD_BASE search.php fallback (its own mapper).
+  // First tap used to serialize up to 2.2s of endpoint resolution before ANY
+  // search request went out; now both run in parallel from t=0.
   const qs = 'q=' + encodeURIComponent(String(q || '').trim()) + '&query_by=post_title,category,stars,director,imdb_id&query_by_weights=4,2,2,2,4&sort_by=sort_by_date:desc&per_page=' + Math.max(5, Math.min(30, limit || 15));
   const tmo = Math.max(1200, Math.min(3500, ms || 2600));
-  const urls = [
-    { u: 'https://search.pingora.fyi/collections/post/documents/search?' + qs, ref: HD_BASE + '/' },
-    { u: HD_BASE + '/search.php?type=post&' + qs + '&limit=' + (limit || 15), ref: HD_BASE + '/' }
-  ];
+  const parseHits = r => {
+    if (r && r.st >= 200 && r.st < 300 && r.t) {
+      const j = JSON.parse(String(r.t));
+      if (j && Array.isArray(j.hits)) return j.hits.map(x => x.document || x);
+    }
+    throw new Error('hd-search-miss');
+  };
+  const pingoraP = hdText('https://search.pingora.fyi/collections/post/documents/search?' + qs, HD_BASE + '/', tmo).then(parseHits);
+  const baseP = hdResolveBase().catch(() => HD_BASE).then(base =>
+    hdText(String(base || HD_BASE).replace(/\/+$/, '') + '/search.php?type=post&' + qs + '&limit=' + (limit || 15), String(base || HD_BASE).replace(/\/+$/, '') + '/', tmo)).then(parseHits);
   try {
-    return await Promise.any(urls.map(async it => {
-      const r = await hdText(it.u, it.ref, tmo);
-      if (r && r.st >= 200 && r.st < 300 && r.t) {
-        const j = JSON.parse(String(r.t));
-        if (j && Array.isArray(j.hits)) return j.hits.map(x => x.document || x);
-      }
-      throw new Error('hd-search-miss');
-    }));
+    return await Promise.any([pingoraP, baseP]);
   } catch (_) {}
   return [];
 }
@@ -17679,7 +17695,7 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
        (৪৫সে) পরে ওই পাথে **নীরব bg-হারভেস্ট** ⇒ উষ্ণ-ক্যাশ থেকে কার্ড এসে আমাদের ক্যাশে যোগ হয়
        (monotonic) ⇒ ইউজারের রিফ্রেশে সেগুলো দেখা যায়। */
     try {
-      const SLOW = ['rt', 'mlb', 'mls', 'hm', 'vsp', 'mm', 'cj']; // ★ v1.34.442: mm/cjও tap1-শূন্য হলে +১৫সে bg-harvest
+      const SLOW = ['rt', 'mlb', 'mls', 'hm', 'vsp', 'mm', 'cj', 'hd']; // ★ v1.34.442: mm/cjও tap1-শূন্য হলে +১৫সে bg-harvest; ★ v1.34.446: hdও (cold search-miss ট্যাপ১-শূন্য → stash backfill)
       const _slowMiss = live.some((x2, i2) => SLOW.indexOf(x2.key) >= 0 && (!outs[i2] || !outs[i2].length));
       if (VRC_TTL > 0 && _slowMiss && SKEY && typeof SLOW_RETRY !== 'undefined') {
         const _srKey = (cfg && cfg.__reqUrl) ? String(cfg.__reqUrl) : ('/stream/' + String(SKEY).replace(/^\/?(stream\/)?/, ''));

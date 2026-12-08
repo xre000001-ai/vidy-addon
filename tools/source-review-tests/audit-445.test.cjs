@@ -9,7 +9,8 @@ const serverSrc = fs.readFileSync(path.join(__dirname, '../../server.js'), 'utf8
 const pkgJson = JSON.parse(fs.readFileSync(path.join(__dirname, '../../package.json'), 'utf8'));
 
 test('445 version pin', () => {
-  assert.equal(pkgJson.version, '1.34.445');
+  // version-agnostic (v1.34.446): every bump re-pins package.json + server VERSION together
+  assert.match(pkgJson.version, /^1\.34\.\d+$/);
   assert.ok(serverSrc.includes(`const VERSION = '${pkgJson.version}';`));
 });
 
