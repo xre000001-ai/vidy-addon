@@ -17,6 +17,20 @@ function pixelDownloadPage(body,base){
  }
  return '';
 }
+function r2Page(body,base){
+ for(const m of String(body||'').matchAll(/(?:href|data-url)\s*=\s*["']([^"']+)["']|(\/file\/r2\/[A-Za-z0-9]+(?:\?[^"'\s<>]+)?)/gi)) {
+  const raw=(m[1]||m[2]||'').replace(/&amp;/g,'&');
+  const u=safePage(raw,base); if(u && /\/file\/r2\/[A-Za-z0-9]+(?:\?|$)/i.test(u))return u;
+ }
+ return '';
+}
+function r2DownloadPage(body,base){
+ for(const m of String(body||'').matchAll(/(?:href|data-url)\s*=\s*["']([^"']+)["']|(\/file\/r2\/[A-Za-z0-9]+\/download(?:\?[^"'\s<>]+)?)/gi)) {
+  const raw=(m[1]||m[2]||'').replace(/&amp;/g,'&');
+  const u=safePage(raw,base); if(u && /\/file\/r2\/[A-Za-z0-9]+\/download(?:\?|$)/i.test(u))return u;
+ }
+ return '';
+}
 function parseTitleMeta(title){
  const t=String(title||'').replace(/&amp;/g,'&').replace(/\s*\|\s*GDxFiles\.Com.*$/i,'').trim();
  const q=(/\b(2160|1080|720|480)p\b/i.exec(t)||[])[1] || (/\b4k\b/i.test(t)?'2160':'0');
@@ -31,7 +45,7 @@ function watchPage(body,base){
 }
 function video(body){
  const m=/\b(?:const|let|var)\s+(?:videoUrl|SRC)\s*=\s*("(?:\\.|[^"\\])*")/.exec(String(body||''));
- if(!m)return '';try {const u=new URL(JSON.parse(m[1]));if(u.protocol!=='https:' || !/^[a-z0-9]+\.r2\.cloudflarestorage\.com$/i.test(u.hostname))return '';return u.href}catch(_){return ''}
+ if(!m)return '';try {const u=new URL(JSON.parse(m[1]));if(u.protocol!=='https:' || !/^[a-z0-9.-]+\.(?:r2\.cloudflarestorage\.com|r2\.dev)$/i.test(u.hostname))return '';return u.href}catch(_){return ''}
 }
 async function resolve(link,get,ms){
  const page=safePage(link);if(!page)return null;
@@ -45,7 +59,7 @@ async function resolve(link,get,ms){
 async function resolveAll(link,get,ms,curlHead,onEach){
  const page=safePage(link);if(!page)return [];
  const t0=Date.now(),budget=Math.max(3000,ms||6000);
- const a=await get(page,{ms:Math.min(budget,4000),accept:(body,url)=>!!(watchPage(body,url||page)||pixelPage(body,url||page))});
+ const a=await get(page,{ms:Math.min(budget,4000),accept:(body,url)=>!!(watchPage(body,url||page)||pixelPage(body,url||page)||r2Page(body,url||page))});
  const bodyA=String(a&&a.body||''), urlA=(a&&a.url)||page;
  const metaTitle=(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(bodyA)||[])[1]||'';
  const meta=parseTitleMeta(metaTitle);
@@ -74,6 +88,21 @@ async function resolveAll(link,get,ms,curlHead,onEach){
    return emit({ok:true,direct:api,srv:'gdx·pixeldrain',size:0,ct:'',...meta});
   })());
  }
+ const r2p=r2Page(bodyA,urlA);
+ if(r2p && typeof curlHead==='function'){
+  tasks.push((async()=>{
+   const r1=await get(r2p,{ms:Math.max(1500,Math.min(3500,budget-(Date.now()-t0))),referer:page,accept:body=>!!r2DownloadPage(body,r2p)});
+   const dl=r2DownloadPage(r1&&r1.body,(r1&&r1.url)||r2p) || r2p.replace(/\/file\/r2\/([A-Za-z0-9]+)/i,'/file/r2/$1/download');
+   const loc=await curlHead(dl,r2p,Math.max(1500,Math.min(3500,budget-(Date.now()-t0))));
+   let okLoc='';
+   try{const lu=new URL(String(loc||''));if(lu.protocol==='https:' && /(?:r2\.cloudflarestorage\.com|r2\.dev|fsldownload\.[a-z.]+|fsl\.[a-z0-9.-]+|workers\.dev)$/i.test(lu.hostname))okLoc=lu.href;}catch(_){}
+   if(!okLoc)return null;
+   let fn='';try{fn=decodeURIComponent(new URL(okLoc).pathname.split('/').pop()||'')}catch(_){}
+   const pm=parseTitleMeta((/\.(?:mkv|mp4|avi|webm)$/i.test(fn)?fn:'')||meta.filename);
+   if(!pm.filename)return null;
+   return emit({ok:true,direct:okLoc,srv:'gdx·r2',size:0,ct:'',unverified:true,...pm});
+  })());
+ }
  return (await Promise.all(tasks)).filter(Boolean);
 }
-module.exports={safePage,watchPage,video,resolve,resolveAll};
+module.exports={safePage,watchPage,r2Page,video,resolve,resolveAll};

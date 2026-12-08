@@ -44,7 +44,7 @@ function filterSavQuality(sav){
  const out=[];
  for(const grp of groups.values()){
   const unk=grp.filter(x=>!(Number(x.q)||0)).slice(0,2);
-  const hi=grp.filter(x=>{const q=Number(x.q)||0;return q===2160||q===1080;});
+  const hi=grp.filter(x=>{const q=Number(x.q)||0;return q===2160||q===1080||q===720;});
   if(hi.length){for(const x of hi)out.push(x);for(const x of unk)out.push(x);}
   else{
    const labeled=grp.filter(x=>(Number(x.q)||0)>0);

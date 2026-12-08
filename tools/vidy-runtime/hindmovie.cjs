@@ -42,21 +42,35 @@ function poolSave(force) {
 }
 function ingestSeedPools() {
   const now = Date.now();
-  const addPx = (px, ms) => {
+  const candSet = new Set(_hmCands);
+  const addPx = (px, ms, cap) => {
     if (!px || !/^\d+\.\d+\.\d+\.\d+:\d+$/.test(px)) return;
-    if (!POOL.has(px)) POOL.set(px, { ok: 1, ms: ms || 2500, ts: now - 3600000, cap: {}, bad: {} });
-    if (!_hmCands.includes(px)) _hmCands.push(px);
+    if (!POOL.has(px)) POOL.set(px, { ok: 1, ms: ms || 2500, ts: now - 3600000, cap: cap ? { ...cap } : {}, bad: {} });
+    else if (cap) { const ex = POOL.get(px); ex.cap = Object.assign({}, cap, ex.cap || {}); }
+    if (!candSet.has(px) && _hmCands.length < 3000) { candSet.add(px); _hmCands.push(px); }
   };
   try {
     const vp = JSON.parse(fs.readFileSync(VIDY_POOL_FILE, 'utf8'));
-    const arr = Array.isArray(vp) ? vp : (Array.isArray(vp && vp.good) ? vp.good : []);
-    for (const x of arr.slice(0, 200)) addPx(typeof x === 'string' ? x : x && x.px, x && x.ms);
+    if (Array.isArray(vp)) {
+      for (const x of vp.slice(0, 200)) addPx(typeof x === 'string' ? x : x && x.px, x && x.ms);
+    } else if (vp && Array.isArray(vp.good)) {
+      for (const x of vp.good.slice(0, 200)) addPx(typeof x === 'string' ? x : x && x.px, x && x.ms);
+    } else if (vp && typeof vp === 'object') {
+      const entries = Object.entries(vp)
+        .filter(([, v]) => v && ((v.ok || 0) > 0 || (v.ms || 0) > 0) && !(v.ban > now))
+        .sort((a, b) => (a[1].ms || 99999) - (b[1].ms || 99999))
+        .slice(0, 200);
+      for (const [px, v] of entries) addPx(px, v.ms);
+    }
   } catch (_) {}
   try {
     const sp = JSON.parse(fs.readFileSync(SRC_POOL_FILE, 'utf8'));
-    for (const k of ['hm', 'hs', 'hc']) {
+    for (const k of ['hm', 'hs', 'hc', 'm4u', 'hd', 'mls', 'mlb']) {
       for (const [px, rec] of Object.entries((sp && sp[k]) || {})) {
-        if (rec && rec.ok > 0) addPx(px, rec.ms);
+        if (rec && ((rec.ok || 0) > 0 || (rec.ts || 0) > 0 || (rec.ms || 0) > 0)) {
+          const cap = k === 'hm' && (now - (rec.ts || 0) < 2 * 86400000) ? { site: true } : undefined;
+          addPx(px, rec.ms, cap);
+        }
       }
     }
   } catch (_) {}

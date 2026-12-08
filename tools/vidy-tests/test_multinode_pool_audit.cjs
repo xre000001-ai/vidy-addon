@@ -124,7 +124,7 @@ function sliceBetween(startNeedle, endNeedle) {
         throw new Error('unexpected require ' + p);
       },
       Date, Math, Set, Map, Number, String, Object, Promise, Error,
-      setTimeout: (fn, ms) => { activeTimers++; const id = setTimeout(() => { activeTimers = Math.max(0, activeTimers - 1); fn(); }, ms); return id; },
+      setTimeout: (fn, ms) => { activeTimers++; const id = setTimeout(() => { activeTimers = Math.max(0, activeTimers - 1); fn(); }, ms); id.unref = () => id; return id; }, // v1.34.440: server sleepCancel unrefs hedge sleeps — in this isolated VM that would drain the loop and exit 0 before later blocks run; keep them ref'd here only
       clearTimeout: id => { clearTimeout(id); },
       vsrvKey: o => o.srv,
       vsrvOpen: () => false,
@@ -235,6 +235,11 @@ function sliceBetween(startNeedle, endNeedle) {
       pbad: () => {},
       vpxBurn: () => {},
       snBan: () => {},
+      ppath: () => ({}), // v1.34.440: apiGetTRaw success path calls ppath (defined outside the slice)
+      __dirname: path.join(__dirname, '..', '..'), // v1.34.440: top-level SPOOL_FILE const needs require('path')+__dirname
+      require: p => { if (p === 'path') return require('path'); throw new Error('unexpected require ' + p); },
+      setTimeout: () => ({ unref() { } }), // v1.34.440: slice top-level spool bootstrap must not fire in the VM
+      setInterval: () => ({ unref() { } }), // v1.34.440: pxsWarmTimer + SRC_PROBE interval are eval'd but never fired here
     };
     vm.runInNewContext(code, ctx);
 
@@ -392,7 +397,8 @@ function sliceBetween(startNeedle, endNeedle) {
     const vhMint = new Map([[target, { px: '1.2.3.4:8080', ts: Date.now() - 5000, ctx: { srv: 'miami', tmdbId: '278' }, q: '1080p' }]]);
     const vCtx = {
       Buffer, Date, Math, Map, Promise, String, Number, process: { env: { VHRMDELAY: '120' } },
-      setTimeout, clearTimeout,
+      setTimeout: (fn, ms, ...a) => { const id = setTimeout(fn, ms, ...a); if (id && id.unref) id.unref(); return id; }, // v1.34.440: vhServe's internal 4-9s playlist-race timers must not pin the test process after assertions finish
+      clearTimeout,
       originOf: () => 'https://addon.example',
       VH_C: new Map(), VH_TTL: 120000, VH_MINT: vhMint, VH_PRE: new Map(), VH_FAIL: new Map(),
       VHG: { sib: 0, remintOk: 0, remintNo: 0, serveOk: 0, serveFail: 0 },

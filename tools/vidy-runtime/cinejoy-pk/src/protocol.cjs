@@ -32,7 +32,7 @@ async function resolve(session,server,input,{signal}={}){
  const response=await session.get('https://api2.wing.st/g',{method:'POST',body:Buffer.from(sealed.body),headers:{'content-type':'text/plain;charset=UTF-8'},signal,maxBytes:512*1024,expectedStatus:[200]});
  let result;try{result=await c.open(new Uint8Array(response.body),sealed);}catch(e){throw new PKError('DECRYPT_RESPONSE','Public protocol response could not be decrypted; WASM may need a reviewed refresh',{cause:e});}
  if(!result||typeof result.status!=='number')throw new PKError('BAD_RESPONSE','Invalid decrypted response envelope');
- if(result.status!==200)throw new PKError('HTTP_'+result.status,'Source returned status '+result.status,{status:result.status});
+ if(result.status!==200)throw new PKError('HTTP_'+result.status,'Source returned status '+result.status,{status:result.status,sourceStatus:result.status});
  const streams=result.data?.stream;
  if(!Array.isArray(streams)||!streams.some(s=>s?.type==='hls'&&typeof s.playlist==='string'&&s.playlist.startsWith('https://')))throw new PKError('NO_STREAM','Source returned no HLS stream',{status:404});
  return {server,sample:sample.key,streams:streams.filter(s=>s?.type==='hls'),apiMs:Date.now()-began,proxyId:session.id,sourceResult:result};
