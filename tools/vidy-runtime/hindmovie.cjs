@@ -585,8 +585,16 @@ function create(options = {}) {
         // A transient cold-site failure is not a conclusive empty title. Use
         // otherwise-unused room for ONE retry, inside the SAME route deadline.
         // A successful empty search is final and causes no additional traffic.
-        if (!posts.length && posts.$pend && !controller.signal.aborted && left() > 100) {
-          stat.searchAttempts++; posts = await search(title, Math.min(3500, left()));
+        // v1.34.446: the retry must never eat the cold chain's floor. Measured
+        // tap1 pattern: two full 3500ms search timeouts (~7.7s) left ~1s for
+        // post/embed/file work → 0 cards and no useful retry. Now the retry only
+        // runs when BOTH the retry and ≥min(4500, 55% of budget) of chain work
+        // still fit; otherwise return $pend at once and let the route's
+        // SLOWRETRY bg harvest re-run with a full window.
+        const chainFloor = Math.min(4500, Math.floor(budget * 0.55));
+        if (!posts.length && posts.$pend && !controller.signal.aborted && left() - chainFloor > 200) {
+          stat.searchAttempts++;
+          posts = await search(title, Math.min(3500, left() - chainFloor));
         }
         if (posts.$pend) unresolved = true;
         stat.posts = posts.length; stat.searchMs = Date.now() - t0;
