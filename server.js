@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.455';
+const VERSION = '1.34.456';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -261,16 +261,24 @@ function warmBases() {
 }
 let MMR_ACTIVE_UNTIL = 0; // v1.15.98: MM-স্ট্রিমিং চলাকালীন পটভূমির ভারী প্রক্সি-ওয়েভ ও এনরিচ স্থগিত রাখার টাইমস্ট্যাম্প
 let _probePoolBusy = false;
+let _probeResume = false;
+function probePoolResume(ms) { // ★ v1.34.456: ব্যস্ততায়-বাধা সুইপ/গেট নিজেই ফিরবে — ৫মিন-ইন্টারভ্যাল একাধারে স্ট্রিম-চলাকালে ঘোরতেই পারত না ⇒ LASTOK পুরনো হয়ে কাটা পড়ত
+  if (_probeResume) return;
+  _probeResume = true;
+  setTimeout(() => { _probeResume = false; try { probePool().catch(() => { }); } catch (e) { } }, ms).unref?.();
+}
 async function probePool() {
-  if (_probePoolBusy || !POOL.length || Date.now() < MMR_ACTIVE_UNTIL || INFLIGHT_STREAM > 0 || !loopOk()) return;
+  if (_probePoolBusy || !POOL.length) return;
+  if (Date.now() < MMR_ACTIVE_UNTIL || INFLIGHT_STREAM > 0 || !loopOk()) { probePoolResume(60000); return; }
   _probePoolBusy = true;
+  let interrupted = false;
   try {
     const now = Date.now();
     const snap = POOL.slice();
     const todo = snap.filter(c => now - (PX_LASTOK.get(c.px) || 0) > 180000);
     if (!todo.length) return;
     for (let i = 0; i < todo.length; i += 20) {
-      if (Date.now() < MMR_ACTIVE_UNTIL || INFLIGHT_STREAM > 0 || !loopOk()) break;
+      if (Date.now() < MMR_ACTIVE_UNTIL || INFLIGHT_STREAM > 0 || !loopOk()) { interrupted = true; break; }
       await Promise.all(todo.slice(i, i + 20).map(c => {
         const t0 = Date.now();
         return proxiedGet(c.px, PX_PROBE_URL, 4000).then(() => {
@@ -281,13 +289,18 @@ async function probePool() {
     }
     prunePool(snap);
   } finally { _probePoolBusy = false; }
+  if (interrupted) probePoolResume(30000); // ★ v1.34.456: স্ট্রিম-এ-ছিন্ন সুইপ ফাঁক-জানায় শেষ হবে
 }
 function prunePool(snap) {
-  const good = snap.filter(c => { const h = PX_RUN.get(c.px); return !h || h.ok > 0 || h.fail < 3; });
-  const alive = good.length >= 3 ? good : snap; // সব-মরলে-তালিকা-ধরে-রাখো (রিবুটে-আবার-চেষ্টা)
-  POOL.length = 0;
-  for (const c of alive) POOL.push(c);
-  if (DBG) console.error('[pool] probe: ' + alive.length + '/' + snap.length + ' জীবিত');
+  // ★ v1.34.456: স্ন্যাপ-রিবিল্ড বাদ — স্ন্যাপ-পরের enrich-এর নতুন-জমাটা মুছে যেত এবং wave-এ-কাটা-প্রবেশ ফিরে আসত (জমা-হারানোর মূল-রেস)।
+  // এখন: শুধু মরা-সদস্য splice; current POOL-এর বাকি সব (নতুন-সহ) অক্ষত।
+  const dead = snap.filter(c => { const h = PX_RUN.get(c.px); return h && h.ok === 0 && h.fail >= 3; });
+  const goodN = snap.length - dead.length;
+  if (goodN >= 3 && dead.length) { // সব-মরলে-তালিকা-ধরে-রাখো (রিবুটে-আবার-চেষ্টা)
+    const dset = new Set(dead.map(c => c.px));
+    for (let i = POOL.length - 1; i >= 0; i--) if (dset.has(POOL[i].px)) POOL.splice(i, 1);
+  }
+  if (DBG) console.error('[pool] probe: dead=' + dead.length + '/' + snap.length + ' pool=' + POOL.length);
 }
 // v1.15.16 রেজলভার-স্থাপত্য (ইউজার: 'vidy-ও resolver-এর-মতো কঠোর, ২৪ঘণ্টা জাগ্রত'):
 // প্রতি-৮সে-য় ৮৪টা সবচেয়ে-পুরনো-প্রমাণ (v1.15.68: ২×-স্কেল); প্রমাণ-সিঁড়ি: vidy.st-নিজেই খোলা=পূর্ণ (রেজলভার _TARGETS-প্যারিটি);
@@ -331,8 +344,10 @@ async function pxCheckerWave() {
     })));
     const t2 = Date.now();
     let cut = 0;
-    for (let i = POOL.length - 1; i >= 0 && POOL.length > 120; i--) { // v1.34.64: floor 3x (40->120)
-      if (t2 - (PX_LASTOK.get(POOL[i].px) || t2) > 600000) { const g = POOL.splice(i, 1)[0]; PX_RUN.delete(g.px); PX_LASTOK.delete(g.px); PX_COOL.delete(g.px); PX_SITE.delete(g.px); PX_MISS.delete(g.px); cut++; }
+    if (INFLIGHT_STREAM === 0) { // ★ v1.34.456: স্ট্রিম-চলাকালে কাটা নয় — probePool রিফ্রেশ-স্টার্ভড অবস্থায় সুস্থ-প্রক্সিও ১০মিন-স্থিরতায় কাটা পড়ত (লোড-জমা-না-হওয়ার মূল-কারণ); স্ট্রিম-শেষে পরের ঢেউতেই কাটা ফিরে আসে
+      for (let i = POOL.length - 1; i >= 0 && POOL.length > 120; i--) { // v1.34.64: floor 3x (40->120)
+        if (t2 - (PX_LASTOK.get(POOL[i].px) || t2) > 600000) { const g = POOL.splice(i, 1)[0]; PX_RUN.delete(g.px); PX_LASTOK.delete(g.px); PX_COOL.delete(g.px); PX_SITE.delete(g.px); PX_MISS.delete(g.px); cut++; }
+      }
     }
     if (cut) { try { fs.promises.writeFile(POOL_FILE, JSON.stringify(POOL)).catch(() => {}); } catch (e) {} if (POOL.length < 150) setTimeout(enrichPool, 1500).unref(); }
     pxSiteSave(); // v1.34.65: bench-state disk-e rakho
@@ -2646,6 +2661,7 @@ function vidyNodeOk(px, ms) {
   const e = VIDY_OK.get(px) || { ms: ms, ts: 0, fails: 0, ok: 0, att: 0, runAtt: 0 };
   e.ms = Math.min(ms, 6000); e.ts = Date.now(); e.fails = 0; e.ok = (e.ok || 0) + 1; e.att = (e.att || 0) + 1; e.runAtt = (e.runAtt || 0) + 1; e.lastMsg = '';
   VIDY_OK.set(px, e);
+  PX_LASTOK.set(px, Date.now()); // ★ v1.34.456: vidy-প্রমাণিত=সবচেয়ে জীবিত প্রক্সি — জেনেরিক ১০মিন-কাটা থেকে রক্ষা (লোড-চলাকালে probePool ঘোরা-বন্ধ, wave VYEXCL-এ LASTOK স্পর্শ করে না ⇒ সেরা-নোডও কাটা পড়ত)
 }
 function vidyNodeFault(msg) { const m = String(msg || ''); return !/quota|rate_limited|http_429|abandoned|gate-full|sock-gate|http_5\d\d/.test(m); } // upstream 5xx / 429 cooldown / race cut / local gate = not this node's fault
 function vidyNodeBad(px, msg) {
