@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.448';
+const VERSION = '1.34.449';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -1019,7 +1019,9 @@ const PX_LOCAL = (() => {
 })();
 let _training = false, _lastEnrich = 0;
 async function enrichPool() {
-  if (_training || process.env.PX_ENRICH === '0' || !POOL.length || Date.now() < MMR_ACTIVE_UNTIL || INFLIGHT_STREAM > 0 || !loopOk()) return;
+  if (_training || process.env.PX_ENRICH === '0' || Date.now() < MMR_ACTIVE_UNTIL || INFLIGHT_STREAM > 0 || !loopOk()) return;
+  // v1.34.449: `!POOL.length` গেট বাদ — পুল-ফাইল হারালে/পড়া না-গেলে boot-এ POOL=[] থাকে,
+  //   তখন enrich নিজে থেকেই ভরতি করবে (have=empty-safe)। আগে এই গেটে খালি পুল চিরতরে খালি থাকত।
   if (process.uptime() < Number(process.env.PXBOOT || 45)) return; // boot settle guard (runs after initial pool checks settle)
   const _benchN = POOL.filter(c => PX_SITE.has(c.px)).length;   // ★ v1.34.441: বেঞ্চ-কম হলে দ্রুত সংগ্রহ
   const _gap = (POOL.length < 150) ? Number(process.env.PXGAP || 60000)
@@ -2780,10 +2782,17 @@ const VY_REFILL = require('./tools/vidy-runtime/active_refill.cjs').create({
     finally { if (slot) vyFree(); vpxFree(px); }
   }
 });
+let _vyKeepLog = 0; // v1.34.449: vyReady<80 হলে ৫মিনিট-পরপর কিপার-লগ (bench-এর [pxbench-keeper]-এর মতো; আগে _health ছাড়া কেউ জানত না)
 setTimeout(() => {
   VY_REFILL.tick().catch(() => {});
   setInterval(() => {
-    if (vidyReadyCount() < Number(process.env.VYTARGET || 80) && !(INFLIGHT_STREAM > 0 && vidyReadyCount() >= 20)) VY_REFILL.tick().catch(() => {});
+    const _ready = vidyReadyCount(), _tgt = Number(process.env.VYTARGET || 80);
+    if (_ready < _tgt && !(INFLIGHT_STREAM > 0 && _ready >= 20)) VY_REFILL.tick().catch(() => {});
+    if (_ready < _tgt && Date.now() - _vyKeepLog >= 300000) {
+      _vyKeepLog = Date.now();
+      const st = VY_REFILL.stats();
+      console.log('[vy-keeper] ready=' + _ready + ' < ' + _tgt + ' lastWhy=' + ((st && st.lastWhy) || 'n/a') + ' inflight=' + (st && st.inflight));
+    }
   }, Number(process.env.VYREFILLMS || 10000)).unref?.();
 }, Number(process.env.VYREFILLBOOT || 12000)).unref?.();
 // ===== v1.18.0 (ইউজার: "vidy etoh rate limit … giant server Miami, Boise, Atlanta, also phoenix") =====
