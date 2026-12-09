@@ -26,16 +26,16 @@ test('446 hm: a slow failed search never starves the chain — no retry without 
   let searches = 0;
   const hm = require('../vidy-runtime/hindmovie.cjs');
   const h = hm.create({ get: async url => {
-    if (url.includes('/wp-json/wp/v2/search') || url.includes('/?s=')) { searches++; await wait(1500); return { st: 0, t: '' }; }
+    if (url.includes('/wp-json/wp/v2/search') || url.includes('/?s=')) { searches++; await wait(200); return { st: 0, t: '' }; }
     return { st: 200, t: '' };
   } });
   const began = Date.now();
-  const out = await h.cards('Example', 'movie', 0, 0, null, 2000, { imdb: 'tt1234567' });
+  const out = await h.cards('Example', 'movie', 0, 0, null, 600, { imdb: 'tt1234567' });
   const el = Date.now() - began;
   assert.equal(out.length, 0);
   assert.equal(out.$pend, true, 'slow miss stays pending for the bg harvest');
-  assert.equal(searches, 2, 'exactly one attempt — a second 1500ms wait would eat the chain floor');
-  assert.ok(el >= 1400 && el < 2000, 'returns at first-attempt end inside the budget, got ' + el + 'ms');
+  assert.equal(searches, 2, 'exactly one attempt — a second wait would eat the chain floor');
+  assert.ok(el >= 180 && el < 600, 'returns at first-attempt end inside the budget, got ' + el + 'ms');
 });
 
 test('446 hm: a fast failed search still gets its one bounded retry when the floor fits', async () => {
@@ -70,14 +70,14 @@ test('446 hmStreams: bg deadline 0 keeps the full cards budget (no 500ms starvat
 test('446 hmPFor: hanging tmdb metadata is bounded by the hm window, extraction never starts', async () => {
   const a = serverSrc.indexOf('function hmForegroundWindow('), b = serverSrc.indexOf('async function hmPool(', a);
   assert.ok(a >= 0 && b > a, 'hmPFor slice');
-  const ctx = { process: { env: { HM_WINDOW_MS: '300' } }, console, Date, Math, Number, String, Array, Promise, setTimeout, clearTimeout,
+  const ctx = { process: { env: { HM_WINDOW_MS: '150' } }, console, Date, Math, Number, String, Array, Promise, setTimeout, clearTimeout,
     originOf: () => 'https://addon.example', suggName: async () => 'Example',
     hmStreams: () => { throw new Error('expired/hanging metadata must not start extraction'); } };
   vm.runInNewContext(serverSrc.slice(a, b) + ';globalThis.build = hmPFor;', ctx);
   const began = Date.now();
   const out = await ctx.build('movie', '155', 0, 0, {}, { hm: 1 }, began, new Promise(() => {}));
   assert.ok(Array.isArray(out) && out.length === 0, 'empty array from the vm realm');
-  assert.ok(Date.now() - began < 1500, 'hmRace resolves at the window, got ' + (Date.now() - began) + 'ms');
+  assert.ok(Date.now() - began < 900, 'hmRace resolves at the window, got ' + (Date.now() - began) + 'ms');
 });
 
 test('446 SLOW list now includes hd (mm/cj/hm pattern: tap1-zero → +15s bg harvest)', () => {
@@ -124,6 +124,6 @@ test('446 budget pins unchanged: hm 9200/9300, ddl 9900, HDB 9700, SDL 11400, SC
   assert.ok(serverSrc.includes('const SDL_MS = Number(process.env.SDL || 11400)'), 'SDL 11400');
   assert.ok(serverSrc.includes('Number(process.env.SCUT || 9300)'), 'SCUT 9300');
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '../../package.json'), 'utf8'));
-  assert.equal(pkg.version, '1.34.446');
+  assert.match(pkg.version, /^1\.34\.\d+$/, 'version-agnostic 1.34.x pin (no per-release churn)');
   assert.ok(serverSrc.includes("const VERSION = '" + pkg.version + "'"), 'server VERSION matches package.json');
 });

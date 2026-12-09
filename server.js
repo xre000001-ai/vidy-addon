@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.446';
+const VERSION = '1.34.450';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -1019,7 +1019,9 @@ const PX_LOCAL = (() => {
 })();
 let _training = false, _lastEnrich = 0;
 async function enrichPool() {
-  if (_training || process.env.PX_ENRICH === '0' || !POOL.length || Date.now() < MMR_ACTIVE_UNTIL || INFLIGHT_STREAM > 0 || !loopOk()) return;
+  if (_training || process.env.PX_ENRICH === '0' || Date.now() < MMR_ACTIVE_UNTIL || INFLIGHT_STREAM > 0 || !loopOk()) return;
+  // v1.34.450: `!POOL.length` গেট বাদ — পুল-ফাইল হারালে/পড়া না-গেলে boot-এ POOL=[] থাকে,
+  //   তখন enrich নিজে থেকেই ভরতি করবে (have=empty-safe)। আগে এই গেটে খালি পুল চিরতরে খালি থাকত।
   if (process.uptime() < Number(process.env.PXBOOT || 45)) return; // boot settle guard (runs after initial pool checks settle)
   const _benchN = POOL.filter(c => PX_SITE.has(c.px)).length;   // ★ v1.34.441: বেঞ্চ-কম হলে দ্রুত সংগ্রহ
   const _gap = (POOL.length < 150) ? Number(process.env.PXGAP || 60000)
@@ -2780,10 +2782,17 @@ const VY_REFILL = require('./tools/vidy-runtime/active_refill.cjs').create({
     finally { if (slot) vyFree(); vpxFree(px); }
   }
 });
+let _vyKeepLog = 0; // v1.34.450: vyReady<80 হলে ৫মিনিট-পরপর কিপার-লগ (bench-এর [pxbench-keeper]-এর মতো; আগে _health ছাড়া কেউ জানত না)
 setTimeout(() => {
   VY_REFILL.tick().catch(() => {});
   setInterval(() => {
-    if (vidyReadyCount() < Number(process.env.VYTARGET || 80) && !(INFLIGHT_STREAM > 0 && vidyReadyCount() >= 20)) VY_REFILL.tick().catch(() => {});
+    const _ready = vidyReadyCount(), _tgt = Number(process.env.VYTARGET || 80);
+    if (_ready < _tgt && !(INFLIGHT_STREAM > 0 && _ready >= 20)) VY_REFILL.tick().catch(() => {});
+    if (_ready < _tgt && Date.now() - _vyKeepLog >= 300000) {
+      _vyKeepLog = Date.now();
+      const st = VY_REFILL.stats();
+      console.log('[vy-keeper] ready=' + _ready + ' < ' + _tgt + ' lastWhy=' + ((st && st.lastWhy) || 'n/a') + ' inflight=' + (st && st.inflight));
+    }
   }, Number(process.env.VYREFILLMS || 10000)).unref?.();
 }, Number(process.env.VYREFILLBOOT || 12000)).unref?.();
 // ===== v1.18.0 (ইউজার: "vidy etoh rate limit … giant server Miami, Boise, Atlanta, also phoenix") =====
@@ -3469,36 +3478,8 @@ function nameForTmdb(tmdbId, type) {
 }
 
 // ---------- seed (direct-first → 429-এ pool-race) ----------
-let seedCache = { key: null, seed: null, via: 'direct', px: null, ts: 0 };
-let seedInflight = null; // প্যারালাল-জোড়ায়-এক-ই-সিড-কল-শেয়ার-হোক
-function getSeed(tmdbId, force) {
-  if (!force && seedCache.seed && seedCache.key === tmdbId && (Date.now() - seedCache.ts) < 45000) { // বিংগে-বান্ধব — সিড-পুনর্ব্যবহার
-    return Promise.resolve(seedCache);
-  }
-  if (!force && seedInflight && seedInflight.key === tmdbId && (Date.now() - seedInflight.ts) < 8000) return seedInflight.p;
-  const url = API + '/seed?mediaId=' + tmdbId;
-  const p = (async () => {
-    // v1.15.7 (ইউজার-নির্দেশ, MovieBox-মডেল): টোকেন/সিড **পুল-থেকেই** — sticky-px-এ-পরের-সব-পথ-কল-ও-পুলে;
-    // প্লে-সবসময়-ইউজারের-নিজ-IP-তে। পুল-শূন্য/সর্বমৃত-হলে-শেষ-ভরসা direct (কখনো-ভাঙবে-না)
-    try {
-      const w = await racePool(url, 5, 9000);
-      const j = JSON.parse(w.body);
-      if (!j.seed) throw new Error('seed-empty-proxy');
-      seedCache = { key: tmdbId, seed: j.seed, via: 'proxy', px: w.px, ts: Date.now() };
-      return seedCache;
-    } catch (e) {
-      const b = await directGet(url, 6000);
-      const j = JSON.parse(b);
-      if (!j.seed) throw Object.assign(new Error('seed-empty'), { code: 429 });
-      seedCache = { key: tmdbId, seed: j.seed, via: 'direct', px: null, ts: Date.now() };
-      return seedCache;
-    }
-  })();
-  seedInflight = { key: tmdbId, p, ts: Date.now() };
-  return p;
-}
 // v1.15.5 রাউন্ড-২ (ইউজার: সব-সোর্স-পুল-না-হলে-IP-flag-ঝুঁকি): সুখপথে-direct (শূন্য-দেরি); ৪২৯/৪০৩/৫xx/নেট-ত্রুটিতে-
-// পুল-রেস-ফলব্যাক — getSeed-এর-প্রমাণিত-মডেল-মেটাডেটা-API-তেও (TMDB/Cinemeta/IMDb-suggestion এক-IP-ঘন-ব্যবহারে-throttle-করত-পারে)
+// পুল-রেস-ফলব্যাক — মেটাডেটা-API-তেও (TMDB/Cinemeta/IMDb-suggestion এক-IP-ঘন-ব্যবহারে-throttle-করত-পারে)
 function pooledGet(url, timeoutMs, n) {
   return directGet(url, timeoutMs).catch(e => {
     const c2 = String((e && (e.code || e.message)) || '');
@@ -6344,7 +6325,7 @@ async function twrStreams(base, tag, title, type, s, e, pre) {
   const tCore = showCore(tRaw); // v1.15.4: যেকোনো-আকৃতি → ক্যানোনিকাল-শো-নাম — সন্ধান/সিজন-ভ্যারিয়েন্ট/alt/গেট/ক্যাশ-সব-কোরে-চলে; কার্ড-লেখা-ইউজারের-মূল-নামে-ই
   // v1.15.8: কোনো-twr-ক্যাশ-নেই — প্রতি-ট্যাপ-রেজলভারে-তাজা-কোয়েরি (মিস-কখনো-পিন-হয়-না); prewarm-রেজলভার-উষ্ণ-রাখে-বলে-গতি-সুরক্ষিত
   const t3 = Date.now();
-  // w1 already queries tCore directly on tap-1; avoid duplicate concurrent rtWarm /find calls eating TWR_INFLIGHT.
+  // w1 already queries tCore directly on tap-1; avoid a duplicate concurrent /find eating TWR_INFLIGHT.
   const dRaw = deacc(tRaw); // v1.15.80-wip: অ্যাকসেন্টহীন-ভ্যারিয়েন্ট-প্রথম ('Pokémon'→'Pokemon' — সাইট-সার্চ-অ্যাকসেন্টে-MQ/PD-কার্ড-হারায়, প্রমাণিত)
   const tries = dRaw.toLowerCase() !== tRaw.toLowerCase() ? [dRaw, tCore] : [tCore]; // v1.15.4: ক্যানোনিকাল-পরের (খাঁটি-নামে-কোর===মূল — আচরণ-অপরিবর্তিত)
   if (tCore.toLowerCase() !== tRaw.toLowerCase()) tries.push(tRaw); // বিকৃত-আকৃতি-হলে-মূলটাও-১ম-ঢেউয়ে-সমান্তরালে
@@ -6685,28 +6666,6 @@ function rtJPut(u, b) {
   const k = String(u || '').replace(/([?&])_=\d+&?/, '$1').replace(/[?&]$/, '');
   if (RT_JC.size > 400) _shrink(RT_JC, 0.5);
   RT_JC.set(k, { ts: Date.now(), b: b });
-}
-const RTW_TS = new Map();   // 'tag|title|s|e' → শেষ প্রি-ওয়ার্ম
-function rtWarm(base, tag, title, type, s, e) {
-  try {
-    const k = tag + '|' + String(title || '').toLowerCase() + '|' + (type === 'series' ? ((s || 1) + 'x' + (e || 1)) : 'm');
-    const now = Date.now();
-    if (now - (RTW_TS.get(k) || 0) < Number(process.env.RTWCOOL || 90000)) return;   // ৯০সে-এ একবারই
-    RTW_TS.set(k, now);
-    if (RTW_TS.size > 400) for (const [k2, t2] of RTW_TS) if (now - t2 > 300000) RTW_TS.delete(k2);
-    if (TWR_INFLIGHT.n >= Number(process.env.TWRINF || 16)) return;
-    TWR_INFLIGHT.n++;
-    const qs = new URLSearchParams({ source: tag, title: String(title || ''), _: String(now) });
-    if (type === 'series') { qs.set('season', String(s || 1)); qs.set('episode', String(e || 1)); }
-    /* ★★★ v1.34.175: আগে প্রি-ওয়ার্ম ২.৬সে-তে abort হতো ⇒ রেজলভারের স্ক্র্যাপ শেষই হতো না ⇒ ক্যাশেও
-       বসত না ⇒ পরের কল আবার কোল্ড (মাপা: abort করা কলের পরেও ২য় ঢেউ ১৩.৪সে নিয়েছে)। এখন ১৬সে —
-       স্ক্র্যাপ শেষ হয়ে **আমাদের JSON-ক্যাশে** ফল জমে ⇒ পরের ট্যাপে rt তাৎক্ষণিক। */
-    const _wu = base + '/find?' + qs.toString();
-    directGet(_wu, Number(process.env.RTWARMTO || 16000))
-      .then(b => { rtJPut(_wu, b); if (DBG) console.error('[rtwarm] ✓ জমা (' + String(b || '').length + 'B) "' + String(title).slice(0, 24) + '"'); })
-      .catch(() => { }).finally(() => { TWR_INFLIGHT.n--; });
-    if (DBG) console.error('[rtwarm] ' + tag + ' "' + String(title).slice(0, 28) + '" প্রি-ওয়ার্ম');
-  } catch (e) { }
 }
 async function twrFetch(base, tag, title, type, s, e, t3, tmoMs) { // ★ v1.34.25: ব্যর্থতা/ধীর-শূন্যে null ফেরে ( [] মানে খাঁটি-শূন্য )
   const _tf0 = Date.now();
@@ -17650,6 +17609,7 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
     ]);
     if (Array.isArray(cards) && cards.length) _liveCards = cards;
     try { diag('vidy', 'foreground n=' + (cards || []).length + ' elapsed=' + (Date.now() - t0) + 'ms'); } catch (_) {}
+    srcStatRec('vidy', (cards || []).length, (cfg && (cfg.__bg || cfg.__slow)) ? -1 : Date.now() - t0);   // ★ v1.34.450: vidy-ও srcstats-এ (calls/cards/streak0) — আগে শুধু diag-এ ছিল, /_srcstats-এ অদৃশ্য (avgMs≈0 ⇒ vOn=0 বা সাথে-সাথে ফাঁকা; দীর্ঘ ⇒ সেশন ব্যর্থ)
     if (DBG) console.error('[srcdbg] vidy-cards settled @' + (Date.now() - t0) + 'ms n=' + (cards || []).length);
     if (!live.length) { if (_watch) clearInterval(_watch); return cards; } // সব-বন্ধ → শূন্য-অপেক্ষা
     const el = Date.now() - t0;
@@ -17670,7 +17630,7 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
       }
     }
     const all = _mergeCards(cards, outs, true);
-    try { LAST_SRC = { ts: Date.now(), el: el, cards: all.length, src: live.map((x2, i2) => x2.key + ':' + (outs[i2] ? outs[i2].length : 'cut')) }; } catch (e) { }
+    try { LAST_SRC = { ts: Date.now(), el: el, cards: all.length, v: (cards || []).length, src: live.map((x2, i2) => x2.key + ':' + (outs[i2] ? outs[i2].length : 'cut')) }; } catch (e) { }   // ★ v1.34.450: v = vidy-কার্ড (শূন্য-হলে src সমষ্টির সাথে মেলানো যায়)
     _allOut = all;
     if (DBG) console.error('[srcdbg] RID=' + t0 + ' withSources el=' + el + 'ms uniLeft=' + uniLeft + 'ms → ' + all.length + ' কার্ড (partial=' + !!all.$partial + ') সোর্স=' + live.map((x2, i2) => x2.key + ':' + (outs[i2] ? outs[i2].length : 'কাটা')).join(','));
 
@@ -17695,7 +17655,7 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
        (৪৫সে) পরে ওই পাথে **নীরব bg-হারভেস্ট** ⇒ উষ্ণ-ক্যাশ থেকে কার্ড এসে আমাদের ক্যাশে যোগ হয়
        (monotonic) ⇒ ইউজারের রিফ্রেশে সেগুলো দেখা যায়। */
     try {
-      const SLOW = ['rt', 'mlb', 'mls', 'hm', 'vsp', 'mm', 'cj', 'hd']; // ★ v1.34.442: mm/cjও tap1-শূন্য হলে +১৫সে bg-harvest; ★ v1.34.446: hdও (cold search-miss ট্যাপ১-শূন্য → stash backfill)
+      const SLOW = ['rt', 'mlb', 'mls', 'hm', 'vsp', 'mm', 'cj', 'hd', 'tw']; // ★ v1.34.442: mm/cjও tap1-শূন্য হলে +১৫সে bg-harvest; ★ v1.34.446: hdও (cold search-miss ট্যাপ১-শূন্য → stash backfill); ★ v1.34.447: twও (tp-গেটেড মাঝেমধ্যে-শূন্য; neg-cache ১৫সে ≈ SLOWSTEP ২০সে-এর সাথে সামঞ্জস্য)
       const _slowMiss = live.some((x2, i2) => SLOW.indexOf(x2.key) >= 0 && (!outs[i2] || !outs[i2].length));
       if (VRC_TTL > 0 && _slowMiss && SKEY && typeof SLOW_RETRY !== 'undefined') {
         const _srKey = (cfg && cfg.__reqUrl) ? String(cfg.__reqUrl) : ('/stream/' + String(SKEY).replace(/^\/?(stream\/)?/, ''));
@@ -21911,10 +21871,16 @@ cards => { unifyCards(cards, { tmdbId: Number(m[1]), type: 'movie', s: 0, e: 0 }
       const hdP = !(cfg && cfg.hd === 0) ? (async () => {
         const imP = tmdbToImdb(String(m[1]), 'tv').catch(() => '');
         const nmP0 = tp.catch(() => '');
-        const im = await Promise.race([imP, nmP0.then(n => n ? new Promise(r => setTimeout(() => r(''), 450)) : '')]);
+        // v1.34.447 (ফুল-রিভিশন): মুভি-রুটের মতো ডাবল-রেস ছাড়া ছিল — পুরনো
+        // race([imP, name+450-or-''])-এ tp দ্রুত ব্যর্থ ('') হলে im তাৎক্ষণিক ''
+        // হয়ে যেত এবং দ্বিতীয় অপেক্ষা ছিল না ⇒ imP এখনো চলতে থাকলেও
+        // hdStreams('','') → তাৎক্ষণিক [] — সিরিজ-hd নিষ্ক্রিয়। এখন firstIm +
+        // ৯০০ms দ্বিতীয়-রেস (মুভি-সমতুল্য): imdb পেলে imdb-ইনডেক্স-সার্চ চলে।
+        const firstIm = await Promise.race([imP, nmP0.then(n => n ? new Promise(r => setTimeout(() => r(''), 350)) : '')]);
+        const im = firstIm || await Promise.race([imP, new Promise(r => setTimeout(() => r(''), 900))]);
         const nm0 = im ? await Promise.race([nmP0, new Promise(r => setTimeout(() => r(''), 250))]) : await nmP0;
         return hdStreams(im || '', nm0 || '', 'tv', Number(m[2] || 1), Number(m[3] || 1), originOf(req), (cfg && cfg.hdq && cfg.hdq.length ? Math.max.apply(null, cfg.hdq) : (cfg && cfg.hdr || 0)), ddlOptions(t0, cfg));
-      })().catch(() => []) : null; // v1.17.51: HDHub4u-সিরিজ
+      })().catch(() => []) : null; // v1.17.51 → v1.34.447: HDHub4u-সিরিজ (movie-parity double race)
       const bfP = BF_ENABLED && !(cfg && cfg.bf === 0) ? bfStreams(Number(m[1]), '', 'series', Number(m[2] || 1), Number(m[3] || 1), originOf(req), cfg && cfg.bfr || 0, '', cfg && cfg.bfexo === 0 ? 0 : 1).catch(() => []) : null; // BollyFlix
       const vspP = !(cfg && cfg.vsp === 0) ? vspStreams(Number(m[1]), 'tv', Number(m[2] || 1), Number(m[3] || 1), cfg && cfg.vspq || [], originOf(req)).catch(() => []) : null; // v1.15.71: Vidsrc
       const ottP = !(cfg && cfg.ott === 0) ? ottStreams(Number(m[1]), 'tv', Number(m[2] || 1), Number(m[3] || 1), cfg && cfg.ottq || []).catch(() => []) : null; // v1.15.72: AsianTV
