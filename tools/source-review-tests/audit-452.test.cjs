@@ -21,11 +21,12 @@ test('collection cadence: interval 300s + healthy gaps 150s/240s', () => {
   assert.ok(src.includes('PXGAP || 60000'), 'pool-floor tier unchanged (60s)');
 });
 
-test('collection volume: samples 1200/400, hungry <600, PXBMIN 120 everywhere', () => {
-  assert.ok(src.includes('PXSAMPLEBIG || 1200') && src.includes('PXSAMPLE || 400'), 'samples doubled');
-  assert.ok(src.includes('const _hungry = POOL.length < 600 || _benchN < Number(process.env.PXBMIN || 120);'), 'hungry threshold 600');
-  const n = (src.match(/PXBMIN \|\| 120/g) || []).length;
-  assert.equal(n, 4, 'PXBMIN default 120 at keeper-cond + keeper-log + gap + hungry, got ' + n);
+test('collection volume: samples 1200/1200, hungry <600, PXBMIN 720 everywhere (v1.34.458 stable-415 restore)', () => {
+  assert.ok(src.includes('PXSAMPLEBIG || 1200') && src.includes('PXSAMPLE || 1200'), 'samples 1200 both tiers (458: stable-415)');
+  assert.ok(src.includes('const _hungry = POOL.length < 600 || _benchN < Number(process.env.PXBMIN || 720);'), 'hungry threshold 600');
+  const n = (src.match(/PXBMIN \|\| 720/g) || []).length;
+  assert.equal(n, 4, 'PXBMIN default 720 at keeper-cond + keeper-log + gap + hungry, got ' + n);
+  assert.ok(!/PXBMIN \|\| 120/.test(src), 'no stale PXBMIN||120 defaults (458 restored 720)');
   assert.ok(!/PXBMIN \|\| 60/.test(src), 'no stale PXBMIN||60 defaults');
   assert.ok(!/PXSAMPLEBIG \|\| 600/.test(src) && !/POOL\.length < 300 \|\|/.test(src), 'stale volume defaults gone');
 });
@@ -42,6 +43,6 @@ test('keeper log reports the live PXBMIN (no hardcoded 60)', () => {
   const k = src.indexOf('[pxbench-keeper]');
   assert.ok(k > 0, 'keeper log exists');
   const line = src.slice(src.lastIndexOf('\n', k) + 1, src.indexOf('\n', k));
-  assert.ok(line.includes("Number(process.env.PXBMIN || 120)"), 'threshold in log is env-backed');
+  assert.ok(line.includes("Number(process.env.PXBMIN || 720)"), 'threshold in log is env-backed (458: 720)');
   assert.ok(!line.includes("' < 60 "), 'no hardcoded "< 60" text');
 });

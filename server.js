@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.455';
+const VERSION = '1.34.458';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -261,16 +261,24 @@ function warmBases() {
 }
 let MMR_ACTIVE_UNTIL = 0; // v1.15.98: MM-স্ট্রিমিং চলাকালীন পটভূমির ভারী প্রক্সি-ওয়েভ ও এনরিচ স্থগিত রাখার টাইমস্ট্যাম্প
 let _probePoolBusy = false;
+let _probeResume = false;
+function probePoolResume(ms) { // ★ v1.34.456: ব্যস্ততায়-বাধা সুইপ/গেট নিজেই ফিরবে — ৫মিন-ইন্টারভ্যাল একাধারে স্ট্রিম-চলাকালে ঘোরতেই পারত না ⇒ LASTOK পুরনো হয়ে কাটা পড়ত
+  if (_probeResume) return;
+  _probeResume = true;
+  setTimeout(() => { _probeResume = false; try { probePool().catch(() => { }); } catch (e) { } }, ms).unref?.();
+}
 async function probePool() {
-  if (_probePoolBusy || !POOL.length || Date.now() < MMR_ACTIVE_UNTIL || INFLIGHT_STREAM > 0 || !loopOk()) return;
+  if (_probePoolBusy || !POOL.length) return;
+  if (Date.now() < MMR_ACTIVE_UNTIL || INFLIGHT_STREAM > 0 || !loopOk()) { probePoolResume(60000); return; }
   _probePoolBusy = true;
+  let interrupted = false;
   try {
     const now = Date.now();
     const snap = POOL.slice();
     const todo = snap.filter(c => now - (PX_LASTOK.get(c.px) || 0) > 180000);
     if (!todo.length) return;
     for (let i = 0; i < todo.length; i += 20) {
-      if (Date.now() < MMR_ACTIVE_UNTIL || INFLIGHT_STREAM > 0 || !loopOk()) break;
+      if (Date.now() < MMR_ACTIVE_UNTIL || INFLIGHT_STREAM > 0 || !loopOk()) { interrupted = true; break; }
       await Promise.all(todo.slice(i, i + 20).map(c => {
         const t0 = Date.now();
         return proxiedGet(c.px, PX_PROBE_URL, 4000).then(() => {
@@ -281,13 +289,18 @@ async function probePool() {
     }
     prunePool(snap);
   } finally { _probePoolBusy = false; }
+  if (interrupted) probePoolResume(30000); // ★ v1.34.456: স্ট্রিম-এ-ছিন্ন সুইপ ফাঁক-জানায় শেষ হবে
 }
 function prunePool(snap) {
-  const good = snap.filter(c => { const h = PX_RUN.get(c.px); return !h || h.ok > 0 || h.fail < 3; });
-  const alive = good.length >= 3 ? good : snap; // সব-মরলে-তালিকা-ধরে-রাখো (রিবুটে-আবার-চেষ্টা)
-  POOL.length = 0;
-  for (const c of alive) POOL.push(c);
-  if (DBG) console.error('[pool] probe: ' + alive.length + '/' + snap.length + ' জীবিত');
+  // ★ v1.34.456: স্ন্যাপ-রিবিল্ড বাদ — স্ন্যাপ-পরের enrich-এর নতুন-জমাটা মুছে যেত এবং wave-এ-কাটা-প্রবেশ ফিরে আসত (জমা-হারানোর মূল-রেস)।
+  // এখন: শুধু মরা-সদস্য splice; current POOL-এর বাকি সব (নতুন-সহ) অক্ষত।
+  const dead = snap.filter(c => { const h = PX_RUN.get(c.px); return h && h.ok === 0 && h.fail >= 3; });
+  const goodN = snap.length - dead.length;
+  if (goodN >= 3 && dead.length) { // সব-মরলে-তালিকা-ধরে-রাখো (রিবুটে-আবার-চেষ্টা)
+    const dset = new Set(dead.map(c => c.px));
+    for (let i = POOL.length - 1; i >= 0; i--) if (dset.has(POOL[i].px)) POOL.splice(i, 1);
+  }
+  if (DBG) console.error('[pool] probe: dead=' + dead.length + '/' + snap.length + ' pool=' + POOL.length);
 }
 // v1.15.16 রেজলভার-স্থাপত্য (ইউজার: 'vidy-ও resolver-এর-মতো কঠোর, ২৪ঘণ্টা জাগ্রত'):
 // প্রতি-৮সে-য় ৮৪টা সবচেয়ে-পুরনো-প্রমাণ (v1.15.68: ২×-স্কেল); প্রমাণ-সিঁড়ি: vidy.st-নিজেই খোলা=পূর্ণ (রেজলভার _TARGETS-প্যারিটি);
@@ -331,14 +344,16 @@ async function pxCheckerWave() {
     })));
     const t2 = Date.now();
     let cut = 0;
-    for (let i = POOL.length - 1; i >= 0 && POOL.length > 120; i--) { // v1.34.64: floor 3x (40->120)
-      if (t2 - (PX_LASTOK.get(POOL[i].px) || t2) > 600000) { const g = POOL.splice(i, 1)[0]; PX_RUN.delete(g.px); PX_LASTOK.delete(g.px); PX_COOL.delete(g.px); PX_SITE.delete(g.px); PX_MISS.delete(g.px); cut++; }
+    if (INFLIGHT_STREAM === 0) { // ★ v1.34.456: স্ট্রিম-চলাকালে কাটা নয় — probePool রিফ্রেশ-স্টার্ভড অবস্থায় সুস্থ-প্রক্সিও ১০মিন-স্থিরতায় কাটা পড়ত (লোড-জমা-না-হওয়ার মূল-কারণ); স্ট্রিম-শেষে পরের ঢেউতেই কাটা ফিরে আসে
+      for (let i = POOL.length - 1; i >= 0 && POOL.length > 120; i--) { // v1.34.64: floor 3x (40->120)
+        if (t2 - (PX_LASTOK.get(POOL[i].px) || t2) > 600000) { const g = POOL.splice(i, 1)[0]; PX_RUN.delete(g.px); PX_LASTOK.delete(g.px); PX_COOL.delete(g.px); PX_SITE.delete(g.px); PX_MISS.delete(g.px); cut++; }
+      }
     }
     if (cut) { try { fs.promises.writeFile(POOL_FILE, JSON.stringify(POOL)).catch(() => {}); } catch (e) {} if (POOL.length < 150) setTimeout(enrichPool, 1500).unref(); }
     pxSiteSave(); // v1.34.65: bench-state disk-e rakho
     const benchN = POOL.filter(c => PX_SITE.has(c.px)).length;
     try { global.__benchN = benchN; } catch (e) { }
-    if (benchN < Number(process.env.PXBMIN || 120)) { setTimeout(enrichPool, 2000).unref(); if (PXCHK % 10 === 1) console.log('[pxbench-keeper] bench=' + benchN + ' < ' + (Number(process.env.PXBMIN || 120)) + ' -> enrich now'); } // ★ v1.34.452: PXBMIN 60->120 — বেঞ্চ কম থাকলে দ্রুত সংগ্রহ
+    if (benchN < Number(process.env.PXBMIN || 720)) { setTimeout(enrichPool, 2000).unref(); if (PXCHK % 10 === 1) console.log('[pxbench-keeper] bench=' + benchN + ' < ' + (Number(process.env.PXBMIN || 720)) + ' -> enrich now'); } // ★ v1.34.452: PXBMIN 60->120 — বেঞ্চ কম থাকলে দ্রুত সংগ্রহ  // ★ v1.34.458: স্টেবল-415 মান ফেরত
     if (cut || PXCHK % 15 === 1 || process.env.VPCHK) console.log('[pxchk] wave=' + wave.length + ' site=' + cok + ' spare=' + cspare + ' dead=' + cdead + ' pool=' + POOL.length + ' bench=' + benchN + ' cut=' + cut); // VPCHK=1: প্রতি-ঢেউয়ে-লগ (ডিবাগ)
   } finally { pxChkBusy = false; }
 }
@@ -860,7 +875,7 @@ const MM_DISCOVERY = require('./tools/vidy-runtime/discovery.cjs').create({
     'https://raw.githubusercontent.com/stormsia/proxy-list/main/http.txt',
     'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=2000&supports_https=true',
     'https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt',
-    'https://raw.githubusercontent.com/Zaeem20/FREE_PROXIES_LIST/master/http.txt'
+    'https://raw.githubusercontent.com/Thordata/awesome-free-proxy-list/main/proxies/http.txt' // ★ v1.34.457: Zaeem20 (0/20) → thordata (2/20)
   ],
   cap: 2000, maxAge: 300000
 });
@@ -999,7 +1014,7 @@ function mmRacePool(url, n, timeoutMs, accept) { // racePool's twin over the mul
 const PX_BASE_N = 34, PX_CAP = Number(process.env.PXCAP || 7200), POOL_FILE = path.join(__dirname, 'vidy_proxy_pool.json'); // v1.34.64: generic pool space 3x (2400->7200)
 // ★ v1.17.56: vidy-প্রশিক্ষণের কাঁচা-সরবরাহ — enrich-এর প্রতিটি *নতুন* প্রার্থী এখানে জমে,
 //   vidySweep শুধু POOL (≈১৯০) নয়, এই তাজা-তালিকাও সেশন-যাচাই করে ⇒ verified আর স্যাচুরেট করে না।
-const PX_RAW = []; const PX_RAW_SEEN = new Set(); const PX_RAW_CAP = Number(process.env.PXRAWCAP || 25000);
+const PX_RAW = []; const PX_RAW_SEEN = new Set(); const PX_RAW_CAP = Number(process.env.PXRAWCAP || 100000);  // ★ v1.34.458: স্টেবল-415 মান ফেরত
 const VY_TRIED_TTL = () => Number(process.env.VYTRIED || 600000);   // failed-probe cooldown (scan rotation)
 function pxRawRecent(n) { const out = []; for (let i = PX_RAW.length - 1; i >= 0 && out.length < (n || 4000); i--) out.push(PX_RAW[i]); return out; } // newest candidates first: PX_RAW is append-only, so index 0 is the stalest
 function pxRawPush(list) {
@@ -1025,47 +1040,28 @@ async function enrichPool() {
   if (process.uptime() < Number(process.env.PXBOOT || 45)) return; // boot settle guard (runs after initial pool checks settle)
   const _benchN = POOL.filter(c => PX_SITE.has(c.px)).length;   // ★ v1.34.441: বেঞ্চ-কম হলে দ্রুত সংগ্রহ
   const _gap = (POOL.length < 150) ? Number(process.env.PXGAP || 60000)
-    : (_benchN < Number(process.env.PXBMIN || 120) ? Number(process.env.PXGAPB || 120000)   // ★ v1.34.441: bench<PXBMIN → ২মিন (আগে ট্রিগার gap-এ আটকে যেত) // ★ v1.34.452: PXBMIN 120
+    : (_benchN < Number(process.env.PXBMIN || 720) ? Number(process.env.PXGAPB || 120000)   // ★ v1.34.441: bench<PXBMIN → ২মিন (আগে ট্রিগার gap-এ আটকে যেত) // ★ v1.34.452: PXBMIN 120  // ★ v1.34.458: স্টেবল-415 মান ফেরত
       : ((VIDY_OK.size < Number(process.env.VPXMAX || 240)) ? 150000 : 240000));   // ★ v1.34.452: সুস্থ-গ্যাপ ৩০০/৪২০সে → ১৫০/২৪০সে (সংগ্রহ দ্রুত, ভ্যালিডেশন অপরিবর্তিত)
   if (POOL.length >= 150 && Date.now() - _lastEnrich < _gap) return;
   _training = true; _lastEnrich = Date.now();
   try {
-    // ★★ v1.24.0 — **তালিকা-গুণমান মাপা হয়েছে** (২৩-১০-২০২৬, আমাদের নিজের টার্গেটে: vidy seed, ৪সে):
-    //   proxmint ৪৭.৫% পাস (৪০-নমুনা), monosans ৩২.৫%, litport ১৭.৫%, thordata ১০%, thespeedx/pscdn ৭.৫%,
-    //   iplocate ৫%, proxifly ২.৫%, vakhov ০%। ⇒ ভালো-তালিকা **আগে** (এনরিচ এখন গুণমান-প্রথমে নমুনা নেয়)।
-    // ★★ v1.25.5 — ১৩টি নাম-করা সোর্স আমাদের নিজের target-এ মাপা (৬০-নমুনা, ৪সে, CONNECT→TLS→vidy seed):
-    //    proxmint 25% · proxyscrape-api(v4) **21.7%** · sslproxies.org **18.3%** · free-proxy-list.net **11.7%**
-    //    · monosans 10% · spys.me 6.7% · geonode 3.3% · proxydb 2.4% · hidemy.name 0% ·
-    //    spys.one 403(CF) · free-proxy.world/proxyfy.io/free-socks-list DNS-মৃত · proxynova JS-অবফাসকেটেড ·
-    //    openproxy.space 521 · free-proxy.cz TLS-রিসেট। SOCKS-তালিকা (cyber-gateway/free-socks-list) অচল —
-    //    আমাদের স্ট্যাক HTTP-CONNECT।
-    //    ⇒ quality tier = মাপা-সেরা ৪টি (নতুন ৩টি সহ), তারপর বাকি সব।
-    // ★ v1.25.6: প্রতিটা লিস্ট আমাদের নিজের টার্গেটে মাপা (60-120 র‍্যান্ডম আইপি, CONNECT→TLS→vidy seed)।
-    //   ক্রম = মাপা সফলতার ক্রম; প্রথম QT1 টা hot-tier, বাকিরা mid-tier। GitHub স্টার ≠ সফলতা
-    //   (proxifly ৬.৯হা. স্টার ⇒ ৩.৩%, MuRongPIG ১ লাখ রো ⇒ ০%, TheSpeedX ১৫%→২.৫% অস্থির ⇒ বাদ)।
-    const QLISTS = ['https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/http.txt',                                  // 25-33%
-                    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000', // 21.7%
-                    'https://free-proxy-list.net/ssl-proxy.html',   // sslproxies.org 301→ এখানেই (রিডাইরেক্ট-ফ্রি) — 18.3%
-                    'https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt',                                  // 15.8%
-                    'https://free-proxy-list.net/',                                                                                // 11.7%
-                    'https://raw.githubusercontent.com/zloi-user/hideip.me/main/http.txt',                                          // 10.0-13.3% (নতুন)
-                    // মধ্যম টিয়ার
-                    'https://raw.githubusercontent.com/Zaeem20/FREE_PROXIES_LIST/master/http.txt',                                  // 8.3% (নতুন)
-                    'https://raw.githubusercontent.com/ALIILAPRO/Proxy/main/http.txt',                                              // 8.3% (নতুন)
-                    'https://raw.githubusercontent.com/litportnet/free-proxy-list/live/proxies/http.txt',                            // 17.5% (আগের মাপ)
-                    'https://raw.githubusercontent.com/Thordata/awesome-free-proxy-list/main/proxies/http.txt'];                     // 10% (আগের মাপ)
-    // ★ v1.25.6: TheSpeedX (২.৫% @১২০ নমুনা) ও proxifly-http (৩.৩%, মিডিয়ান ৩.৯সে) বাদ — মাপা জঞ্জাল।
-    const lists = ['https://raw.githubusercontent.com/zloi-user/hideip.me/main/http.txt',
-                   'https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt',
-                   'https://raw.githubusercontent.com/prxchk/proxy-list/main/http.txt',
-                   'https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/http.txt',
-                   'https://raw.githubusercontent.com/roosterkid/openproxylist/main/HTTPS_RAW.txt',
-                   'https://raw.githubusercontent.com/mmpx12/proxy-list/master/http.txt',
-                   'https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&timeout=3000',
-                   // ★ v1.25.6: proxifly-http বাদ (মাপা ৩.৩%, মিডিয়ান ৩.৯সে)
-                   // ★ v1.18.5 (ইউজার: "Proxyscrape er API use koro") — v4 ফ্রি-লিস্ট API, HTTPS-সক্ষম ও দেশভিত্তিক
-                   'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000',
-                   'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=2000&supports_https=true',
+    // ★★ v1.34.457 — **ইউজার-স্ক্যানের সদ্য-ফলাফল অনুযায়ী নতুন-ক্রম** (০৬-১২-২০২৬, প্রতি-সোর্স n=২০;
+    //   পুরনো v1.24.0/v1.25.x-মানসাপেক্ষে সব বদলেছে ⇒ ইতিহাস git-এ, এখানে সদ্যটুকু):
+    //   stormsia 4/20 (২০%) ★ নতুন-সেরা · proxyscrape-v4(৫s) 2/20 · thordata 2/20 ·
+    //   proxmint / monosans / proxyscrape-v4(২s) / zloi-hideip প্রতিটি 1/20 → এরাই T1/T2।
+    //   শূন্য-ফল (0/20–0/5) সোর্স বাদ: vakhov, mmpx12, prxchk, roosterkid, zaeem20, aliilapro, litport +
+    //   HTML-দুটি (ssl-proxy.html, free-proxy-list.net); আগে থেকেই বাদ thespeedx/proxifly।
+    //   ক্রম = ফলাফলের ক্রম ⇒ QT1-পর্যন্ত T1 আগে, তারপর T2 ⇒ নমুনার সামনে বেশি-স্ক্যান (বাকিটা লোকাল-রিজার্ভে যায়)।
+    //   (সোর্স-জীবিততা যাচাই ০৯-১২-২০২৬: api.github.com — সব রেপো alive; stormsia pushed-২০২৬-১২-০৯।)
+    const QLISTS = ['https://raw.githubusercontent.com/stormsia/proxy-list/main/http.txt',                                                                 // 4/20 (২০%) ★ নতুন — ১৫মিন-অটো-ভেরিফায়েড, শুধু HTTP (SOCKS বাদ)
+                    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000', // 2/20 — proxyscrape v4 ৫s
+                    'https://raw.githubusercontent.com/Thordata/awesome-free-proxy-list/main/proxies/http.txt',                                               // 2/20 — T1-এ উন্নীত (আগে lists-এ ছিল)
+                    'https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/http.txt',                                                      // 1/20 (পুরনো ২৫-৩৩% — এখন কমেছে)
+                    'https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt',                                                           // 1/20
+                    'https://raw.githubusercontent.com/zloi-user/hideip.me/main/http.txt',                                                                  // 1/20 (Zloi)
+                    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=2000']; // 1/20 → T2 (QT1=৬-এর পরে পড়ে)
+    // ভলিউম-তালিকা (একই proxyscrape-পরিবার + দেশভিত্তিক) — জয়ীদের ফ্রেশ-এন্ট্রি শেষ হলে এদের ঘোরা
+    const lists = ['https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&timeout=3000',
                    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=us',
                    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=in',
                    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=de',
@@ -1087,9 +1083,9 @@ async function enrichPool() {
     const qtxt = qtxts.join('\n'), ttxt = txts.join('\n');
     const qset = new Set((qtxt.match(rx) || []).concat(rxHtml(qtxt)));
     const all = [...new Set((ttxt.match(rx) || []).concat(rxHtml(ttxt)).concat([...qset]))].filter(px => !have.has(px));
-    // ★ v1.25.5 tier-weighting: T1 = মাপা-সেরা (proxmint/proxyscrape-api/sslproxies/free-proxy-list),
-    //   T2 = মধ্যম (monosans/litport/thordata)। প্রতি tier আলাদা করে shuffle ⇒ বৈচিত্র্য থাকে, কিন্তু
-    //   premium সোর্সের নোড আগে যাচাই হয়।
+    // ★ v1.34.457 tier-weighting: T1 = সদ্য-স্ক্যান-জয়ী (stormsia/pscrape-5s/thordata/proxmint/monosans/zloi),
+    //   T2 = পরবর্তী (pscrape-2s)। প্রতি tier আলাদা shuffle ⇒ বৈচিত্র্য, কিন্তু
+    //   নমুনা জয়ীদের থেকেই শুরু হয় (বাকি ফাঁকা থাকলে লোকাল-রিজার্ভ ভরে)।
     const t1 = new Set(), t2 = new Set();
     qtxts.forEach((t, i2) => { if (!t) return; const set = (i2 < Number(process.env.QT1 || 6)) ? t1 : t2; for (const px of (t.match(rx) || [])) set.add(px); for (const px of rxHtml(t)) set.add(px); });
     const remoteC = shuffle(all.filter(px => t1.has(px)))       // T1 (premium)
@@ -1101,8 +1097,8 @@ async function enrichPool() {
     const cands = remoteC.concat(localC);   // রিমোট আগে ⇒ PX_RAW-এ রিমোটই "নতুন" (pxRawRecent রিমোটকে আগে দেয়)
     pxRawPush(cands); // ★ v1.17.56: vidy-প্রশিক্ষণের জন্যে তাজা-প্রার্থী জমা (এখন লোকাল-সহ)
     // ★ v1.34.441: ক্ষুধারত হলে বড় নমুনা; নমুনার অর্ধেক লোকাল (লোকাল না থাকলে সব রিমোট — আগেরমতো)
-    const _hungry = POOL.length < 600 || _benchN < Number(process.env.PXBMIN || 120);   // ★ v1.34.452: ক্ষুধা-সীমা ৩০০→৬০০ (বড় নমুনা দীর্ঘক্ষণ)
-    const sampleN = _hungry ? Number(process.env.PXSAMPLEBIG || 1200) : Number(process.env.PXSAMPLE || 400);   // ★ v1.34.452: নমুনা ২× (ভর্তি-সীমা ২৫০০ms একই)
+    const _hungry = POOL.length < 600 || _benchN < Number(process.env.PXBMIN || 720);   // ★ v1.34.452: ক্ষুধা-সীমা ৩০০→৬০০ (বড় নমুনা দীর্ঘক্ষণ)  // ★ v1.34.458: স্টেবল-415 মান ফেরত
+    const sampleN = _hungry ? Number(process.env.PXSAMPLEBIG || 1200) : Number(process.env.PXSAMPLE || 1200);   // ★ v1.34.452: নমুনা ২× (ভর্তি-সীমা ২৫০০ms একই)  // ★ v1.34.458: স্টেবল-415 মান ফেরত
     const rShare = localC.length ? Math.min(remoteC.length, Math.ceil(sampleN / 2)) : Math.min(remoteC.length, sampleN);
     const sample = remoteC.slice(0, rShare).concat(localC.slice(0, sampleN - rShare));
     const good = [];
@@ -1850,16 +1846,15 @@ async function spoolCheck(k, px) { // এক নোড → ওই সোর্�
     return good;
   } catch (e) { spoolRec(k, px, false, 0); return false; }
 }
-const SPOOL_DISCOVERY_URLS = [
-  'https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/http.txt',
-  'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000',
-  'https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt',
-  'https://raw.githubusercontent.com/prxchk/proxy-list/main/http.txt',
-  'https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/http.txt',
-  'https://raw.githubusercontent.com/roosterkid/openproxylist/main/HTTPS_RAW.txt',
-  'https://raw.githubusercontent.com/mmpx12/proxy-list/master/http.txt',
-  'https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/http/data.txt',
-  'https://raw.githubusercontent.com/zloi-user/hideip.me/main/http.txt',
+const SPOOL_DISCOVERY_URLS = [ // ★ v1.34.457 (ইউজার-স্ক্যান n=২০): শূন্য-ফল (prxchk/vakhov/roosterkid/mmpx12/proxifly) বাদ;
+  'https://raw.githubusercontent.com/stormsia/proxy-list/main/http.txt',                                 // 4/20 ★ সেরা
+  'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000', // 2/20
+  'https://raw.githubusercontent.com/Thordata/awesome-free-proxy-list/main/proxies/http.txt',            // 2/20
+  'https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/http.txt',                    // 1/20
+  'https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt',                         // 1/20
+  'https://raw.githubusercontent.com/zloi-user/hideip.me/main/http.txt',                                 // 1/20
+  'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=us', // ভলিউম (মাপা-ইতিবাচক পরিবার)
+  'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=de',
 ];
 let SPOOL_DISCOVERY_CANDS = [], _spoolDiscoveredAt = 0, _spoolDiscoverBusy = false;
 async function spoolDiscoverFresh() {
@@ -2646,6 +2641,7 @@ function vidyNodeOk(px, ms) {
   const e = VIDY_OK.get(px) || { ms: ms, ts: 0, fails: 0, ok: 0, att: 0, runAtt: 0 };
   e.ms = Math.min(ms, 6000); e.ts = Date.now(); e.fails = 0; e.ok = (e.ok || 0) + 1; e.att = (e.att || 0) + 1; e.runAtt = (e.runAtt || 0) + 1; e.lastMsg = '';
   VIDY_OK.set(px, e);
+  PX_LASTOK.set(px, Date.now()); // ★ v1.34.456: vidy-প্রমাণিত=সবচেয়ে জীবিত প্রক্সি — জেনেরিক ১০মিন-কাটা থেকে রক্ষা (লোড-চলাকালে probePool ঘোরা-বন্ধ, wave VYEXCL-এ LASTOK স্পর্শ করে না ⇒ সেরা-নোডও কাটা পড়ত)
 }
 function vidyNodeFault(msg) { const m = String(msg || ''); return !/quota|rate_limited|http_429|abandoned|gate-full|sock-gate|http_5\d\d/.test(m); } // upstream 5xx / 429 cooldown / race cut / local gate = not this node's fault
 function vidyNodeBad(px, msg) {
@@ -2687,16 +2683,16 @@ const VY_DISCOVERY = require('./tools/vidy-runtime/discovery.cjs').create({
     'https://raw.githubusercontent.com/stormsia/proxy-list/main/http.txt',
     'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=2000&supports_https=true',
     'https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt',
-    'https://raw.githubusercontent.com/Zaeem20/FREE_PROXIES_LIST/master/http.txt',
-    // ★ v1.34.285 (লোকাল-মাপা): উপরের ৫টি প্রতি-সোর্স ফলন — proxmint ৫১৫, stormsia ২৮৭, proxyscrape ৩৮১,
-    //   monosans ৪১৫, Zaeem ৮২ ⇒ প্রার্থী-বেস মাত্র ১,৬৪০। নিচের ৫টি যোগে বেস ≈১০ গুণ: proxifly ৪,৯৬৯ ·
-    //   TheSpeedX ২,২২৩ · vakhov ৫২৪ · clarketm ৪০০ · mmpx12 ৪৪০। (MuRongPIG-এর ১,০১,৬২৭ ইচ্ছাকৃত বাদ —
-    //   বিশাল কিন্তু পুরনো-মিশ্র, স্ক্যান-খরচ বেশি।) প্রতিটি লিস্ট শুধুই **প্রার্থী** দেয়, প্রমাণ নয়।
-    'https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/http/data.txt',
-    'https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt',
-    'https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/http.txt',
-    'https://raw.githubusercontent.com/clarketm/proxy-list/master/proxy-list-raw.txt',
-    'https://raw.githubusercontent.com/mmpx12/proxy-list/master/http.txt'
+    'https://raw.githubusercontent.com/Thordata/awesome-free-proxy-list/main/proxies/http.txt', // 2/20 — Zaeem20 (0/20)-এর বদলে
+    // ★ v1.34.457 (ইউজার-স্ক্যান ০৬-১২-২০২৬, n=২০): v1.34.285-এর ভলিউম-পাঁচটি (proxifly/TheSpeedX/vakhov/
+    //   clarketm/mmpx12) সবই এখন 0/20 — প্রার্থী-বেস বাড়ালেও ভেরিফাই-খরচে ঘোরাত। বাদ; বেস ধরা হলো মাপা-
+    //   ইতিবাচক proxyscrape-দেশ-ভারা দিয়ে (একই পরিবার, বড়-ভলিউম)। MuRongPIG আগেই ইচ্ছাকৃত বাদ।
+    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=us',
+    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=in',
+    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=de',
+    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=br',
+    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=id',
+    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=vn'
   ]
 });
 setTimeout(() => {
