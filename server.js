@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.456';
+const VERSION = '1.34.457';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -875,7 +875,7 @@ const MM_DISCOVERY = require('./tools/vidy-runtime/discovery.cjs').create({
     'https://raw.githubusercontent.com/stormsia/proxy-list/main/http.txt',
     'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=2000&supports_https=true',
     'https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt',
-    'https://raw.githubusercontent.com/Zaeem20/FREE_PROXIES_LIST/master/http.txt'
+    'https://raw.githubusercontent.com/Thordata/awesome-free-proxy-list/main/proxies/http.txt' // ★ v1.34.457: Zaeem20 (0/20) → thordata (2/20)
   ],
   cap: 2000, maxAge: 300000
 });
@@ -1045,42 +1045,23 @@ async function enrichPool() {
   if (POOL.length >= 150 && Date.now() - _lastEnrich < _gap) return;
   _training = true; _lastEnrich = Date.now();
   try {
-    // ★★ v1.24.0 — **তালিকা-গুণমান মাপা হয়েছে** (২৩-১০-২০২৬, আমাদের নিজের টার্গেটে: vidy seed, ৪সে):
-    //   proxmint ৪৭.৫% পাস (৪০-নমুনা), monosans ৩২.৫%, litport ১৭.৫%, thordata ১০%, thespeedx/pscdn ৭.৫%,
-    //   iplocate ৫%, proxifly ২.৫%, vakhov ০%। ⇒ ভালো-তালিকা **আগে** (এনরিচ এখন গুণমান-প্রথমে নমুনা নেয়)।
-    // ★★ v1.25.5 — ১৩টি নাম-করা সোর্স আমাদের নিজের target-এ মাপা (৬০-নমুনা, ৪সে, CONNECT→TLS→vidy seed):
-    //    proxmint 25% · proxyscrape-api(v4) **21.7%** · sslproxies.org **18.3%** · free-proxy-list.net **11.7%**
-    //    · monosans 10% · spys.me 6.7% · geonode 3.3% · proxydb 2.4% · hidemy.name 0% ·
-    //    spys.one 403(CF) · free-proxy.world/proxyfy.io/free-socks-list DNS-মৃত · proxynova JS-অবফাসকেটেড ·
-    //    openproxy.space 521 · free-proxy.cz TLS-রিসেট। SOCKS-তালিকা (cyber-gateway/free-socks-list) অচল —
-    //    আমাদের স্ট্যাক HTTP-CONNECT।
-    //    ⇒ quality tier = মাপা-সেরা ৪টি (নতুন ৩টি সহ), তারপর বাকি সব।
-    // ★ v1.25.6: প্রতিটা লিস্ট আমাদের নিজের টার্গেটে মাপা (60-120 র‍্যান্ডম আইপি, CONNECT→TLS→vidy seed)।
-    //   ক্রম = মাপা সফলতার ক্রম; প্রথম QT1 টা hot-tier, বাকিরা mid-tier। GitHub স্টার ≠ সফলতা
-    //   (proxifly ৬.৯হা. স্টার ⇒ ৩.৩%, MuRongPIG ১ লাখ রো ⇒ ০%, TheSpeedX ১৫%→২.৫% অস্থির ⇒ বাদ)।
-    const QLISTS = ['https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/http.txt',                                  // 25-33%
-                    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000', // 21.7%
-                    'https://free-proxy-list.net/ssl-proxy.html',   // sslproxies.org 301→ এখানেই (রিডাইরেক্ট-ফ্রি) — 18.3%
-                    'https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt',                                  // 15.8%
-                    'https://free-proxy-list.net/',                                                                                // 11.7%
-                    'https://raw.githubusercontent.com/zloi-user/hideip.me/main/http.txt',                                          // 10.0-13.3% (নতুন)
-                    // মধ্যম টিয়ার
-                    'https://raw.githubusercontent.com/Zaeem20/FREE_PROXIES_LIST/master/http.txt',                                  // 8.3% (নতুন)
-                    'https://raw.githubusercontent.com/ALIILAPRO/Proxy/main/http.txt',                                              // 8.3% (নতুন)
-                    'https://raw.githubusercontent.com/litportnet/free-proxy-list/live/proxies/http.txt',                            // 17.5% (আগের মাপ)
-                    'https://raw.githubusercontent.com/Thordata/awesome-free-proxy-list/main/proxies/http.txt'];                     // 10% (আগের মাপ)
-    // ★ v1.25.6: TheSpeedX (২.৫% @১২০ নমুনা) ও proxifly-http (৩.৩%, মিডিয়ান ৩.৯সে) বাদ — মাপা জঞ্জাল।
-    const lists = ['https://raw.githubusercontent.com/zloi-user/hideip.me/main/http.txt',
-                   'https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt',
-                   'https://raw.githubusercontent.com/prxchk/proxy-list/main/http.txt',
-                   'https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/http.txt',
-                   'https://raw.githubusercontent.com/roosterkid/openproxylist/main/HTTPS_RAW.txt',
-                   'https://raw.githubusercontent.com/mmpx12/proxy-list/master/http.txt',
-                   'https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&timeout=3000',
-                   // ★ v1.25.6: proxifly-http বাদ (মাপা ৩.৩%, মিডিয়ান ৩.৯সে)
-                   // ★ v1.18.5 (ইউজার: "Proxyscrape er API use koro") — v4 ফ্রি-লিস্ট API, HTTPS-সক্ষম ও দেশভিত্তিক
-                   'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000',
-                   'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=2000&supports_https=true',
+    // ★★ v1.34.457 — **ইউজার-স্ক্যানের সদ্য-ফলাফল অনুযায়ী নতুন-ক্রম** (০৬-১২-২০২৬, প্রতি-সোর্স n=২০;
+    //   পুরনো v1.24.0/v1.25.x-মানসাপেক্ষে সব বদলেছে ⇒ ইতিহাস git-এ, এখানে সদ্যটুকু):
+    //   stormsia 4/20 (২০%) ★ নতুন-সেরা · proxyscrape-v4(৫s) 2/20 · thordata 2/20 ·
+    //   proxmint / monosans / proxyscrape-v4(২s) / zloi-hideip প্রতিটি 1/20 → এরাই T1/T2।
+    //   শূন্য-ফল (0/20–0/5) সোর্স বাদ: vakhov, mmpx12, prxchk, roosterkid, zaeem20, aliilapro, litport +
+    //   HTML-দুটি (ssl-proxy.html, free-proxy-list.net); আগে থেকেই বাদ thespeedx/proxifly।
+    //   ক্রম = ফলাফলের ক্রম ⇒ QT1-পর্যন্ত T1 আগে, তারপর T2 ⇒ নমুনার সামনে বেশি-স্ক্যান (বাকিটা লোকাল-রিজার্ভে যায়)।
+    //   (সোর্স-জীবিততা যাচাই ০৯-১২-২০২৬: api.github.com — সব রেপো alive; stormsia pushed-২০২৬-১২-০৯।)
+    const QLISTS = ['https://raw.githubusercontent.com/stormsia/proxy-list/main/http.txt',                                                                 // 4/20 (২০%) ★ নতুন — ১৫মিন-অটো-ভেরিফায়েড, শুধু HTTP (SOCKS বাদ)
+                    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000', // 2/20 — proxyscrape v4 ৫s
+                    'https://raw.githubusercontent.com/Thordata/awesome-free-proxy-list/main/proxies/http.txt',                                               // 2/20 — T1-এ উন্নীত (আগে lists-এ ছিল)
+                    'https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/http.txt',                                                      // 1/20 (পুরনো ২৫-৩৩% — এখন কমেছে)
+                    'https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt',                                                           // 1/20
+                    'https://raw.githubusercontent.com/zloi-user/hideip.me/main/http.txt',                                                                  // 1/20 (Zloi)
+                    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=2000']; // 1/20 → T2 (QT1=৬-এর পরে পড়ে)
+    // ভলিউম-তালিকা (একই proxyscrape-পরিবার + দেশভিত্তিক) — জয়ীদের ফ্রেশ-এন্ট্রি শেষ হলে এদের ঘোরা
+    const lists = ['https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&timeout=3000',
                    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=us',
                    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=in',
                    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=de',
@@ -1102,9 +1083,9 @@ async function enrichPool() {
     const qtxt = qtxts.join('\n'), ttxt = txts.join('\n');
     const qset = new Set((qtxt.match(rx) || []).concat(rxHtml(qtxt)));
     const all = [...new Set((ttxt.match(rx) || []).concat(rxHtml(ttxt)).concat([...qset]))].filter(px => !have.has(px));
-    // ★ v1.25.5 tier-weighting: T1 = মাপা-সেরা (proxmint/proxyscrape-api/sslproxies/free-proxy-list),
-    //   T2 = মধ্যম (monosans/litport/thordata)। প্রতি tier আলাদা করে shuffle ⇒ বৈচিত্র্য থাকে, কিন্তু
-    //   premium সোর্সের নোড আগে যাচাই হয়।
+    // ★ v1.34.457 tier-weighting: T1 = সদ্য-স্ক্যান-জয়ী (stormsia/pscrape-5s/thordata/proxmint/monosans/zloi),
+    //   T2 = পরবর্তী (pscrape-2s)। প্রতি tier আলাদা shuffle ⇒ বৈচিত্র্য, কিন্তু
+    //   নমুনা জয়ীদের থেকেই শুরু হয় (বাকি ফাঁকা থাকলে লোকাল-রিজার্ভ ভরে)।
     const t1 = new Set(), t2 = new Set();
     qtxts.forEach((t, i2) => { if (!t) return; const set = (i2 < Number(process.env.QT1 || 6)) ? t1 : t2; for (const px of (t.match(rx) || [])) set.add(px); for (const px of rxHtml(t)) set.add(px); });
     const remoteC = shuffle(all.filter(px => t1.has(px)))       // T1 (premium)
@@ -1865,16 +1846,15 @@ async function spoolCheck(k, px) { // এক নোড → ওই সোর্�
     return good;
   } catch (e) { spoolRec(k, px, false, 0); return false; }
 }
-const SPOOL_DISCOVERY_URLS = [
-  'https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/http.txt',
-  'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000',
-  'https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt',
-  'https://raw.githubusercontent.com/prxchk/proxy-list/main/http.txt',
-  'https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/http.txt',
-  'https://raw.githubusercontent.com/roosterkid/openproxylist/main/HTTPS_RAW.txt',
-  'https://raw.githubusercontent.com/mmpx12/proxy-list/master/http.txt',
-  'https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/http/data.txt',
-  'https://raw.githubusercontent.com/zloi-user/hideip.me/main/http.txt',
+const SPOOL_DISCOVERY_URLS = [ // ★ v1.34.457 (ইউজার-স্ক্যান n=২০): শূন্য-ফল (prxchk/vakhov/roosterkid/mmpx12/proxifly) বাদ;
+  'https://raw.githubusercontent.com/stormsia/proxy-list/main/http.txt',                                 // 4/20 ★ সেরা
+  'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000', // 2/20
+  'https://raw.githubusercontent.com/Thordata/awesome-free-proxy-list/main/proxies/http.txt',            // 2/20
+  'https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/http.txt',                    // 1/20
+  'https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt',                         // 1/20
+  'https://raw.githubusercontent.com/zloi-user/hideip.me/main/http.txt',                                 // 1/20
+  'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=us', // ভলিউম (মাপা-ইতিবাচক পরিবার)
+  'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=de',
 ];
 let SPOOL_DISCOVERY_CANDS = [], _spoolDiscoveredAt = 0, _spoolDiscoverBusy = false;
 async function spoolDiscoverFresh() {
@@ -2703,16 +2683,16 @@ const VY_DISCOVERY = require('./tools/vidy-runtime/discovery.cjs').create({
     'https://raw.githubusercontent.com/stormsia/proxy-list/main/http.txt',
     'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=2000&supports_https=true',
     'https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt',
-    'https://raw.githubusercontent.com/Zaeem20/FREE_PROXIES_LIST/master/http.txt',
-    // ★ v1.34.285 (লোকাল-মাপা): উপরের ৫টি প্রতি-সোর্স ফলন — proxmint ৫১৫, stormsia ২৮৭, proxyscrape ৩৮১,
-    //   monosans ৪১৫, Zaeem ৮২ ⇒ প্রার্থী-বেস মাত্র ১,৬৪০। নিচের ৫টি যোগে বেস ≈১০ গুণ: proxifly ৪,৯৬৯ ·
-    //   TheSpeedX ২,২২৩ · vakhov ৫২৪ · clarketm ৪০০ · mmpx12 ৪৪০। (MuRongPIG-এর ১,০১,৬২৭ ইচ্ছাকৃত বাদ —
-    //   বিশাল কিন্তু পুরনো-মিশ্র, স্ক্যান-খরচ বেশি।) প্রতিটি লিস্ট শুধুই **প্রার্থী** দেয়, প্রমাণ নয়।
-    'https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/http/data.txt',
-    'https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt',
-    'https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/http.txt',
-    'https://raw.githubusercontent.com/clarketm/proxy-list/master/proxy-list-raw.txt',
-    'https://raw.githubusercontent.com/mmpx12/proxy-list/master/http.txt'
+    'https://raw.githubusercontent.com/Thordata/awesome-free-proxy-list/main/proxies/http.txt', // 2/20 — Zaeem20 (0/20)-এর বদলে
+    // ★ v1.34.457 (ইউজার-স্ক্যান ০৬-১২-২০২৬, n=২০): v1.34.285-এর ভলিউম-পাঁচটি (proxifly/TheSpeedX/vakhov/
+    //   clarketm/mmpx12) সবই এখন 0/20 — প্রার্থী-বেস বাড়ালেও ভেরিফাই-খরচে ঘোরাত। বাদ; বেস ধরা হলো মাপা-
+    //   ইতিবাচক proxyscrape-দেশ-ভারা দিয়ে (একই পরিবার, বড়-ভলিউম)। MuRongPIG আগেই ইচ্ছাকৃত বাদ।
+    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=us',
+    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=in',
+    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=de',
+    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=br',
+    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=id',
+    'https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000&country=vn'
   ]
 });
 setTimeout(() => {
