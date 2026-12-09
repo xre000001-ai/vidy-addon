@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.457';
+const VERSION = '1.34.458';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -353,7 +353,7 @@ async function pxCheckerWave() {
     pxSiteSave(); // v1.34.65: bench-state disk-e rakho
     const benchN = POOL.filter(c => PX_SITE.has(c.px)).length;
     try { global.__benchN = benchN; } catch (e) { }
-    if (benchN < Number(process.env.PXBMIN || 120)) { setTimeout(enrichPool, 2000).unref(); if (PXCHK % 10 === 1) console.log('[pxbench-keeper] bench=' + benchN + ' < ' + (Number(process.env.PXBMIN || 120)) + ' -> enrich now'); } // ★ v1.34.452: PXBMIN 60->120 — বেঞ্চ কম থাকলে দ্রুত সংগ্রহ
+    if (benchN < Number(process.env.PXBMIN || 720)) { setTimeout(enrichPool, 2000).unref(); if (PXCHK % 10 === 1) console.log('[pxbench-keeper] bench=' + benchN + ' < ' + (Number(process.env.PXBMIN || 720)) + ' -> enrich now'); } // ★ v1.34.452: PXBMIN 60->120 — বেঞ্চ কম থাকলে দ্রুত সংগ্রহ  // ★ v1.34.458: স্টেবল-415 মান ফেরত
     if (cut || PXCHK % 15 === 1 || process.env.VPCHK) console.log('[pxchk] wave=' + wave.length + ' site=' + cok + ' spare=' + cspare + ' dead=' + cdead + ' pool=' + POOL.length + ' bench=' + benchN + ' cut=' + cut); // VPCHK=1: প্রতি-ঢেউয়ে-লগ (ডিবাগ)
   } finally { pxChkBusy = false; }
 }
@@ -1014,7 +1014,7 @@ function mmRacePool(url, n, timeoutMs, accept) { // racePool's twin over the mul
 const PX_BASE_N = 34, PX_CAP = Number(process.env.PXCAP || 7200), POOL_FILE = path.join(__dirname, 'vidy_proxy_pool.json'); // v1.34.64: generic pool space 3x (2400->7200)
 // ★ v1.17.56: vidy-প্রশিক্ষণের কাঁচা-সরবরাহ — enrich-এর প্রতিটি *নতুন* প্রার্থী এখানে জমে,
 //   vidySweep শুধু POOL (≈১৯০) নয়, এই তাজা-তালিকাও সেশন-যাচাই করে ⇒ verified আর স্যাচুরেট করে না।
-const PX_RAW = []; const PX_RAW_SEEN = new Set(); const PX_RAW_CAP = Number(process.env.PXRAWCAP || 25000);
+const PX_RAW = []; const PX_RAW_SEEN = new Set(); const PX_RAW_CAP = Number(process.env.PXRAWCAP || 100000);  // ★ v1.34.458: স্টেবল-415 মান ফেরত
 const VY_TRIED_TTL = () => Number(process.env.VYTRIED || 600000);   // failed-probe cooldown (scan rotation)
 function pxRawRecent(n) { const out = []; for (let i = PX_RAW.length - 1; i >= 0 && out.length < (n || 4000); i--) out.push(PX_RAW[i]); return out; } // newest candidates first: PX_RAW is append-only, so index 0 is the stalest
 function pxRawPush(list) {
@@ -1040,7 +1040,7 @@ async function enrichPool() {
   if (process.uptime() < Number(process.env.PXBOOT || 45)) return; // boot settle guard (runs after initial pool checks settle)
   const _benchN = POOL.filter(c => PX_SITE.has(c.px)).length;   // ★ v1.34.441: বেঞ্চ-কম হলে দ্রুত সংগ্রহ
   const _gap = (POOL.length < 150) ? Number(process.env.PXGAP || 60000)
-    : (_benchN < Number(process.env.PXBMIN || 120) ? Number(process.env.PXGAPB || 120000)   // ★ v1.34.441: bench<PXBMIN → ২মিন (আগে ট্রিগার gap-এ আটকে যেত) // ★ v1.34.452: PXBMIN 120
+    : (_benchN < Number(process.env.PXBMIN || 720) ? Number(process.env.PXGAPB || 120000)   // ★ v1.34.441: bench<PXBMIN → ২মিন (আগে ট্রিগার gap-এ আটকে যেত) // ★ v1.34.452: PXBMIN 120  // ★ v1.34.458: স্টেবল-415 মান ফেরত
       : ((VIDY_OK.size < Number(process.env.VPXMAX || 240)) ? 150000 : 240000));   // ★ v1.34.452: সুস্থ-গ্যাপ ৩০০/৪২০সে → ১৫০/২৪০সে (সংগ্রহ দ্রুত, ভ্যালিডেশন অপরিবর্তিত)
   if (POOL.length >= 150 && Date.now() - _lastEnrich < _gap) return;
   _training = true; _lastEnrich = Date.now();
@@ -1097,8 +1097,8 @@ async function enrichPool() {
     const cands = remoteC.concat(localC);   // রিমোট আগে ⇒ PX_RAW-এ রিমোটই "নতুন" (pxRawRecent রিমোটকে আগে দেয়)
     pxRawPush(cands); // ★ v1.17.56: vidy-প্রশিক্ষণের জন্যে তাজা-প্রার্থী জমা (এখন লোকাল-সহ)
     // ★ v1.34.441: ক্ষুধারত হলে বড় নমুনা; নমুনার অর্ধেক লোকাল (লোকাল না থাকলে সব রিমোট — আগেরমতো)
-    const _hungry = POOL.length < 600 || _benchN < Number(process.env.PXBMIN || 120);   // ★ v1.34.452: ক্ষুধা-সীমা ৩০০→৬০০ (বড় নমুনা দীর্ঘক্ষণ)
-    const sampleN = _hungry ? Number(process.env.PXSAMPLEBIG || 1200) : Number(process.env.PXSAMPLE || 400);   // ★ v1.34.452: নমুনা ২× (ভর্তি-সীমা ২৫০০ms একই)
+    const _hungry = POOL.length < 600 || _benchN < Number(process.env.PXBMIN || 720);   // ★ v1.34.452: ক্ষুধা-সীমা ৩০০→৬০০ (বড় নমুনা দীর্ঘক্ষণ)  // ★ v1.34.458: স্টেবল-415 মান ফেরত
+    const sampleN = _hungry ? Number(process.env.PXSAMPLEBIG || 1200) : Number(process.env.PXSAMPLE || 1200);   // ★ v1.34.452: নমুনা ২× (ভর্তি-সীমা ২৫০০ms একই)  // ★ v1.34.458: স্টেবল-415 মান ফেরত
     const rShare = localC.length ? Math.min(remoteC.length, Math.ceil(sampleN / 2)) : Math.min(remoteC.length, sampleN);
     const sample = remoteC.slice(0, rShare).concat(localC.slice(0, sampleN - rShare));
     const good = [];
