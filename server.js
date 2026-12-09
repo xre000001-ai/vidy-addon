@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.450';
+const VERSION = '1.34.451';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -1545,8 +1545,10 @@ async function apiGetTRaw(px, url, tmo, hdrs, tag) {
         // ★ v1.25.0: বাজেট-কাঁচি (আমাদের রেস শেষ হয়ে এসেছে) ⇒ নোডের দোষ নয়, fail-গণনাতেও নয়
         TST.abandon = (TST.abandon || 0) + 1; tfail('abandoned', tag); throw Object.assign(new Error('abandoned'), { abandoned: 1 });
       }
-      if (attempt < (reused ? 2 : 1)) { TST.retry++; continue; } // নতুন টানেলের জন্য মাত্র ১টি বাড়তি সুযোগ
-      PTUN_COOL.set(px, Date.now() + Number(process.env.PXTFL || 120000)); // ফ্ল্যাপিং নোড ২মিন বিশ্রামে
+      if (attempt < (reused ? 2 : (/read-timeout/.test(String(e && e.message)) && tag !== 'sweep' ? 0 : 1))) { TST.retry++; continue; } // নতুন টানেলের জন্য মাত্র ১টি বাড়তি সুযোগ (foreground timeout হলে দ্রুত পরের প্রক্সিতে যাও)
+      const _vProof = VIDY_OK.get(px);
+      const _coolMs = (_vProof && _vProof.sessionProof && (Date.now() - _vProof.sessionProof) < 1800000) ? Number(process.env.PXTFL_PROOF || 25000) : Number(process.env.PXTFL || 120000);
+      PTUN_COOL.set(px, Date.now() + _coolMs); // সেশন-প্রমাণিত নোড ২৫সে ও ফ্ল্যাপিং নোড ২মিন বিশ্রামে
       if (/read-timeout/.test(String(e && e.message))) { const v = VIDY_OK.get(px); if (v) { v.ms = Math.max(v.ms || 0, 3200); VIDY_OK.set(px, v); } } // ধীর ⇒ স্কোর-দণ্ড
       TST.failr++; tfail('tun', tag); pbad(tag, 'tun'); if (DBG && tag !== 'sweep') console.error('[srvfail] tun ' + px + ' ' + String(e && e.message) + ' tmo=' + tmo + ' reused=' + (reused ? 1 : 0) + ' ms=' + ((VIDY_OK.get(px) || {}).ms || '?') + ' ' + String(url).replace(API, '').slice(0, 46)); throw e;
     }
@@ -2301,7 +2303,7 @@ async function vidySweep(n) {
           const ms = await vidyPing(px);
           // ★ v1.17.56 (ইউজার: "fastest condition passed"): ধীরে-পাস-করা নোড সার্ভিং-এ কখনো
           //   ৩.৮সে-বাজেটে ফেরে না (মাপা: ৬.৩সে-এ-verified নোড রেসে ঢুকে শুধুই timeout) ⇒ শুধু PXVMS(৩.৫সে)-এর ভিতরে পাস-করা ঢোকে
-          if (ms > Number(process.env.PXVMS || 3500)) throw new Error('slow');
+          if (ms > Number(process.env.PXVMS || 4500)) throw new Error('slow');
           _ok++;
           vidyNodeOk(px, ms);
           if (!POOL.some(c => c.px === px) && POOL.length < PX_CAP) { POOL.push({ px: px, ms: ms }); PX_SITE.add(px); } // সেশন-পাস ⇒ পুলেও ঢোকে
@@ -2334,7 +2336,7 @@ async function vidySweep(n) {
       const full = poolsFull();
       const _readyHealthy = vidyReadyCount() >= Number(process.env.VYTARGET || 80);
       const _calm = _readyHealthy || (VIDY_OK.size >= 140 && POOL.length >= 160);
-      vidySweepNext((full || _readyHealthy) ? Number(process.env.VPXNIF || 60000) : (_calm ? Number(process.env.VPXNIC || 20000) : Number(process.env.VPXNI || 5000)));
+      vidySweepNext((full || _readyHealthy) ? Number(process.env.VPXNIF || 60000) : (_calm ? Number(process.env.VPXNIC || 20000) : Number(process.env.VPXNI || 2500)));
     }, 1200);
   }
 }
@@ -2709,6 +2711,7 @@ const VY_COOLRC = { ok: 0, bad: 0, pre: 0 };   // v1.34.262: মেয়াদ�
 const VY_REFILL = require('./tools/vidy-runtime/active_refill.cjs').create({
   ready: vidyReadyCount, why: VY_WHY,
   target: Number(process.env.VYTARGET || 80), parallel: Number(process.env.VYPAR || 16), busyParallel: Number(process.env.VYPARB || 4),
+  cooldown: Number(process.env.VYREFILLCD || 3600000), limit: Number(process.env.VYREFILLLIM || 120),
   getParallel: () => {
     const busy = INFLIGHT_STREAM > 0 || Date.now() - LAST_STREAM_AT < 3000 || Date.now() < MMR_ACTIVE_UNTIL;
     if (busy) return Number(process.env.VYPARB2 || 6);   // never race a user's playback for sockets
@@ -2736,7 +2739,7 @@ const VY_REFILL = require('./tools/vidy-runtime/active_refill.cjs').create({
     let parked = null;
     if ((process.env.VYPRECHK !== '0' || (isStaleRecheck && process.env.VYSTALERC !== '0')) && !PTUN_LIVE_FAST(px)) {
       let sl0 = false;
-      const preTmo = isStaleRecheck ? Number(process.env.VYSTALETMO || 5000) : Number(process.env.VYPRETMO || 6500);
+      const preTmo = isStaleRecheck ? Number(process.env.VYSTALETMO || 5000) : Number(process.env.VYPRETMO || 4500);
       try {
         await vySlot(1200); sl0 = true;
         parked = ptunPark(px, await ptunOpen(px, preTmo));
@@ -2753,7 +2756,7 @@ const VY_REFILL = require('./tools/vidy-runtime/active_refill.cjs').create({
       return null;
     }
     let slot = false; const t0 = Date.now();
-    const callTmo = Number(process.env.VYVALTMO || 3400);
+    const callTmo = Number(process.env.VYVALTMO || 4000);
     try {
       await vySlot(1200); slot = true;
       vpxCharge(px, 1); vpxSeedCharge(px);
@@ -2791,7 +2794,7 @@ setTimeout(() => {
     if (_ready < _tgt && Date.now() - _vyKeepLog >= 300000) {
       _vyKeepLog = Date.now();
       const st = VY_REFILL.stats();
-      console.log('[vy-keeper] ready=' + _ready + ' < ' + _tgt + ' lastWhy=' + ((st && st.lastWhy) || 'n/a') + ' inflight=' + (st && st.inflight));
+      console.log('[vy-keeper] ready=' + _ready + ' < ' + _tgt + ' lastWhy=' + (st && st.lastWhy ? JSON.stringify(st.lastWhy) : 'n/a') + ' inflight=' + (st && st.inflight));
     }
   }, Number(process.env.VYREFILLMS || 10000)).unref?.();
 }, Number(process.env.VYREFILLBOOT || 12000)).unref?.();
@@ -3110,20 +3113,20 @@ async function vidyFetch(o) { // ★ v1.17.56: verified-pool **ক্রমব�
       try {
         await vySlot(2600); gotSlot = true;
         if (raceSettled) throw new Error('vidy-hedge-cancelled');
-        const defTmo = Number(process.env.PXVTO || 3200);
+        const defTmo = Number(process.env.PXVTO || 3500);
         const laneTmo = o.foregroundDeadline ? Math.max(1500, Math.min(defTmo, o.foregroundDeadline - Date.now() + 250)) : defTmo;
         return await vidySessionP(px, raceOpts, laneTmo);
       } finally { if (gotSlot) vyFree(); vpxFree(px); }
     };
-    const hedge = String(process.env.VYHEDGE || '900') !== '0';
+    const hedge = String(process.env.VYHEDGE || '550') !== '0';
     if (!hedge) {
       try { return await lane(0); }
       catch (e) { if (groupSourceFailure && typeof o.onRaceFailure === 'function') o.onRaceFailure(); throw e; }
       finally { clearHedges(); }
     }
-    // ★ v1.34.284: দৈত্য-সার্ভারগুলো (miami/boise/atlanta/munich/chicago) তিন-লেনে; বাকিরা দুই-লেনে।
-    const lanes = [lane(0), lane(Number(process.env.VYHEDGE || 900))];
-    if (VGIANT && VGIANT.indexOf(o.srv) >= 0) lanes.push(lane(Number(process.env.VYHEDGE3 || 1900)));
+    // ★ v1.34.451: সব সার্ভারই দ্রুত ৩-লেন হেজ (0/550/1200ms) পায় — নন-জায়ান্টও আর ২-লেনে আটকাবে না।
+    const lanes = [lane(0), lane(Number(process.env.VYHEDGE || 550)), lane(Number(process.env.VYHEDGE3 || 1200))];
+    if (VGIANT && VGIANT.indexOf(o.srv) >= 0 && Number(process.env.VYHEDGE4 || 0) > 0) lanes.push(lane(Number(process.env.VYHEDGE4)));
     try { return await Promise.any(lanes); }
     catch (e) {
       if (groupSourceFailure && typeof o.onRaceFailure === 'function') o.onRaceFailure();
@@ -17819,16 +17822,15 @@ function getSources(tmdbId, type, s, e, title, cfg, titleP, requestStart) { // t
       const plFirst = pxplGoodAny(24).filter(px => !VIDY_DROP.has(px) && ((VIDY_OK.get(px) || {}).fails || 0) < 3);
       const rankedOk = [...VIDY_OK.keys()].sort((a, b) => {
         const proof = p => { const e = VIDY_OK.get(p) || {}; return e.sessionProof && now - e.sessionProof < 600000 && (e.fails || 0) < 2 ? 1 : 0; };
+        const okC = p => { const e = VIDY_OK.get(p) || {}; return (e.fails || 0) < 2 ? Math.min(3, e.ok || 0) : 0; };
         const warm = p => PTUN_LIVE_FAST(p) ? 1 : 0;
         const score = p => vidyScore(p) - Math.min(8, vpxLeft(p)) * 90 - warm(p) * 350;
-        return proof(b) - proof(a) || score(a) - score(b);
+        return proof(b) - proof(a) || okC(b) - okC(a) || score(a) - score(b);
       });
       return spreadSubnets([...plFirst, ...rankedOk].filter(px => !VIDY_DROP.has(px) && !snBanned(px) && ptunAllowed(px) && vpxLeft(px) >= 2));
     };
-    // Only when the proven Vidy bench has fewer than 24 diverse nodes (8 per
-    // 3-server group across initial + hedge + same-click retry), append general
-    // proxy bench candidates. Every candidate still passes the real seed+sources
-    // session and obeys per-IP quotas, /24 bans, cooling, and the 3-server cap.
+    // Only when the proven Vidy bench has fewer than 36 diverse nodes (across
+    // initial + hedge + same-click retry), append general proxy bench candidates.
     const groupCandidates = () => {
       const proven = eligibleVidy();
       if (proven.length >= 24) return proven;
@@ -17989,7 +17991,7 @@ function getSources(tmdbId, type, s, e, title, cfg, titleP, requestStart) { // t
     const allP = Promise.all(allow.map(s2 => sameClick.run(
       () => budget(s2),
       () => one(s2, true).then(r => { if (r && r.ok) okWave++; return r; }),
-      Number(process.env.VRETRY_DELAY || 3300)
+      Number(process.env.VRETRY_DELAY || 2600)
     ).then(r => { if (!r.srv) r.srv = s2; if (!r.ok && raceFailures.has(s2)) vsrvBad(vsrvKey({ srv: s2, tmdbId, q: { mediaType: type, seasonId: type === 'tv' ? String(s || 1) : '', episodeId: type === 'tv' ? String(e || 1) : '' } })); part.push(r); return r; })));
     const picked = await Promise.race([allP, new Promise(r => setTimeout(() => r(null), VPICK))]);
     let rs;
