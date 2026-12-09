@@ -26,11 +26,11 @@ test('441 collection source anchors (PX_LOCAL, sample split, hungry gap)', () =>
   assert.ok(serverSrc.includes('const cands = remoteC.concat(localC);'));
   assert.ok(serverSrc.includes('!have.has(px) && !rset.has(px)'));
   assert.ok(serverSrc.includes('remoteC.slice(0, rShare).concat(localC.slice(0, sampleN - rShare))'));
-  assert.ok(serverSrc.includes('const _hungry = POOL.length < 300 || _benchN < Number(process.env.PXBMIN || 60);'));
-  assert.ok(serverSrc.includes('PXSAMPLEBIG || 600'));
+  assert.ok(serverSrc.includes('const _hungry = POOL.length < 600 || _benchN < Number(process.env.PXBMIN || 120);')); // ★ v1.34.452: hungry 300→600, PXBMIN 60→120
+  assert.ok(serverSrc.includes('PXSAMPLEBIG || 1200')); // ★ v1.34.452: sample 600→1200 (gate 2500ms unchanged)
   // gap: POOL≥150 but bench<60 → 2min tier (previously the bench trigger hit the 300s gap)
   assert.ok(serverSrc.includes('PXGAPB || 120000'));
-  assert.ok(serverSrc.includes('_benchN < Number(process.env.PXBMIN || 60) ? Number(process.env.PXGAPB || 120000)'));
+  assert.ok(serverSrc.includes('_benchN < Number(process.env.PXBMIN || 120) ? Number(process.env.PXGAPB || 120000)'));
   // pxRawPush still runs on the merged list (remote first → newest in PX_RAW)
   const iRaw = serverSrc.indexOf('pxRawPush(cands);');
   const iLocal = serverSrc.indexOf('const localC = shuffle(PX_LOCAL.filter');
@@ -107,28 +107,28 @@ test('441 enrichPool behavioral: no internet → sample still collects from loca
   assert.ok(!ctx.probeCalls.includes('2.2.2.2:80'), 'no remote candidates exist');
 });
 
-test('441 enrichPool behavioral: bench<60 runs at 130s (old 300s gap would skip); bench≥60 skips', async () => {
+test('441 enrichPool behavioral: bench<PXBMIN runs at 130s (120s tier); bench≥120 skips at 130s (150s gap)', async () => {
   const pool = Array.from({ length: 200 }, (_, i) => ({ px: 'p' + i, ms: 10 }));
-  const ctx = mkCtx({ pool, directGet: async () => '' }); // PX_SITE empty → bench 0 < 60 → gap 120000
+  const ctx = mkCtx({ pool, directGet: async () => '' }); // PX_SITE empty → bench 0 < PXBMIN(120) → gap 120000
   vm.runInContext('_lastEnrich = Date.now() - 130000', ctx);
   const before = ctx.probeCalls.length;
   await vm.runInContext('enrichPool()', ctx);
-  assert.ok(ctx.probeCalls.length > before, 'bench<60: enrich runs at 130s (gap 120s tier)');
+  assert.ok(ctx.probeCalls.length > before, 'bench<PXBMIN: enrich runs at 130s (gap 120s tier)');
 
-  // now bench ≥ 60 → gap falls back to 300s (VIDY_OK empty) → same 130s age must SKIP
-  for (let i = 0; i < 60; i++) ctx.PX_SITE.add('p' + i);
+  // now bench ≥ PXBMIN(120) → gap falls back to healthy 150s (VIDY_OK empty) → same 130s age must SKIP
+  for (let i = 0; i < 120; i++) ctx.PX_SITE.add('p' + i);
   vm.runInContext('_lastEnrich = Date.now() - 130000', ctx);
   const before2 = ctx.probeCalls.length;
   await vm.runInContext('enrichPool()', ctx);
-  assert.equal(ctx.probeCalls.length, before2, 'bench≥60: 130s is inside the 300s gap → skipped');
+  assert.equal(ctx.probeCalls.length, before2, 'bench≥120: 130s is inside the 150s gap → skipped');
 });
 
-test('441 enrichPool behavioral: healthy POOL (≥300) with bench≥60 keeps the small 240 sample', async () => {
-  const pool = Array.from({ length: 320 }, (_, i) => ({ px: 'q' + i, ms: 10 }));
-  const bench = Array.from({ length: 60 }, (_, i) => 'q' + i);
+test('441 enrichPool behavioral: healthy POOL (≥600) with bench≥120 keeps the default 400 sample', async () => {
+  const pool = Array.from({ length: 620 }, (_, i) => ({ px: 'q' + i, ms: 10 }));
+  const bench = Array.from({ length: 120 }, (_, i) => 'q' + i);
   const ctx = mkCtx({ pool, bench, directGet: async () => '' });
   await vm.runInContext('enrichPool()', ctx);
-  // not hungry → sampleN 240, all local (remote empty) → probe count ≤ 240
-  assert.ok(ctx.probeCalls.length > 0 && ctx.probeCalls.length <= 240,
+  // not hungry → sampleN 400, all local (remote empty) → probe count ≤ 400
+  assert.ok(ctx.probeCalls.length > 0 && ctx.probeCalls.length <= 400,
     'healthy pool keeps default sample size, got ' + ctx.probeCalls.length);
 });

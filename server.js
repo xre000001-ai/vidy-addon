@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.451';
+const VERSION = '1.34.452';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -338,7 +338,7 @@ async function pxCheckerWave() {
     pxSiteSave(); // v1.34.65: bench-state disk-e rakho
     const benchN = POOL.filter(c => PX_SITE.has(c.px)).length;
     try { global.__benchN = benchN; } catch (e) { }
-    if (benchN < Number(process.env.PXBMIN || 60)) { setTimeout(enrichPool, 2000).unref(); if (PXCHK % 10 === 1) console.log('[pxbench-keeper] bench=' + benchN + ' < 60 -> enrich now'); }
+    if (benchN < Number(process.env.PXBMIN || 120)) { setTimeout(enrichPool, 2000).unref(); if (PXCHK % 10 === 1) console.log('[pxbench-keeper] bench=' + benchN + ' < ' + (Number(process.env.PXBMIN || 120)) + ' -> enrich now'); } // ★ v1.34.452: PXBMIN 60->120 — বেঞ্চ কম থাকলে দ্রুত সংগ্রহ
     if (cut || PXCHK % 15 === 1 || process.env.VPCHK) console.log('[pxchk] wave=' + wave.length + ' site=' + cok + ' spare=' + cspare + ' dead=' + cdead + ' pool=' + POOL.length + ' bench=' + benchN + ' cut=' + cut); // VPCHK=1: প্রতি-ঢেউয়ে-লগ (ডিবাগ)
   } finally { pxChkBusy = false; }
 }
@@ -1025,8 +1025,8 @@ async function enrichPool() {
   if (process.uptime() < Number(process.env.PXBOOT || 45)) return; // boot settle guard (runs after initial pool checks settle)
   const _benchN = POOL.filter(c => PX_SITE.has(c.px)).length;   // ★ v1.34.441: বেঞ্চ-কম হলে দ্রুত সংগ্রহ
   const _gap = (POOL.length < 150) ? Number(process.env.PXGAP || 60000)
-    : (_benchN < Number(process.env.PXBMIN || 60) ? Number(process.env.PXGAPB || 120000)   // ★ v1.34.441: bench<60 → ২মিন (আগে ট্রিগার gap-এ আটকে যেত)
-      : ((VIDY_OK.size < Number(process.env.VPXMAX || 240)) ? 300000 : 420000));
+    : (_benchN < Number(process.env.PXBMIN || 120) ? Number(process.env.PXGAPB || 120000)   // ★ v1.34.441: bench<PXBMIN → ২মিন (আগে ট্রিগার gap-এ আটকে যেত) // ★ v1.34.452: PXBMIN 120
+      : ((VIDY_OK.size < Number(process.env.VPXMAX || 240)) ? 150000 : 240000));   // ★ v1.34.452: সুস্থ-গ্যাপ ৩০০/৪২০সে → ১৫০/২৪০সে (সংগ্রহ দ্রুত, ভ্যালিডেশন অপরিবর্তিত)
   if (POOL.length >= 150 && Date.now() - _lastEnrich < _gap) return;
   _training = true; _lastEnrich = Date.now();
   try {
@@ -1101,8 +1101,8 @@ async function enrichPool() {
     const cands = remoteC.concat(localC);   // রিমোট আগে ⇒ PX_RAW-এ রিমোটই "নতুন" (pxRawRecent রিমোটকে আগে দেয়)
     pxRawPush(cands); // ★ v1.17.56: vidy-প্রশিক্ষণের জন্যে তাজা-প্রার্থী জমা (এখন লোকাল-সহ)
     // ★ v1.34.441: ক্ষুধারত হলে বড় নমুনা; নমুনার অর্ধেক লোকাল (লোকাল না থাকলে সব রিমোট — আগেরমতো)
-    const _hungry = POOL.length < 300 || _benchN < Number(process.env.PXBMIN || 60);
-    const sampleN = _hungry ? Number(process.env.PXSAMPLEBIG || 600) : Number(process.env.PXSAMPLE || 240);
+    const _hungry = POOL.length < 600 || _benchN < Number(process.env.PXBMIN || 120);   // ★ v1.34.452: ক্ষুধা-সীমা ৩০০→৬০০ (বড় নমুনা দীর্ঘক্ষণ)
+    const sampleN = _hungry ? Number(process.env.PXSAMPLEBIG || 1200) : Number(process.env.PXSAMPLE || 400);   // ★ v1.34.452: নমুনা ২× (ভর্তি-সীমা ২৫০০ms একই)
     const rShare = localC.length ? Math.min(remoteC.length, Math.ceil(sampleN / 2)) : Math.min(remoteC.length, sampleN);
     const sample = remoteC.slice(0, rShare).concat(localC.slice(0, sampleN - rShare));
     const good = [];
@@ -22288,7 +22288,7 @@ setInterval(() => { nxBenchHealth(); }, 15000).unref();
   // ★ v1.17.31: MovieBox-এর বেঞ্চ-বীজ — চাইল্ড স্পনের আগেই একবার সিঙ্ক হয়েছে, এরপর প্রতি ৪ মিনিটে ব্যাকগ্রাউন্ডে
   setInterval(() => { try { mbPoolSync(false); } catch (e) { } }, 240000).unref();
   setTimeout(enrichPool, 75000).unref(); // staggered boot enrich
-  setInterval(enrichPool, 600000).unref();
+  setInterval(enrichPool, Number(process.env.PXFREQ || 300000)).unref();   // ★ v1.34.452: ১০মিন → ৫মিন (সংগ্রহ-কম্পকাল অর্ধেক)
   const warmBases0 = () => { try { warmBases(); } catch (e) {} };
   setTimeout(warmBases0, 1500).unref();
   setInterval(warmBases0, 90000).unref();
