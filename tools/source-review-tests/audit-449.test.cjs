@@ -16,7 +16,7 @@ test('enrich bootstrap: gate allows empty POOL (lost pool file recovers)', () =>
   const head = src.slice(i, src.indexOf('\n', src.indexOf('return;', i)) + 1);
   assert.ok(head.includes('PX_ENRICH'), 'env kill-switch kept');
   assert.ok(!head.includes('!POOL.length'), 'old !POOL.length deadlock gate must be gone (empty pool = bootstrap, not brick)');
-  assert.ok(/v1\.34\.449[\s\S]{0,300}have=empty-safe/.test(src.slice(i, i + 1000)), 'bootstrap comment present');
+  assert.ok(/v1\.34\.\d+[\s\S]{0,300}have=empty-safe/.test(src.slice(i, i + 1000)), 'bootstrap comment present'); // version-agnostic (449's own bump broke this pin — same lesson as audit-447)
 });
 
 test('[vy-keeper]: vyReady<80 logs every 5 min with refill stats', () => {

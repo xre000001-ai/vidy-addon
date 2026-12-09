@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.449';
+const VERSION = '1.34.450';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -1020,7 +1020,7 @@ const PX_LOCAL = (() => {
 let _training = false, _lastEnrich = 0;
 async function enrichPool() {
   if (_training || process.env.PX_ENRICH === '0' || Date.now() < MMR_ACTIVE_UNTIL || INFLIGHT_STREAM > 0 || !loopOk()) return;
-  // v1.34.449: `!POOL.length` গেট বাদ — পুল-ফাইল হারালে/পড়া না-গেলে boot-এ POOL=[] থাকে,
+  // v1.34.450: `!POOL.length` গেট বাদ — পুল-ফাইল হারালে/পড়া না-গেলে boot-এ POOL=[] থাকে,
   //   তখন enrich নিজে থেকেই ভরতি করবে (have=empty-safe)। আগে এই গেটে খালি পুল চিরতরে খালি থাকত।
   if (process.uptime() < Number(process.env.PXBOOT || 45)) return; // boot settle guard (runs after initial pool checks settle)
   const _benchN = POOL.filter(c => PX_SITE.has(c.px)).length;   // ★ v1.34.441: বেঞ্চ-কম হলে দ্রুত সংগ্রহ
@@ -2782,7 +2782,7 @@ const VY_REFILL = require('./tools/vidy-runtime/active_refill.cjs').create({
     finally { if (slot) vyFree(); vpxFree(px); }
   }
 });
-let _vyKeepLog = 0; // v1.34.449: vyReady<80 হলে ৫মিনিট-পরপর কিপার-লগ (bench-এর [pxbench-keeper]-এর মতো; আগে _health ছাড়া কেউ জানত না)
+let _vyKeepLog = 0; // v1.34.450: vyReady<80 হলে ৫মিনিট-পরপর কিপার-লগ (bench-এর [pxbench-keeper]-এর মতো; আগে _health ছাড়া কেউ জানত না)
 setTimeout(() => {
   VY_REFILL.tick().catch(() => {});
   setInterval(() => {
@@ -17609,6 +17609,7 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
     ]);
     if (Array.isArray(cards) && cards.length) _liveCards = cards;
     try { diag('vidy', 'foreground n=' + (cards || []).length + ' elapsed=' + (Date.now() - t0) + 'ms'); } catch (_) {}
+    srcStatRec('vidy', (cards || []).length, (cfg && (cfg.__bg || cfg.__slow)) ? -1 : Date.now() - t0);   // ★ v1.34.450: vidy-ও srcstats-এ (calls/cards/streak0) — আগে শুধু diag-এ ছিল, /_srcstats-এ অদৃশ্য (avgMs≈0 ⇒ vOn=0 বা সাথে-সাথে ফাঁকা; দীর্ঘ ⇒ সেশন ব্যর্থ)
     if (DBG) console.error('[srcdbg] vidy-cards settled @' + (Date.now() - t0) + 'ms n=' + (cards || []).length);
     if (!live.length) { if (_watch) clearInterval(_watch); return cards; } // সব-বন্ধ → শূন্য-অপেক্ষা
     const el = Date.now() - t0;
@@ -17629,7 +17630,7 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
       }
     }
     const all = _mergeCards(cards, outs, true);
-    try { LAST_SRC = { ts: Date.now(), el: el, cards: all.length, src: live.map((x2, i2) => x2.key + ':' + (outs[i2] ? outs[i2].length : 'cut')) }; } catch (e) { }
+    try { LAST_SRC = { ts: Date.now(), el: el, cards: all.length, v: (cards || []).length, src: live.map((x2, i2) => x2.key + ':' + (outs[i2] ? outs[i2].length : 'cut')) }; } catch (e) { }   // ★ v1.34.450: v = vidy-কার্ড (শূন্য-হলে src সমষ্টির সাথে মেলানো যায়)
     _allOut = all;
     if (DBG) console.error('[srcdbg] RID=' + t0 + ' withSources el=' + el + 'ms uniLeft=' + uniLeft + 'ms → ' + all.length + ' কার্ড (partial=' + !!all.$partial + ') সোর্স=' + live.map((x2, i2) => x2.key + ':' + (outs[i2] ? outs[i2].length : 'কাটা')).join(','));
 
