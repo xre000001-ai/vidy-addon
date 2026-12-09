@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.452';
+const VERSION = '1.34.453';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -20608,7 +20608,7 @@ const server = http.createServer((req, res) => FG_CONTEXT.run({ active: true }, 
       RT_INFLIGHT.set(kRT, pr);
       res = w;
     }
-    if (p === '/_health') { const _vf = [...VIDY_OK.values()].filter(v => v.ts && Date.now() - v.ts < Number(process.env.PXFRESH || 240000)).length; return sendJson(res, 200, { ok: 1, cg: CG_ST, cgDead: CG_DEAD.size, cgSrc: Object.fromEntries([...CG_SRC].map(([k, v]) => [k, { ok: v.ok, fail: v.fail, down: v.down > Date.now() ? Math.round((v.down - Date.now()) / 1000) : 0 }])), version: VERSION, curlOk: (() => { try { return m4uCurlOK(); } catch (_) { return null; } })(), cache: CACHE_ST, bg: BG_ST, pwhy: PART_WHY, up: Math.round(process.uptime()), deploy: 'v' + VERSION, mmpool: { size: MM_POOL.length, bench: MM_SITE.size, discovery: MM_DISCOVERY.stats(), resolverFresh: [...MM_RESOLVE_OK.values()].filter(t => Date.now() - t < 600000).length, resolverChecks: MM_RESOLVE_BENCH_STATS, pruned: MM_PRUNED, hub4k: MMHUB_ST, vidrift: VR_ST, cooling: [...MM_COOL.values()].filter(t => t > Date.now()).length, race: MM_RACE_ST }, pool: POOL.length, pxbench: POOL.filter(c => PX_SITE.has(c.px)).length, pxbf: PX_BF.size, memo: memo.size, gw: (typeof GW !== 'undefined' ? GW.size : -1), nx: NEXBASE ? 1 : 0, nxpool: NXBENCH, nxwaves: NXWAVES, nxsize: NXSIZE, tw: TWBASE ? 1 : 0, rt: RTBASE ? 1 : 0, mls: (process.env.MLSD !== '0') ? 1 : 0, mlsindex: require('./tools/mls-index-lab/runtime_index').stats(), mlslinks: Object.assign({active:mlsLinkRaceActive}, MLS_LINK_METRICS), mlbdRuntime: {queue:MLBD_WL.stats(),net:MLBD_NET_METRICS,mirrorReady:!!MLBD_BASE,mirrorFlight:!!MLBD_MIRROR_FLIGHT,mirrorBlocked:!!(MLBD_BASE && hostBad(MLBD_BASE))}, vsp: VSP_POOL.length, vy: VIDY_OK.size, vyfresh: _vf, vyReady: vidyReadyCount(), vyBlocks: vidyBlockCounts(), vyRefill: VY_REFILL.stats(), vyCoolRecheck: VY_COOLRC, vyWhy: VY_WHY, vyBusy: VPX_BUSY.size, vyDiscovery: VY_DISCOVERY.stats(), vhg: (typeof VHG !== 'undefined' ? VHG : 0), pxpl: (typeof PXPL !== 'undefined' ? PXPL.size : 0), rtmq: RT_MQ_ST, dti: (typeof DT_IDX !== 'undefined' ? DT_IDX : 0), dtst: (typeof DT_ST !== 'undefined' ? DT_ST : 0), dtsh: (typeof DT_SH !== 'undefined' ? { on: DT_SH.on, src: DT_SH.src, pre: DT_SH.pre, loaded: DT_SH.loaded, hits: DT_SH.hits, miss: DT_SH.miss, cache: (typeof DT_SH_CACHE !== 'undefined' ? DT_SH_CACHE.size : 0), err: DT_SH.err, units: (DT_SH.man && DT_SH.man.units) || null, slugs: (DT_SH.man && DT_SH.man.slugs || []).length } : 0), lastreq: { el: LR.el, n: LR.total, pend: LR.pend, p: LR.path, sr: (LR.sr || []).map(x => x[0] + ':' + x[1] + '@' + x[2]) } }); } // v1.34.95, v1.34.105 // ★ v1.21.9: vy=verified vidy নোড, vyfresh=৪মিন-তাজা // v1.15.71: vsp=Vidsrc-পুল-আকার // v1.15.18: pxbench=সাইট-প্রমাণিত-বেঞ্চ (v1.15.8: nxpool=MB-বেঞ্চ)
+    if (p === '/_health') { const _vf = [...VIDY_OK.values()].filter(v => v.ts && Date.now() - v.ts < Number(process.env.PXFRESH || 240000)).length; return sendJson(res, 200, { ok: 1, cg: CG_ST, cgDead: CG_DEAD.size, cgSrc: Object.fromEntries([...CG_SRC].map(([k, v]) => [k, { ok: v.ok, fail: v.fail, down: v.down > Date.now() ? Math.round((v.down - Date.now()) / 1000) : 0 }])), version: VERSION, curlOk: (() => { try { return m4uCurlOK(); } catch (_) { return null; } })(), cache: CACHE_ST, bg: BG_ST, pwhy: PART_WHY, up: Math.round(process.uptime()), deploy: 'v' + VERSION, mmpool: { size: MM_POOL.length, bench: MM_SITE.size, discovery: MM_DISCOVERY.stats(), resolverFresh: [...MM_RESOLVE_OK.values()].filter(t => Date.now() - t < 600000).length, resolverChecks: MM_RESOLVE_BENCH_STATS, pruned: MM_PRUNED, hub4k: MMHUB_ST, vidrift: VR_ST, cooling: [...MM_COOL.values()].filter(t => t > Date.now()).length, race: MM_RACE_ST }, pool: POOL.length, pxbench: POOL.filter(c => PX_SITE.has(c.px)).length, pxbf: PX_BF.size, memo: memo.size, gw: (typeof GW !== 'undefined' ? GW.size : -1), nx: NEXBASE ? 1 : 0, nxpool: NXBENCH, nxwaves: NXWAVES, nxsize: NXSIZE, tw: TWBASE ? 1 : 0, rt: RTBASE ? 1 : 0, mls: (process.env.MLSD !== '0') ? 1 : 0, mlsindex: require('./tools/mls-index-lab/runtime_index').stats(), mlslinks: Object.assign({active:mlsLinkRaceActive}, MLS_LINK_METRICS), mlbdRuntime: {queue:MLBD_WL.stats(),net:MLBD_NET_METRICS,mirrorReady:!!MLBD_BASE,mirrorFlight:!!MLBD_MIRROR_FLIGHT,mirrorBlocked:!!(MLBD_BASE && hostBad(MLBD_BASE))}, vsp: VSP_POOL.length, vy: VIDY_OK.size, vyfresh: _vf, vyReady: vidyReadyCount(), vyBlocks: vidyBlockCounts(), vyRefill: VY_REFILL.stats(), vyCoolRecheck: VY_COOLRC, vyWhy: VY_WHY, vyBusy: VPX_BUSY.size, vyDiscovery: VY_DISCOVERY.stats(), warm: WARM_ST, vhg: (typeof VHG !== 'undefined' ? VHG : 0), pxpl: (typeof PXPL !== 'undefined' ? PXPL.size : 0), rtmq: RT_MQ_ST, dti: (typeof DT_IDX !== 'undefined' ? DT_IDX : 0), dtst: (typeof DT_ST !== 'undefined' ? DT_ST : 0), dtsh: (typeof DT_SH !== 'undefined' ? { on: DT_SH.on, src: DT_SH.src, pre: DT_SH.pre, loaded: DT_SH.loaded, hits: DT_SH.hits, miss: DT_SH.miss, cache: (typeof DT_SH_CACHE !== 'undefined' ? DT_SH_CACHE.size : 0), err: DT_SH.err, units: (DT_SH.man && DT_SH.man.units) || null, slugs: (DT_SH.man && DT_SH.man.slugs || []).length } : 0), lastreq: { el: LR.el, n: LR.total, pend: LR.pend, p: LR.path, sr: (LR.sr || []).map(x => x[0] + ':' + x[1] + '@' + x[2]) } }); } // v1.34.95, v1.34.105 // ★ v1.21.9: vy=verified vidy নোড, vyfresh=৪মিন-তাজা // v1.15.71: vsp=Vidsrc-পুল-আকার // v1.15.18: pxbench=সাইট-প্রমাণিত-বেঞ্চ (v1.15.8: nxpool=MB-বেঞ্চ)
     // ★ v1.34.267 (ডায়াগনস্টিক, হোস্ট-হোয়াইটলিস্টেড): প্রোড-IP থেকে একটি হপ সত্যিই খুলছে কি না দেখা।
     //   শুধু GET, কেবল এই সোর্স-হোস্টগুলোর জন্য, উত্তর ৩০০ বাইটে কাটা — জেনেরিক প্রক্সি নয়।
     if (p === '/_probe') {   // v1.34.270: এক-সোর্স সরাসরি মাপা — **জব-ভিত্তিক** (এজ-টাইমআউটে কাটে না)
@@ -20864,6 +20864,7 @@ const server = http.createServer((req, res) => FG_CONTEXT.run({ active: true }, 
       });
     }
     if (p === '/_lastsrc') return sendJson(res, 200, LAST_SRC || {});
+    if (p === '/_warm') { const _f = /[?&]force=1/.test(String(req.url || '')); Promise.resolve(globalWarmTick(_f)).then(() => sendJson(res, 200, { ok: 1, busy: _warmBusy, st: WARM_ST })).catch(e => sendJson(res, 200, { ok: 0, err: String(e && e.message).slice(0, 60) })); return; } // ★ v1.34.453: ম্যানুয়াল ওয়ার্ম + অবস্থা (?force=1 আইডল-গেট বাইপাস)
     if (p === '/_pools') { // ★ v1.22.0: প্রতি-সোর্স প্রক্সি-পুলের অবস্থা
       const now = Date.now(), out = {};
       /* ★ v1.28.1: তালিকা আর হাতে-লেখা নয় — `SRC_PROBE`-এর সব কী (আগে mv/hs/hc/mlb বাদ-পড়ে প্রোডে নিবেদিত পুলগুলো দেখাই যাত্ব না) */
@@ -22432,5 +22433,47 @@ function memPurgeAll(lvl) {
   }
   return n;
 }
+// ===== ★ v1.34.453 — global warm keeper (FIRST_TAP R2): ফার্স্ট-ট্যাপে সব ঠান্ডা-পাথ উষ্ণ থাকুক =====
+//  প্রতি টিকে একটি স্টেপ (৮ স্টেপ × WARMMS ⇒ পূর্ণ-চক্র ≈ ৬ মিনিট) — শুধু আইডল-সময়ে:
+//  কোনো ফোরগ্রাউন্ড স্ট্রিম চলছে না, লুপ-ল্যাগ নেই, MMR সক্রিয় নয় ⇒ ট্যাপ-রেসে কখনো ঢোকে না।
+//  যা ঢাকা হয়: tw/rt রেজলভার-চেইন (কোল্ড ১২.৫সে), mlb ইনডেক্স+টোকেন, mls রুট/সার্চ,
+//  hm সার্চ-চেইন, vsp চেইন, hd imdb+সার্চ, এবং মেটাডেটা (nm/year/imdb মেমো)।
+//  যা ছোঁয় না: দ্রুত-সোর্স-তালিকা (nx/mm/m4u/sky/dt/vidy/cj — ইতিমধ্যে সচল);
+//  vidy-পাশে tunWarm(২৫সে)/vhotWarm(১৫০সে)/warmBases(৯০সে)/selfPing(৩মিন) আগে থেকেই চলে।
+let _warmBusy = false, _warmI = 0;
+const WARM_ST = { runs: 0, i: 0, last: null };
+const WARM_ID = Number(process.env.WARMID || 27205);   // জনপ্রিয় টাইটেল (Fight Club) — ফল বর্জন, শুধু যন্ত্র উষ্ণ
+async function globalWarmTick(force) {
+  if (_warmBusy) return;
+  if (!force && (INFLIGHT_STREAM > 0 || Date.now() - LAST_STREAM_AT < 8000 || Date.now() < MMR_ACTIVE_UNTIL || !loopOk())) return;
+  const warmTitle = () => nameForTmdb(WARM_ID, 'movie').catch(() => '');
+  const steps = [
+    async () => { await Promise.all([nameForTmdb(WARM_ID, 'movie'), yearForTmdb(WARM_ID, 'movie'), tmdbToImdb(String(WARM_ID), 'movie')]); return 'meta'; },
+    async () => { const t = await warmTitle(); if (t) await twrStreams(TWBASE, 'toonworld', t, 'movie', 0, 0); return 'tw'; },
+    async () => { const t = await warmTitle(); if (t) await twrStreams(RTBASE, 'raretoons', t, 'movie', 0, 0); return 'rt'; },
+    async () => { const t = await warmTitle(); if (t) await mlbdTask(Promise.resolve(t), Promise.resolve({ id: WARM_ID, name: t, year: 1999 }), 'movie', 0, 0, 0); return 'mlb'; },
+    async () => { const t = await warmTitle(); if (t) await mlsTask(Promise.resolve(t), Promise.resolve({ id: WARM_ID, name: t, year: 1999 }), 'movie', 0, 0, 'warm' + WARM_ID); return 'mls'; },
+    async () => { const t = await warmTitle(); await hmStreams(WARM_ID, t, 'movie', 0, 0, '', 0); return 'hm'; },
+    async () => { await vspStreams(WARM_ID, 'movie', 0, 0, [], ''); return 'vsp'; },
+    async () => { const [im, t] = await Promise.all([tmdbToImdb(String(WARM_ID), 'movie'), warmTitle()]); if (im || t) await hdStreams(im || '', t || '', 'movie', 0, 0, '', 0, {}); return 'hd'; },
+  ];
+  _warmBusy = true;
+  const t0 = Date.now();
+  const step = steps[_warmI % steps.length];
+  _warmI++; WARM_ST.i = _warmI;
+  try {
+    const name = await Promise.race([
+      step(),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('warm-timeout')), Number(process.env.WARMTMO || 15000))),
+    ]);
+    WARM_ST.runs++; WARM_ST.last = { step: name, ms: Date.now() - t0, err: 0 };
+    console.log('[warm] ' + name + ' ok ' + (Date.now() - t0) + 'ms');
+  } catch (e) {
+    WARM_ST.runs++; WARM_ST.last = { step: 'i' + _warmI, ms: Date.now() - t0, err: String((e && e.message) || e).slice(0, 40) };
+    console.log('[warm] ' + WARM_ST.last.step + ' err ' + WARM_ST.last.err);
+  } finally { _warmBusy = false; }
+}
+setTimeout(() => { globalWarmTick().catch(() => { }); }, Number(process.env.WARMBOOT || 90000)).unref?.();   // বুট-সেটেলের পর প্রথম স্টেপ
+setInterval(() => { globalWarmTick().catch(() => { }); }, Number(process.env.WARMMS || 45000)).unref?.();
 try { global.__memPurgeAll = memPurgeAll; } catch (e) { }
 module.exports = { vidyDecrypt, getSources, findTmdb, mlbdStreams, mlbdTask, mlbdOn, mlbdMirror, _internal: { keystream, mix, fnv1a } };
