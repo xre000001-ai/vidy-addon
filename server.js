@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.454';
+const VERSION = '1.34.455';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -22454,6 +22454,8 @@ const WARM_STEPS = [
     if (im) await Promise.all([findTmdbInfo(im, 'movie').catch(() => null), epMetaForImdb(im, 'movie', 0, 0).catch(() => null)]);
     return 'meta';
   },
+  // ১b. সাব-চেইন (kickSubs-প্যাটার্ন: mbSubs ৩০মিন-ক্যাশ + nethex-প্রক্সি-সাব) — tap-পরের সাব-লোডও ঠান্ডা
+  async () => { const im = await tmdbToImdb(String(WARM_ID), 'movie').catch(() => ''); if (im) await mbSubs(im, 'movie', 0, 0); return 'subs'; },
   // ২–৩. tw/rt রেজলভার-চেইন (কোল্ড ১২.৫সে ছিল)
   async () => { const t = await nameForTmdb(WARM_ID, 'movie').catch(() => ''); if (t) await twrStreams(TWBASE, 'toonworld', t, 'movie', 0, 0); return 'tw'; },
   async () => { const t = await nameForTmdb(WARM_ID, 'movie').catch(() => ''); if (t) await twrStreams(RTBASE, 'raretoons', t, 'movie', 0, 0); return 'rt'; },
@@ -22487,7 +22489,7 @@ const WARM_STEPS = [
   // ১১. অ্যাডন-চারটি: nex/tx/lx রিমোট-অ্যাডন + cj লোকাল-ইঞ্জিন (ফেক-req, ডিফল্ট-অরিজিন)
   async () => {
     await Promise.all([
-      nexPFor('movie', 'tmdb:' + WARM_ID, 0, 0, WARM_REQ, undefined, undefined),
+      nexPFor('movie', 'tmdb:' + WARM_ID, 0, 0, WARM_REQ, undefined, nameForTmdb(WARM_ID, 'movie').catch(() => '')), // ttlIn = টাইটেল (রুট tp পাঠায়)
       txPFor('movie', 'tmdb:' + WARM_ID, 0, 0, WARM_REQ, undefined),
       lxPFor('movie', 'tmdb:' + WARM_ID, 0, 0, WARM_REQ, undefined),
       cjPFor('movie', String(WARM_ID), 0, 0, WARM_REQ, undefined),

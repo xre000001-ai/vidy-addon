@@ -50,6 +50,10 @@ test('rev.2 steps: fast batch + ott/az/dt + remote/local addons', () => {
     "nexPFor('movie', 'tmdb:' + WARM_ID", "txPFor('movie', 'tmdb:' + WARM_ID",
     "lxPFor('movie', 'tmdb:' + WARM_ID", "cjPFor('movie', String(WARM_ID)",
     "return 'fast'", "return 'ottaz'", "return 'addons'",
+    // v1.34.455: nex ttlIn is the TITLE (route passes tp; needTtl fills card titles) — not undefined
+    "nexPFor('movie', 'tmdb:' + WARM_ID, 0, 0, WARM_REQ, undefined, nameForTmdb(WARM_ID, 'movie')",
+    // v1.34.455: sub-chain warmth (kickSubs pattern — mbSubs 30min cache + nethex proxy subs)
+    'mbSubs(im, \'movie\', 0, 0)', "return 'subs'",
   ]) assert.ok(body.includes(needle), 'rev.2 step missing: ' + needle);
   // safe origins: public originOf for stream fns, fake req for PFor addons
   assert.ok(src.includes('const WARM_ORIGIN = originOf({ headers: {} })'), 'public origin');
