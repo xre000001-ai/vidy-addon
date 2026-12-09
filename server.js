@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.453';
+const VERSION = '1.34.454';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -22433,33 +22433,74 @@ function memPurgeAll(lvl) {
   }
   return n;
 }
-// ===== ★ v1.34.453 — global warm keeper (FIRST_TAP R2): ফার্স্ট-ট্যাপে সব ঠান্ডা-পাথ উষ্ণ থাকুক =====
-//  প্রতি টিকে একটি স্টেপ (৮ স্টেপ × WARMMS ⇒ পূর্ণ-চক্র ≈ ৬ মিনিট) — শুধু আইডল-সময়ে:
-//  কোনো ফোরগ্রাউন্ড স্ট্রিম চলছে না, লুপ-ল্যাগ নেই, MMR সক্রিয় নয় ⇒ ট্যাপ-রেসে কখনো ঢোকে না।
-//  যা ঢাকা হয়: tw/rt রেজলভার-চেইন (কোল্ড ১২.৫সে), mlb ইনডেক্স+টোকেন, mls রুট/সার্চ,
-//  hm সার্চ-চেইন, vsp চেইন, hd imdb+সার্চ, এবং মেটাডেটা (nm/year/imdb মেমো)।
-//  যা ছোঁয় না: দ্রুত-সোর্স-তালিকা (nx/mm/m4u/sky/dt/vidy/cj — ইতিমধ্যে সচল);
+// ===== ★ v1.34.454 — global warm keeper rev.2 (FIRST_TAP R2): ফার্স্ট-ট্যাপে সব ঠান্ডা-পাথ উষ্ণ =====
+//  rev.1(453): meta/tw/rt/mlb/mls/hm/vsp/hd — rev.2(454) যোগ: fast (nx/mm/m4u/sky), ott/az/dt,
+//  addons (nex/tx/lx/cj), tt-রুট-মেটা (findTmdbInfo + epMetaForImdb)। প্রথম-পাস দ্রুত-গ্যাপে
+//  (WARMFAST: বুটের পর ≈২ মিনিটে পূর্ণ চক্র) → তারপর স্থায়ী ঘোরা (WARMMS)।
+//  আইডল-গেট অটুট: ট্যাপ-রেসে কখনো ঢোকে না (INFLIGHT/LAST_STREAM_AT/MMR/loopOk)।
+//  §5 দ্রুত-সোর্স-সংরক্ষণ মানা: বাজেট/ক্যাপ/সিরিয়াল-গেট ছোঁয় না — শুধু bg/boot-প্রিওয়ার্ম (নিরাপদ)।
 //  vidy-পাশে tunWarm(২৫সে)/vhotWarm(১৫০সে)/warmBases(৯০সে)/selfPing(৩মিন) আগে থেকেই চলে।
 let _warmBusy = false, _warmI = 0;
 const WARM_ST = { runs: 0, i: 0, last: null };
 const WARM_ID = Number(process.env.WARMID || 27205);   // জনপ্রিয় টাইটেল (Fight Club) — ফল বর্জন, শুধু যন্ত্র উষ্ণ
+const WARM_YEAR = 1999;                                 // WARMID-এর বছর
+const WARM_ORIGIN = originOf({ headers: {} });          // পাবলিক অরিজিন — রুটের originOf(req)-এর সমান
+const WARM_REQ = { headers: {} };                       // nex/tx/lx/cj PFor-এনকল req (originOf ডিফল্ট-ডোমেইন দেয়)
+const WARM_INFO = async () => { const n = await nameForTmdb(WARM_ID, 'movie').catch(() => ''); const im = await tmdbToImdb(String(WARM_ID), 'movie').catch(() => ''); return { id: WARM_ID, name: n, year: WARM_YEAR, imdb: im }; };
+const WARM_STEPS = [
+  // ১. মেটাডেটা — নাম/বছর/imdb মেমো + tt-রুটের বিপরীত-লুকআপ ও nethex-এপি-মেটা
+  async () => {
+    const [n, y, im] = await Promise.all([nameForTmdb(WARM_ID, 'movie'), yearForTmdb(WARM_ID, 'movie'), tmdbToImdb(String(WARM_ID), 'movie')]);
+    if (im) await Promise.all([findTmdbInfo(im, 'movie').catch(() => null), epMetaForImdb(im, 'movie', 0, 0).catch(() => null)]);
+    return 'meta';
+  },
+  // ২–৩. tw/rt রেজলভার-চেইন (কোল্ড ১২.৫সে ছিল)
+  async () => { const t = await nameForTmdb(WARM_ID, 'movie').catch(() => ''); if (t) await twrStreams(TWBASE, 'toonworld', t, 'movie', 0, 0); return 'tw'; },
+  async () => { const t = await nameForTmdb(WARM_ID, 'movie').catch(() => ''); if (t) await twrStreams(RTBASE, 'raretoons', t, 'movie', 0, 0); return 'rt'; },
+  // ৪–৫. mlb ইনডেক্স+টোকেন, mls রুট/সার্চ
+  async () => { const info = await WARM_INFO(); if (info.name) await mlbdTask(Promise.resolve(info.name), Promise.resolve(info), 'movie', 0, 0, 0); return 'mlb'; },
+  async () => { const info = await WARM_INFO(); if (info.name) await mlsTask(Promise.resolve(info.name), Promise.resolve(info), 'movie', 0, 0, 'warm' + WARM_ID); return 'mls'; },
+  // ৬–৮. hm সার্চ-চেইন, vsp চেইন, hd imdb-লুকআপ+সার্চ
+  async () => { const t = await nameForTmdb(WARM_ID, 'movie').catch(() => ''); await hmStreams(WARM_ID, t, 'movie', 0, 0, WARM_ORIGIN, 0); return 'hm'; },
+  async () => { await vspStreams(WARM_ID, 'movie', 0, 0, [], WARM_ORIGIN); return 'vsp'; },
+  async () => { const [im, t] = await Promise.all([tmdbToImdb(String(WARM_ID), 'movie').catch(() => ''), nameForTmdb(WARM_ID, 'movie').catch(() => '')]); if (im || t) await hdStreams(im || '', t || '', 'movie', 0, 0, WARM_ORIGIN, 0, {}); return 'hd'; },
+  // ৯. দ্রুত-চারটি: DNS/TLS/সেশন উষ্ণ — nx (tmdb→imdb→স্ট্রিম), mm ইনডেক্স, m4u HLS, sky
+  async () => {
+    await Promise.all([
+      nxFor('movie', String(WARM_ID), 0, 0),
+      mmStreams(WARM_ID, '', 'movie', 0, 0, WARM_ORIGIN, 0),
+      m4uStreams(WARM_ID, '', 'movie', 0, 0, WARM_ORIGIN, 0, {}),
+      skyStreams(WARM_ID, '', 'movie', 0, 0, WARM_ORIGIN, 0),
+    ]);
+    return 'fast';
+  },
+  // ১০. ott + az + dt (dt আনলক-চেইন bg — এখানেও টাইমআউট-সুরক্ষিত)
+  async () => {
+    const info = await WARM_INFO();
+    await Promise.all([
+      ottStreams(WARM_ID, 'movie', 0, 0, []),
+      azStreams(WARM_ID, 'movie', 0, 0, [], WARM_ORIGIN),
+      dtTask(Promise.resolve(info.name), Promise.resolve(info), 'movie', 0, 0, WARM_ORIGIN),
+    ]);
+    return 'ottaz';
+  },
+  // ১১. অ্যাডন-চারটি: nex/tx/lx রিমোট-অ্যাডন + cj লোকাল-ইঞ্জিন (ফেক-req, ডিফল্ট-অরিজিন)
+  async () => {
+    await Promise.all([
+      nexPFor('movie', 'tmdb:' + WARM_ID, 0, 0, WARM_REQ, undefined, undefined),
+      txPFor('movie', 'tmdb:' + WARM_ID, 0, 0, WARM_REQ, undefined),
+      lxPFor('movie', 'tmdb:' + WARM_ID, 0, 0, WARM_REQ, undefined),
+      cjPFor('movie', String(WARM_ID), 0, 0, WARM_REQ, undefined),
+    ]);
+    return 'addons';
+  },
+]; // (WARM_STEPS end)
 async function globalWarmTick(force) {
   if (_warmBusy) return;
   if (!force && (INFLIGHT_STREAM > 0 || Date.now() - LAST_STREAM_AT < 8000 || Date.now() < MMR_ACTIVE_UNTIL || !loopOk())) return;
-  const warmTitle = () => nameForTmdb(WARM_ID, 'movie').catch(() => '');
-  const steps = [
-    async () => { await Promise.all([nameForTmdb(WARM_ID, 'movie'), yearForTmdb(WARM_ID, 'movie'), tmdbToImdb(String(WARM_ID), 'movie')]); return 'meta'; },
-    async () => { const t = await warmTitle(); if (t) await twrStreams(TWBASE, 'toonworld', t, 'movie', 0, 0); return 'tw'; },
-    async () => { const t = await warmTitle(); if (t) await twrStreams(RTBASE, 'raretoons', t, 'movie', 0, 0); return 'rt'; },
-    async () => { const t = await warmTitle(); if (t) await mlbdTask(Promise.resolve(t), Promise.resolve({ id: WARM_ID, name: t, year: 1999 }), 'movie', 0, 0, 0); return 'mlb'; },
-    async () => { const t = await warmTitle(); if (t) await mlsTask(Promise.resolve(t), Promise.resolve({ id: WARM_ID, name: t, year: 1999 }), 'movie', 0, 0, 'warm' + WARM_ID); return 'mls'; },
-    async () => { const t = await warmTitle(); await hmStreams(WARM_ID, t, 'movie', 0, 0, '', 0); return 'hm'; },
-    async () => { await vspStreams(WARM_ID, 'movie', 0, 0, [], ''); return 'vsp'; },
-    async () => { const [im, t] = await Promise.all([tmdbToImdb(String(WARM_ID), 'movie'), warmTitle()]); if (im || t) await hdStreams(im || '', t || '', 'movie', 0, 0, '', 0, {}); return 'hd'; },
-  ];
   _warmBusy = true;
   const t0 = Date.now();
-  const step = steps[_warmI % steps.length];
+  const step = WARM_STEPS[_warmI % WARM_STEPS.length];
   _warmI++; WARM_ST.i = _warmI;
   try {
     const name = await Promise.race([
@@ -22473,7 +22514,13 @@ async function globalWarmTick(force) {
     console.log('[warm] ' + WARM_ST.last.step + ' err ' + WARM_ST.last.err);
   } finally { _warmBusy = false; }
 }
-setTimeout(() => { globalWarmTick().catch(() => { }); }, Number(process.env.WARMBOOT || 90000)).unref?.();   // বুট-সেটেলের পর প্রথম স্টেপ
-setInterval(() => { globalWarmTick().catch(() => { }); }, Number(process.env.WARMMS || 45000)).unref?.();
+// প্রথম-পাস দ্রুত-গ্যাপ (WARMFAST — বুটের পর ≈২মিনে পুরো চক্র) → তারপর স্থায়ী ঘোরা (WARMMS)।
+// গেটে-বাদ-পড়া টিক (ট্যাপ চলাকালীন) _warmI এগায় না ⇒ পরের টিকেই আবার চেষ্টা; ট্যাপ-পর স্বয়ংক্রিয় নবায়ন।
+const warmLoop = async () => {
+  try { await globalWarmTick(); } catch (e) { }
+  const gap = (_warmI < WARM_STEPS.length) ? Number(process.env.WARMFAST || 8000) : Number(process.env.WARMMS || 45000);
+  setTimeout(warmLoop, gap).unref?.();
+};
+setTimeout(warmLoop, Number(process.env.WARMBOOT || 90000)).unref?.();
 try { global.__memPurgeAll = memPurgeAll; } catch (e) { }
 module.exports = { vidyDecrypt, getSources, findTmdb, mlbdStreams, mlbdTask, mlbdOn, mlbdMirror, _internal: { keystream, mix, fnv1a } };
