@@ -10,7 +10,7 @@ const { safeURL } = require('./cinejoy-pk/src/policy.cjs');
 const { Metadata, requestIdentity, bounded } = require('./cinejoy-pk/src/metadata.cjs');
 const { PKError, classify, publicError } = require('./cinejoy-pk/src/errors.cjs');
 const manifests = require('./cinejoy-pk/src/manifests.cjs');
-const REVISION = 'cinejoy-pk-integration-5';
+const REVISION = 'cinejoy-pk-multinode-11'; /* v479→v485 */
 const LANGUAGE = {
   en: ['English', 'eng'], eng: ['English', 'eng'], hi: ['Hindi', 'hin'], hin: ['Hindi', 'hin'],
   bn: ['Bengali', 'ben'], ben: ['Bengali', 'ben'], ta: ['Tamil', 'tam'], tam: ['Tamil', 'tam'],
@@ -103,7 +103,7 @@ class CineJoy {
     if (this.env.CINEJOY_OFF === '1') throw new PKError('LOCAL_DISABLED');
     if (this.engine) return;
     const directory = path.resolve(this.env.CINEJOY_STATE_DIR || path.join(this.root, 'cinejoy-data'));
-    const pool = new Pool({ file: path.join(directory, 'cinejoy_pk_pool.json') });
+    const pool = new Pool({ file: path.join(directory, 'cinejoy_pk_pool.json'), freshMs: Number(this.env.CINEJOY_FRESHMS || 1800000), maxNodes: Number(this.env.CINEJOY_MAXNODES || 4000), maxUnprovenAgeMs: Number(this.env.CINEJOY_UNPROVENMS || 21600000), staleGraceMs: Number(this.env.CINEJOY_STALEGRACE || 1200000) });
     try {
       if (!Object.keys(pool.nodes).length) {
         pool.add(JSON.parse(fs.readFileSync(path.join(__dirname, 'cinejoy-pk/data/candidates.json'), 'utf8')).slice(0, 1200), 'CineJoy address-only seed');
@@ -121,7 +121,7 @@ class CineJoy {
         }
       } catch (eSeed) { }
       this.engine = new Engine({ pool, sessionFactory: proxy => new Session(proxy, { timeout: 5500 }) });
-      this.refiller = new Refiller(this.engine, { target: 6, parallel: 10, limit: 48, intervalMs: 60000, refreshBeforeMs: 150000 });
+      this.refiller = new Refiller(this.engine, { target: Number(this.env.CINEJOY_TARGET || 24), parallel: 14, limit: Number(this.env.CINEJOY_LIMIT || 140), intervalMs: 60000, refreshBeforeMs: 150000 }); /* v484 */
     } catch (e) { pool.close(); throw e; }
   }
   start() {
@@ -136,7 +136,7 @@ class CineJoy {
         const p = (this.refiller.tick ? this.refiller.tick() : this.refiller.run());
         p.then(() => {
           if (this.closed || !this.refiller || this.refillKick) return;
-          const minReserve = this.env.CINEJOY_DISCOVERY !== '0' ? Math.min(4, this.refiller.target || 4) : 1;
+          const minReserve = this.env.CINEJOY_DISCOVERY !== '0' ? Math.min(12, this.refiller.target || 4) : 1; /* v484 */
           const cold = SERVERS.some(s => !(this.refiller.serverCooled && this.refiller.serverCooled(s)) && !this.engine.pool.ready(s).length);
           const lowReserve = minReserve > 1 && warmBurst < 10 && SERVERS.some(s => !(this.refiller.serverCooled && this.refiller.serverCooled(s)) && this.engine.pool.ready(s, { includeBusy: true }).length < minReserve);
           if (cold || lowReserve) {
@@ -192,15 +192,8 @@ class CineJoy {
       }
       ctrl.signal.throwIfAborted();
       if (addresses.length) {
-        // Rotate only old, never-proven candidates in OUR pool (static seeds first). Existing source proofs survive.
-        const currentCount = Object.keys(pool.nodes).length;
-        const neededRoom = Math.max(1000, Math.min(2500, currentCount + Math.min(addresses.length, 2500) - 5000));
-        const isSeed = n => Array.isArray(n.sources) && n.sources.length === 1 && n.sources[0] === 'CineJoy address-only seed';
-        const disposable = Object.values(pool.nodes)
-          .filter(n => !pool.busy.has(n.id) && !Object.values(n.servers).some(b => b.proof))
-          .sort((a, b) => (isSeed(b) ? 1 : 0) - (isSeed(a) ? 1 : 0) || (a.discoveredAt || 0) - (b.discoveredAt || 0))
-          .slice(0, neededRoom);
-        for (const node of disposable) delete pool.nodes[node.id];
+        // v1.34.481: prune old never-proven junk (and cap overflow) BEFORE inflow; add() also respects maxNodes.
+        pool.prune({ room: Math.min(1200, Math.floor(addresses.length / 3)) });
         const added = pool.add(addresses, 'fresh public candidate feed'); pool.save();
         this.lastDiscovery = { at: Date.now(), added, feeds };
       }
@@ -211,11 +204,11 @@ class CineJoy {
     let last, attempts = 0;
     const tried = new Set(), windowMs = Math.max(20, deadline - Date.now());
     const maxAttempts = windowMs >= 4000 ? 3 : 2;
-    const firstBudget = Math.min(windowMs >= 4000 ? 3400 : 4400, Math.max(20, Math.floor(windowMs / 2)));
-    const secondBudget = Math.min(3200, Math.max(20, Math.floor(windowMs * 0.4)));
+    const firstBudget = Math.min(windowMs >= 4000 ? 6200 : 4400, Math.max(20, Math.floor(windowMs / 2))); /* v480 ladder */
+    const secondBudget = Math.min(3800, Math.max(20, Math.floor(windowMs * 0.38))); /* v480 */
     const warmDeadline = Math.min(deadline, Date.now() + 5500);
     while (!signal.aborted && Date.now() < deadline && attempts < maxAttempts) {
-      if (!this.engine.pool.ready(server).some(n => !tried.has(n.id))) {
+      if (!this.engine.pool.servingCandidates(server, { excludeIds: [...tried] }).length) { /* v479 stale-grace gate */
         // A fresh endpoint may be leased, or OUR already-running verification
         // can make one ready on this tap. Keep the same absolute deadline and
         // require a fresh server-specific proof before taking any serving lease.
@@ -260,7 +253,7 @@ class CineJoy {
     this.active.set(key, work); return work;
   }
   async _streams(identity, origin, config, c) {
-    const configured = Number(this.env.CINEJOY_BUDGET_MS), budget = Number.isFinite(configured) && configured >= 100 && configured <= 10500 ? configured : 9800;
+    const configured = Number(this.env.CINEJOY_BUDGET_MS), budget = Number.isFinite(configured) && configured >= 100 && configured <= 11000 ? configured : 10800; /* v485 */
     const began = Date.now(), deadline = began + budget, ctrl = new AbortController(); this.controllers.add(ctrl); this.requests++;
     const timer = setTimeout(() => ctrl.abort(new PKError('LOCAL_DEADLINE')), budget); timer.unref?.();
     // The refiller can yield just a refresh holding a needed valid proof, while

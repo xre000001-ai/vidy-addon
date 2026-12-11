@@ -12,7 +12,7 @@ const serverSrc = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
 const pkgJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 
 test('441 version sync', () => {
-  assert.match(pkgJson.version, /^1\.34\.4(?:4[1-9]|[5-9]\d)$/);
+  assert.match(pkgJson.version, /^1\.34\.(?:44[1-9]|4[5-9]\d|[5-9]\d\d)$/);
   assert.ok(serverSrc.includes(`const VERSION = '${pkgJson.version}';`));
 });
 
@@ -26,12 +26,11 @@ test('441 collection source anchors (PX_LOCAL, sample split, hungry gap)', () =>
   assert.ok(serverSrc.includes('const cands = remoteC.concat(localC);'));
   assert.ok(serverSrc.includes('!have.has(px) && !rset.has(px)'));
   assert.ok(serverSrc.includes('remoteC.slice(0, rShare).concat(localC.slice(0, sampleN - rShare))'));
-  assert.ok(serverSrc.includes('const _hungry = POOL.length < 600 || _benchN < Number(process.env.PXBMIN || 720);')); // ★ v1.34.458: hungry 600, PXBMIN 720 (stable-415)
-  assert.ok(serverSrc.includes('PXSAMPLEBIG || 1200')); // ★ v1.34.452: hungry sample 1200 (gate 2500ms unchanged)
-  assert.ok(serverSrc.includes('PXSAMPLE || 1200')); // ★ v1.34.458: default sample 400→1200 (stable-415)
-  // gap: POOL≥150 but bench<720 → 2min tier (previously the bench trigger hit the 300s gap)
+  assert.ok(serverSrc.includes('const _hungry = POOL.length < 300 || _benchN < Number(process.env.PXBMIN || 60);'));
+  assert.ok(serverSrc.includes('PXSAMPLEBIG || 600'));
+  // gap: POOL≥150 but bench<60 → 2min tier (previously the bench trigger hit the 300s gap)
   assert.ok(serverSrc.includes('PXGAPB || 120000'));
-  assert.ok(serverSrc.includes('_benchN < Number(process.env.PXBMIN || 720) ? Number(process.env.PXGAPB || 120000)'));
+  assert.ok(serverSrc.includes('_benchN < Number(process.env.PXBMIN || 60) ? Number(process.env.PXGAPB || 120000)'));
   // pxRawPush still runs on the merged list (remote first → newest in PX_RAW)
   const iRaw = serverSrc.indexOf('pxRawPush(cands);');
   const iLocal = serverSrc.indexOf('const localC = shuffle(PX_LOCAL.filter');
@@ -108,28 +107,28 @@ test('441 enrichPool behavioral: no internet → sample still collects from loca
   assert.ok(!ctx.probeCalls.includes('2.2.2.2:80'), 'no remote candidates exist');
 });
 
-test('441 enrichPool behavioral: bench<PXBMIN runs at 130s (120s tier); bench≥720 skips at 130s (150s gap)', async () => {
-  const pool = Array.from({ length: 800 }, (_, i) => ({ px: 'p' + i, ms: 10 }));
-  const ctx = mkCtx({ pool, directGet: async () => '' }); // PX_SITE empty → bench 0 < PXBMIN(720) → gap 120000
+test('441 enrichPool behavioral: bench<60 runs at 130s (old 300s gap would skip); bench≥60 skips', async () => {
+  const pool = Array.from({ length: 200 }, (_, i) => ({ px: 'p' + i, ms: 10 }));
+  const ctx = mkCtx({ pool, directGet: async () => '' }); // PX_SITE empty → bench 0 < 60 → gap 120000
   vm.runInContext('_lastEnrich = Date.now() - 130000', ctx);
   const before = ctx.probeCalls.length;
   await vm.runInContext('enrichPool()', ctx);
-  assert.ok(ctx.probeCalls.length > before, 'bench<PXBMIN: enrich runs at 130s (gap 120s tier)');
+  assert.ok(ctx.probeCalls.length > before, 'bench<60: enrich runs at 130s (gap 120s tier)');
 
-  // now bench ≥ PXBMIN(720) → gap falls back to healthy 150s (VIDY_OK empty) → same 130s age must SKIP
-  for (let i = 0; i < 720; i++) ctx.PX_SITE.add('p' + i);
+  // now bench ≥ 60 → gap falls back to 300s (VIDY_OK empty) → same 130s age must SKIP
+  for (let i = 0; i < 60; i++) ctx.PX_SITE.add('p' + i);
   vm.runInContext('_lastEnrich = Date.now() - 130000', ctx);
   const before2 = ctx.probeCalls.length;
   await vm.runInContext('enrichPool()', ctx);
-  assert.equal(ctx.probeCalls.length, before2, 'bench≥720: 130s is inside the 150s gap → skipped');
+  assert.equal(ctx.probeCalls.length, before2, 'bench≥60: 130s is inside the 300s gap → skipped');
 });
 
-test('441 enrichPool behavioral: healthy POOL (≥600) with bench≥720 keeps the default 1200 sample', async () => {
-  const pool = Array.from({ length: 800 }, (_, i) => ({ px: 'q' + i, ms: 10 }));
-  const bench = Array.from({ length: 720 }, (_, i) => 'q' + i);
+test('441 enrichPool behavioral: healthy POOL (≥300) with bench≥60 keeps the small 240 sample', async () => {
+  const pool = Array.from({ length: 320 }, (_, i) => ({ px: 'q' + i, ms: 10 }));
+  const bench = Array.from({ length: 60 }, (_, i) => 'q' + i);
   const ctx = mkCtx({ pool, bench, directGet: async () => '' });
   await vm.runInContext('enrichPool()', ctx);
-  // not hungry → sampleN 1200 (PXSAMPLE default), all local (remote empty) → probe count ≤ 1200
-  assert.ok(ctx.probeCalls.length > 0 && ctx.probeCalls.length <= 1200,
+  // not hungry → sampleN 240, all local (remote empty) → probe count ≤ 240
+  assert.ok(ctx.probeCalls.length > 0 && ctx.probeCalls.length <= 240,
     'healthy pool keeps default sample size, got ' + ctx.probeCalls.length);
 });

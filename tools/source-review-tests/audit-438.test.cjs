@@ -18,7 +18,7 @@ const { fixture, proof } = require('../cinejoy-tests/helpers.cjs');
 const { app, result, SERVERS } = require('../cinejoy-tests/addon-helpers.cjs');
 
 test('438 version sync, ddlForegroundWindow 9.9s budget, and withSources starvation immunity for m4u/hd/tx/cj', async () => {
-  assert.match(pkgJson.version, /^1\.34\.4(?:3[89]|[4-9]\d)$/);
+  assert.match(pkgJson.version, /^1\.34\.(?:3[89]|[4-9]\d\d)$/);
   assert.ok(serverSrc.includes(`const VERSION = '${pkgJson.version}';`));
 
   const ddlCode = [
@@ -28,8 +28,8 @@ test('438 version sync, ddlForegroundWindow 9.9s budget, and withSources starvat
   const ddlCtx = { process: { env: {} }, Number, Math, Object };
   vm.createContext(ddlCtx);
   vm.runInContext(ddlCode, ddlCtx);
-  assert.equal(ddlCtx.ddlForegroundWindow(), 9900);
-  assert.equal(ddlCtx.ddlOptions(1000, {}).deadline, 10750);
+  assert.equal(ddlCtx.ddlForegroundWindow(), 10800);
+  assert.equal(ddlCtx.ddlOptions(1000, {}).deadline, 11650);/* v488 */
   assert.equal(ddlCtx.ddlOptions(1000, { __bg: true }).deadline, 0);
 
   const wsStart = serverSrc.indexOf('async function withSources(');
@@ -228,7 +228,7 @@ test('438 texaAddonStreams (4kHdHub): wire-margin ?tmo=, transient retry, and tm
   assert.equal(cards.length, 2);
   const kh = cards.find(c => c._txSrc === 'kh');
   assert.ok(kh, '4kHdHub card must be recovered and classified as kh');
-  assert.equal(kh._src, '4kHdHub');
+  assert.equal(kh._src, '\uFF14kHdHub'); /* v1.34.498: লুকঅ্যালাইক-৪ (৪-এর-মতো-দেখায়-কিন্তু-ASCII-4-না) */
   assert.equal(kh.quality, '2160');
 });
 

@@ -14,7 +14,7 @@ function getJSON(endpoint) {
  return Promise.resolve(endpoint.startsWith('/find/')?{[tv?'tv_results':'movie_results']:[record]}:record);
 }
 function app({proxies=[P1,P2,P3],env={},resolve,readPlaylist,delay=5,getMetadataJSON=getJSON}={}) {
- const f=fixture({freshMs:10000});f.pool.add(proxies);for(const proxy of proxies)for(const server of SERVERS)f.pool.prove(proxy,server,proof(proxy,server));
+ const f=fixture({freshMs:10000,staleGraceMs:Math.max(0,Number(env.CINEJOY_STALEGRACE||1200000))});f.pool.add(proxies);for(const proxy of proxies)for(const server of SERVERS)f.pool.prove(proxy,server,proof(proxy,server));
  const calls=[],engine=new Engine({pool:f.pool,sessionFactory:proxy=>({id:proxyId(proxy),close:async()=>{}}),resolveSource:async(session,server,input,options)=>{calls.push({proxyId:session.id,server,input,options});if(resolve)return resolve(session,server,input,options);await wait(delay,options.signal);return {...result(server),proxyId:session.id};},readPlaylist:readPlaylist|| (async(session,url,signal)=>({text:master,parsed:parse(master,base),response:{url:base,proxyId:session.id,status:200}}))});
  const source=create({engine,getMetadataJSON,env:{CINEJOY_REFILL:'0',CINEJOY_DISCOVERY:'0',...env},log:()=>{}});
  return {source,engine,pool:f.pool,calls,fixture:f,async close(){await source.close();f.close();}};

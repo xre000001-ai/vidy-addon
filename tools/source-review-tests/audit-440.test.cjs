@@ -15,7 +15,7 @@ const serverSrc = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
 const pkgJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 
 test('440 version sync', () => {
-  assert.match(pkgJson.version, /^1\.34\.4(?:40|[4-9]\d)$/);
+  assert.match(pkgJson.version, /^1\.34\.(?:4[4-9]\d|[5-9]\d\d)$/);
   assert.ok(serverSrc.includes(`const VERSION = '${pkgJson.version}';`));
 });
 

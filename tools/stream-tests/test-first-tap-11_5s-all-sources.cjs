@@ -57,7 +57,7 @@ function loadWithSources(env = {}) {
   assert(src.includes('Number(process.env.LEXA_ADDON_TMO || 10500)'));
   assert(src.includes('Number(process.env.MLS_RETURN_MS || 10250)'));
   assert(src.includes('Number(process.env.MLBDB || 10100)'));
-  assert(src.includes('Number(process.env.PXRACE_MAX || 16)'));
+  assert(src.includes('Number(process.env.PXRACE_MAX || 24)'));/* v483 */
 
   // 2. Scaled production-default simulation (SDL=1000 => _fgCut=450, without setting SCUT!):
   //    All 29 sources across Vidy + 18 source groups deliver 100% of their cards on tap-1.

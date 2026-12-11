@@ -116,11 +116,12 @@ test('446 warmBases pre-warms hm host, hd base root and hdResolveBase', () => {
   assert.ok(slice.includes('hdResolveBase()'), 'hd base resolver pre-run (hourly refresh rides the 90s cadence)');
 });
 
-test('446 budget pins unchanged: hm 9200/9300, ddl 9900, HDB 9700, SDL 11400, SCUT 9300', () => {
-  assert.ok(/requested <= 9300 \? requested : 9200/.test(serverSrc), 'hm default window 9200');
-  assert.ok(serverSrc.includes('Math.min(9300,'), 'hm ceiling 9300');
-  assert.ok(/requested <= 10400 \? requested : 9900/.test(serverSrc), 'ddl default 9900');
-  assert.ok(/HDB \|\| 9700/.test(serverSrc), 'hd HDB 9700');
+test('446 budget pins: hm 10800/10800, ddl 10800, MMWOB 10800, HDB 10800, SDL 11400, SCUT 9300 (v488)', () => {
+  assert.ok(/requested <= 10800 \? requested : 10800/.test(serverSrc), 'hm default window 10800');
+  assert.ok(serverSrc.includes('Math.min(10800,'), 'hm ceiling 10800');
+  assert.ok(/requested <= 10800 \? requested : 10800/.test(serverSrc), 'ddl default 10800');
+  assert.ok(/MMWOB \|\| 10800/.test(serverSrc), 'mm budget 10800');
+  assert.ok(/HDB \|\| 10800/.test(serverSrc), 'hd HDB 10800');
   assert.ok(serverSrc.includes('const SDL_MS = Number(process.env.SDL || 11400)'), 'SDL 11400');
   assert.ok(serverSrc.includes('Number(process.env.SCUT || 9300)'), 'SCUT 9300');
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '../../package.json'), 'utf8'));

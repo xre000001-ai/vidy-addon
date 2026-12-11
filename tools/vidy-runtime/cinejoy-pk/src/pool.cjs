@@ -5,8 +5,8 @@ const {normalizeProxy,proxyId,subnet}=require('./policy.cjs');
 const {SERVERS}=require('./protocol.cjs');
 const DEFAULT_FILE=path.resolve(__dirname,'../../../../cinejoy-data/cinejoy_pk_pool.json');
 class Pool{
- constructor({file=DEFAULT_FILE,clock=Date.now,freshMs=300000,failureCoolMs=60000,readOnly=false}={}){
-  this.file=path.resolve(file);this.clock=clock;this.freshMs=freshMs;this.failureCoolMs=failureCoolMs;this.readOnly=readOnly;this.busy=new Map();this.closed=false;this.owner=null;this.nodes={};this.metrics={selections:0,noReady:0,failovers:0};
+ constructor({file=DEFAULT_FILE,clock=Date.now,freshMs=300000,failureCoolMs=60000,maxNodes=5000,maxUnprovenAgeMs=21600000,staleGraceMs=1200000,readOnly=false}={}){
+  this.file=path.resolve(file);this.clock=clock;this.freshMs=freshMs;this.failureCoolMs=failureCoolMs;this.maxNodes=maxNodes;this.maxUnprovenAgeMs=maxUnprovenAgeMs;this.staleGraceMs=staleGraceMs;this.readOnly=readOnly;this.busy=new Map();this.closed=false;this.owner=null;this.nodes={};this.metrics={selections:0,noReady:0,failovers:0,staleLeases:0,pruned:0};
   if(path.basename(this.file)!=='cinejoy_pk_pool.json')throw new PKError('LOCAL_SCOPE','CineJoy can only write its own named pool file');
   fs.mkdirSync(path.dirname(this.file),{recursive:true});
   if(!readOnly)this.lock();
@@ -29,7 +29,7 @@ class Pool{
  add(values,source='candidate-feed'){
   this.writable();let added=0,count=Object.keys(this.nodes).length;
   for(const value of values){try{const proxy=normalizeProxy(typeof value==='string'?value:value.proxy||value.px),id=proxyId(proxy);if(this.nodes[id]){const s=this.nodes[id].sources;if(!s.includes(source)&&s.length<8)s.push(source);continue;}
-    if(count>=5000)break;
+    if(count>=this.maxNodes)break;
     this.nodes[id]={id,proxy,sources:[source],discoveredAt:this.clock(),globalCoolUntil:0,servers:{}};added++;count++;
    }catch(e){if(!/^POLICY/.test(e.code||''))throw e;}
   }return added;
@@ -66,15 +66,32 @@ class Pool{
   const b=node.servers[server],p=b?.proof;
   return !!(p&&p.proxyId===node.id&&p.server===server&&p.api===true&&p.playlist===true&&p.media===true&&Number.isFinite(p.at)&&p.at<=now+5000&&now-p.at<this.freshMs&&(b.coolUntil||0)<=now&&(node.globalCoolUntil||0)<=now);
  }
+  _rank(n,server,now){const b=n.servers[server];return (b.ewmaMs||99999)+(now-b.proof.at)/1000*2+(b.consecutiveFailures||0)*1000;} /* v481 speed-first */
  ready(server,{includeBusy=false}={}){
-  const now=this.clock();return Object.values(this.nodes).filter(n=>this.fresh(n,server,now)&&(includeBusy||!this.busy.get(n.id))).sort((a,b)=>{
-   const score=n=>(n.servers[server].ewmaMs||99999)+(now-n.servers[server].proof.at)/1000*15+(n.servers[server].consecutiveFailures||0)*1000;
-   return score(a)-score(b);
-  });
+  const now=this.clock();return Object.values(this.nodes).filter(n=>this.fresh(n,server,now)&&(includeBusy||!this.busy.get(n.id))).sort((a,b)=>this._rank(a,server,now)-this._rank(b,server,now));
+ }
+ servingCandidates(server,{excludeIds=[],exclude=new Set()}={}){
+  const now=this.clock(),skip=new Set(excludeIds);for(const id of exclude)skip.add(id);
+  const fresh=Object.values(this.nodes).filter(n=>this.fresh(n,server,now)&&!skip.has(n.id)&&!this.busy.has(n.id));
+  if(fresh.length)return fresh.sort((a,b)=>this._rank(a,server,now)-this._rank(b,server,now));
+  // v1.34.479 stale-grace: a recent REAL proof may serve while nothing is fresh; cooling/busy never serve.
+  return Object.values(this.nodes).filter(n=>{const b=n.servers[server],p=b?.proof;return p&&p.proxyId===n.id&&p.server===server&&p.api===true&&p.playlist===true&&p.media===true&&Number.isFinite(p.at)&&now-p.at<this.freshMs+this.staleGraceMs&&!skip.has(n.id)&&!this.busy.has(n.id)&&(b.coolUntil||0)<=now&&(n.globalCoolUntil||0)<=now;}).sort((a,b)=>this._rank(a,server,now)-this._rank(b,server,now));
+ }
+ prune({room=0}={}){
+  this.writable();const now=this.clock();let dropped=0;
+  const unproven=Object.values(this.nodes).filter(n=>!Object.values(n.servers).some(b=>b.proof)&&!this.busy.has(n.id)&&(n.discoveredAt||0)<=now-this.maxUnprovenAgeMs).sort((a,b)=>(a.discoveredAt||0)-(b.discoveredAt||0));
+  for(const n of unproven){delete this.nodes[n.id];dropped++;}
+  const overflow=Math.max(0,Object.keys(this.nodes).length-(this.maxNodes+Math.max(0,room)));
+  if(overflow){for(const n of Object.values(this.nodes).filter(n=>!Object.values(n.servers).some(b=>b.proof)&&!this.busy.has(n.id)).sort((a,b)=>(a.discoveredAt||0)-(b.discoveredAt||0)).slice(0,overflow)){delete this.nodes[n.id];dropped++;}}
+  this.metrics.pruned+=dropped;return {dropped,total:Object.keys(this.nodes).length};
  }
  lease(server,{exclude=new Set(),excludeSubnets=new Set()}={}){
-  this.writable();const candidates=this.ready(server).filter(n=>!exclude.has(n.id)),node=candidates.find(n=>!excludeSubnets.has(subnet(n.proxy)))||candidates[0];
+  this.writable();const now=this.clock();
+  let candidates=this.ready(server).filter(n=>!exclude.has(n.id));
+  if(!candidates.length)candidates=this.servingCandidates(server,{excludeIds:[],exclude}); /* v479 stale-grace serving */
+  const node=candidates.find(n=>!excludeSubnets.has(subnet(n.proxy)))||candidates[0];
   if(!node){this.metrics.noReady++;throw new PKError('NO_READY_PROXY','No fresh source-verified proxy for '+server);}
+  if(!this.fresh(node,server))this.metrics.staleLeases++;
   this.metrics.selections++;this.busy.set(node.id,1);let released=false;
   return {id:node.id,proxy:node.proxy,server,subnet:subnet(node.proxy),release:()=>{if(!released){released=true;this.busy.delete(node.id);}}};
  }
@@ -86,9 +103,9 @@ class Pool{
  }
  snapshot(){return {schema:1,updatedAt:this.clock(),freshMs:this.freshMs,nodes:this.nodes};}
  summary(){
-  const now=this.clock(),byServer={};
-  for(const s of SERVERS){const all=Object.values(this.nodes).filter(n=>n.servers[s]?.proof);byServer[s]={verifiedRecords:all.length,ready:this.ready(s).length,stale:all.filter(n=>now-n.servers[s].proof.at>=this.freshMs).length,cooling:all.filter(n=>(n.globalCoolUntil||0)>now||(n.servers[s].coolUntil||0)>now).length,browserProofs:all.filter(n=>n.servers[s].browser).length};}
-  return {schema:1,candidates:Object.keys(this.nodes).length,freshMs:this.freshMs,busy:this.busy.size,byServer,metrics:{...this.metrics}};
+  const now=this.clock(),byServer={},fastest={};
+  for(const s of SERVERS){const all=Object.values(this.nodes).filter(n=>n.servers[s]?.proof);const ranked=this.ready(s);fastest[s]=ranked.slice(0,3).map(n=>({id:n.id,ewmaMs:n.servers[s].ewmaMs||null}));byServer[s]={verifiedRecords:all.length,ready:ranked.length,stale:all.filter(n=>now-n.servers[s].proof.at>=this.freshMs).length,cooling:all.filter(n=>(n.globalCoolUntil||0)>now||(n.servers[s].coolUntil||0)>now).length,browserProofs:all.filter(n=>n.servers[s].browser).length};}
+  return {schema:1,candidates:Object.keys(this.nodes).length,freshMs:this.freshMs,busy:this.busy.size,byServer,fastest,metrics:{...this.metrics}};
  }
  save(){
   this.writable();const name=this.file+'.'+process.pid+'.tmp',fd=fs.openSync(name,'w',0o600);

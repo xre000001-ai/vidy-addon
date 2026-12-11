@@ -35,7 +35,7 @@ class Engine{
   if(!Number.isFinite(budgetMs)||budgetMs<20||budgetMs>30000||!Number.isFinite(hedgeDelayMs)||hedgeDelayMs<0||hedgeDelayMs>5000||!Number.isInteger(maxLanes)||maxLanes<1||maxLanes>3)throw new PKError('INVALID_INPUT','Invalid bounded extraction options');
   if(!Array.isArray(excludeProxyIds)||excludeProxyIds.length>3||excludeProxyIds.some(id=>typeof id!=='string'||!/^[a-f0-9]{16}$/.test(id)))throw new PKError('INVALID_INPUT','Invalid bounded proxy exclusion');
   // No raw-candidate or hidden direct fallback. Missing/stale proof fails closed.
-  const candidates=this.pool.ready(server).filter(n=>!excludeProxyIds.includes(n.id));if(!candidates.length){this.pool.metrics.noReady++;throw new PKError('NO_READY_PROXY','No fresh source-verified proxy for '+server+'; run the local trainer');}
+  const candidates=this.pool.servingCandidates(server,{excludeIds:excludeProxyIds});if(!candidates.length){this.pool.metrics.noReady++; /* v479 stale-grace */throw new PKError('NO_READY_PROXY','No fresh source-verified proxy for '+server+'; run the local trainer');}
   const scope=this.deadline(budgetMs,signal,'Foreground budget elapsed'),excluded=new Set(excludeProxyIds),subnets=new Set(),began=Date.now(),attempts=[];
   const lane=async index=>{
    if(index)await wait(hedgeDelayMs*index,scope.signal);scope.signal.throwIfAborted();

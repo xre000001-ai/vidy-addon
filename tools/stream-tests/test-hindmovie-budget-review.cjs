@@ -28,11 +28,11 @@ test('HM budget review: a hanging HindMovie still has a strict same-request ceil
  const run=scheduler(),began=Date.now(),out=await run(Promise.resolve([{url:'vidy'}]),[{key:'hm',p:new Promise(()=>{})}],{},began,'',null);assert.deepEqual(Array.from(out,c=>c.url),['vidy']);assert(Date.now()-began>=550);assert(Date.now()-began<1000);
 });
 test('HM budget review: reserve room inside route deadline for formatting and sending, never raise global SCUT/SDL',()=>{
- const c=helpers();assert.equal(c.windowMs(),9200);c.process.env.HM_WINDOW_MS='999999';assert(c.windowMs()<=9300);c.process.env.SDL='9000';assert(c.windowMs()<=7500);assert(src.includes('const SDL_MS = Number(process.env.SDL || 11400)'));assert(src.includes('Number(process.env.SCUT || 9300)'));
+ const c=helpers();assert.equal(c.windowMs(),10800);c.process.env.HM_WINDOW_MS='999999';assert(c.windowMs()<=10800);/* v488 */c.process.env.SDL='9000';assert(c.windowMs()<=8450);/* v488: ceiling SDL-550 */assert(src.includes('const SDL_MS = Number(process.env.SDL || 11400)'));assert(src.includes('Number(process.env.SCUT || 9300)'));
 });
 test('HM budget review: HM-only IMDb requests do not depend on Vidy or another source enabling TMDB',async()=>{
  const calls=[],c=helpers({hmStreams:async(...args)=>{calls.push(args);return[{url:'hm',quality:'1080'}];}}),began=Date.now(),out=await c.build('movie','tt1234567',0,0,{}, {v:0,hm:1},began,null,Promise.resolve('Example'));
- assert.equal(out.length,1);assert.equal(calls.length,1);assert.equal(calls[0][1],'Example');assert.equal(calls[0][7].imdb,'tt1234567');assert(calls[0][7].deadline<=began+9300);assert(calls[0][7].deadline>began+8700);
+ assert.equal(out.length,1);assert.equal(calls.length,1);assert.equal(calls[0][1],'Example');assert.equal(calls[0][7].imdb,'tt1234567');assert(calls[0][7].deadline<=began+10730);assert(calls[0][7].deadline>began+10510);/* v488: window-80 @10800 */
 });
 test('HM budget review: a slow global ID lookup cannot hold a known IMDb title out of the HM pipeline',async()=>{
  let called=false;const c=helpers({hmStreams:async()=>{called=true;return[{url:'hm'}];}}),out=await c.build('series','tt1234567',2,4,{}, {hm:1},Date.now(),new Promise(()=>{}),Promise.resolve('Example'));
