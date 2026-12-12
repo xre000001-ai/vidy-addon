@@ -1,0 +1,74 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-12T09:56:54.532229+00:00",
+  "posts": 36845,
+  "savelinks": 51208,
+  "mirror_sets": 39555,
+  "shards": [
+    {
+      "file": "s00.json",
+      "posts": 2282
+    },
+    {
+      "file": "s01.json",
+      "posts": 2285
+    },
+    {
+      "file": "s02.json",
+      "posts": 2253
+    },
+    {
+      "file": "s03.json",
+      "posts": 2303
+    },
+    {
+      "file": "s04.json",
+      "posts": 2282
+    },
+    {
+      "file": "s05.json",
+      "posts": 2323
+    },
+    {
+      "file": "s06.json",
+      "posts": 2294
+    },
+    {
+      "file": "s07.json",
+      "posts": 2370
+    },
+    {
+      "file": "s08.json",
+      "posts": 2340
+    },
+    {
+      "file": "s09.json",
+      "posts": 2319
+    },
+    {
+      "file": "s10.json",
+      "posts": 2339
+    },
+    {
+      "file": "s11.json",
+      "posts": 2252
+    },
+    {
+      "file": "s12.json",
+      "posts": 2363
+    },
+    {
+      "file": "s13.json",
+      "posts": 2276
+    },
+    {
+      "file": "s14.json",
+      "posts": 2298
+    },
+    {
+      "file": "s15.json",
+      "posts": 2266
+    }
+  ],
+  "successful_pages": 367
+}
