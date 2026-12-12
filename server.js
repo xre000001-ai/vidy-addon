@@ -28,9 +28,9 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.504';
-if (!process.env.VYTARGET) process.env.VYTARGET = '160';
-if (!process.env.VYTGT_FRESH) process.env.VYTGT_FRESH = '160';
+const VERSION = '1.34.505';
+if (!process.env.VYTARGET) process.env.VYTARGET = '220';
+if (!process.env.VYTGT_FRESH) process.env.VYTGT_FRESH = '220';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -1596,13 +1596,13 @@ async function apiGetTRaw(px, url, tmo, hdrs, tag) {
         else PX_NORE.set(px, n);
       }
       if (/tun-stale/.test(String(e && e.message))) { TST.stale = (TST.stale || 0) + 1; TST.retry++; continue; } // পুরোনো-সকেট ⇒ সঙ্গে-সঙ্গে নতুন টানেল, গণনায় fail নয়
-      if (/read-timeout/.test(String(e && e.message)) && Number(tmo) < Number(process.env.PXABT || 1600)) {
+      if (/read-timeout/.test(String(e && e.message)) && Number(tmo) < Number(process.env.PXABT || 2100)) {
         // ★ v1.25.0: বাজেট-কাঁচি (আমাদের রেস শেষ হয়ে এসেছে) ⇒ নোডের দোষ নয়, fail-গণনাতেও নয়
         TST.abandon = (TST.abandon || 0) + 1; tfail('abandoned', tag); throw Object.assign(new Error('abandoned'), { abandoned: 1 });
       }
       if (attempt < (reused ? 2 : (/read-timeout/.test(String(e && e.message)) && tag !== 'sweep' ? 0 : 1))) { TST.retry++; continue; } // নতুন টানেলের জন্য মাত্র ১টি বাড়তি সুযোগ (foreground timeout হলে দ্রুত পরের প্রক্সিতে যাও)
       const _vProof = VIDY_OK.get(px);
-      const _coolMs = (_vProof && _vProof.sessionProof && (Date.now() - _vProof.sessionProof) < 1800000) ? Number(process.env.PXTFL_PROOF || 25000) : Number(process.env.PXTFL || 120000);
+      const _coolMs = (_vProof && _vProof.sessionProof && (Date.now() - _vProof.sessionProof) < 1800000) ? Number(process.env.PXTFL_PROOF || 8000) : Number(process.env.PXTFL || 30000);
       PTUN_COOL.set(px, Date.now() + _coolMs); // সেশন-প্রমাণিত নোড ২৫সে ও ফ্ল্যাপিং নোড ২মিন বিশ্রামে
       if (/read-timeout/.test(String(e && e.message))) { const v = VIDY_OK.get(px); if (v) { v.ms = Math.max(v.ms || 0, 3200); VIDY_OK.set(px, v); } } // ধীর ⇒ স্কোর-দণ্ড
       TST.failr++; tfail('tun', tag); pbad(tag, 'tun'); if (DBG && tag !== 'sweep') console.error('[srvfail] tun ' + px + ' ' + String(e && e.message) + ' tmo=' + tmo + ' reused=' + (reused ? 1 : 0) + ' ms=' + ((VIDY_OK.get(px) || {}).ms || '?') + ' ' + String(url).replace(API, '').slice(0, 46)); throw e;
@@ -1643,7 +1643,7 @@ async function tunWarm(n) { // টানেল-ব্যাংক ভরা — 
       while (i < cands.length) {
         const px = cands[i++];
         try { const e = await ptunOpen(px, Number(process.env.PXTWTO || 5000)); if (ptunPark(px, e) === e) _ok++; }
-        catch (err) { if (!/sock-gate/.test(String(err && err.message)) && !ptunLive(px)) { TST.dead++; ptunConnectFailCool(px, err && err.message); _bad++; } }
+        catch (err) { if (!/sock-gate|tun-timeout/.test(String(err && err.message)) && !ptunLive(px)) { TST.dead++; ptunConnectFailCool(px, err && err.message); _bad++; } }
       }
     }));
     if (DBG && (_ok || _bad)) console.error('[tunwarm] ok=' + _ok + ' dead=' + _bad + ' live=' + PTUN.size);
