@@ -28,9 +28,11 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.505';
+const VERSION = '1.34.506';
 if (!process.env.VYTARGET) process.env.VYTARGET = '220';
 if (!process.env.VYTGT_FRESH) process.env.VYTGT_FRESH = '220';
+if (!process.env.VYREADYAGE) process.env.VYREADYAGE = '1800000';
+if (!process.env.VYSTALE) process.env.VYSTALE = '1800000';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -2407,7 +2409,7 @@ async function vidyFreshTick() {
     const readyNow = vidyReadyCount();
     if (readyNow >= Number(process.env.VYTGT_FRESH || 80)) return;
     const now = Date.now();
-    const stale = [...VIDY_OK.entries()].filter(([px, v]) => now - (v.ts || 0) > 120000 && ptunAllowed(px) && !snBanned(px)).sort((a, b) => readyNow < 18 ? ((Number(!!b[1].sessionProof) - Number(!!a[1].sessionProof)) || ((a[1].ms || 3500) - (b[1].ms || 3500))) : ((a[1].ts || 0) - (b[1].ts || 0))).slice(0, readyNow < 18 ? 24 : 16);
+    const stale = [...VIDY_OK.entries()].filter(([px, v]) => now - (v.ts || 0) > 120000 && ptunAllowed(px) && !snBanned(px)).sort((a, b) => readyNow < 18 ? ((Number(!!b[1].sessionProof) - Number(!!a[1].sessionProof)) || ((a[1].ms || 3500) - (b[1].ms || 3500))) : ((a[1].ts || 0) - (b[1].ts || 0))).slice(0, readyNow < 40 ? 36 : 24);
     for (let i = 0; i < stale.length; i += 8) {
       if (INFLIGHT_STREAM > 0 || !loopOk()) break;
       await Promise.all(stale.slice(i, i + 8).map(async ([px]) => {
@@ -2428,7 +2430,7 @@ async function vidyFreshTick() {
   finally { vidyFreshBusy = false; }
 }
 setTimeout(() => { vidyFreshTick().catch(() => { }); }, 2500).unref?.();
-setInterval(() => { vidyFreshTick().catch(() => { }); }, 30000).unref?.();
+setInterval(() => { vidyFreshTick().catch(() => { }); }, 15000).unref?.();
 (function startDaemon() {
   if (process.env.VDAEMON !== '1') return; // disabled by default: in-process scanners already maintain VIDY_OK/POOL without a duplicate Node worker process
   let cp = null;
@@ -20008,7 +20010,7 @@ async function vhServe(req, res, b64) {
   };
   const _stopRemint = () => { _rmCancel = true; if (_rmTimer) { clearTimeout(_rmTimer); _rmTimer = null; } };
   if (!_freshMint) _startRemint();
-  else _rmTimer = setTimeout(() => { _rmTimer = null; _startRemint(); }, Number(process.env.VHRMDELAY || 1400));
+  else _rmTimer = setTimeout(() => { _rmTimer = null; _startRemint(); }, Number(process.env.VHRMDELAY || 800));
   const _sibP = vhSibTry(target).catch(() => null);   // v1.34.112: sibling session-er URL nijer node-e — t0 thekei parallel (remint-er age sohoj ticket)
   try { _sibP.then(sb => { if (sb && sb.body) vhCachePut(ck, sb.body, sb.target || target); }).catch(() => { }); } catch (e) { }   // v1.34.119
   const pre = VH_PRE.get(ck);                      // ★ প্রি-ওয়ার্ম চলছে? তার সঙ্গে যোগ দিই (নতুন করে টানি না)
@@ -20025,7 +20027,7 @@ async function vhServe(req, res, b64) {
     body = await Promise.race([_gp1, new Promise(r => setTimeout(() => r(''), 6000))]).catch(() => ''); // v1.34.106 + v1.34.121: cap 3.8s->6.0s (mint-joy prayi 4-6s-e; ei tap-ei serve hobe)
   }
   let rwBase = target;
-  if (!body) { const sb = await Promise.race([_sibP, new Promise(r => setTimeout(() => r(null), Math.max(300, Math.min(4000, 9400 - (Date.now() - t0)))))]).catch(() => null); if (sb && sb.body) { VHG.sib++; body = sb.body; rwBase = sb.target || target; } }   // v1.34.112: remint-er age sibling
+  if (!body) { const sb = await Promise.race([_sibP, new Promise(r => setTimeout(() => r(null), Math.max(300, Math.min(1800, 9400 - (Date.now() - t0)))))]).catch(() => null); if (sb && sb.body) { VHG.sib++; body = sb.body; rwBase = sb.target || target; } }   // v1.34.112: remint-er age sibling
   if (body) _stopRemint();
   if (!body) {   // ★ v1.34.89: sob node 403 = session more geche ⇒ re-mint
     if (_rmTimer) { clearTimeout(_rmTimer); _rmTimer = null; }
