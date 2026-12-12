@@ -28,7 +28,9 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.503';
+const VERSION = '1.34.504';
+if (!process.env.VYTARGET) process.env.VYTARGET = '160';
+if (!process.env.VYTGT_FRESH) process.env.VYTGT_FRESH = '160';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -1280,8 +1282,9 @@ function proxiedGet(px, url, timeoutMs, hdrs, tag, wantBuf, cancelTok) {   // v1
   return new Promise((resolve, reject) => {
     if (cancelTok && cancelTok.aborted) return reject(Object.assign(new Error('proxy-aborted'), { aborted: true }));
     const u = new URL(url);
-    const ci = px.indexOf(':');
-    const phost = px.slice(0, ci), pport = Number(px.slice(ci + 1)) || 8080;
+    const _s5m = /^socks5:\/\/([^:]+):(\d+)$/i.exec(px);
+    const ci = _s5m ? -1 : px.indexOf(':');
+    const phost = _s5m ? _s5m[1] : px.slice(0, ci), pport = _s5m ? (Number(_s5m[2]) || 1080) : (Number(px.slice(ci + 1)) || 8080);
     const sock = net.connect({ host: phost, port: pport });
     try { sock.setNoDelay(true); } catch (e0) { }
     let tl = null, settled = false, _offCancel = null;
@@ -1292,21 +1295,45 @@ function proxiedGet(px, url, timeoutMs, hdrs, tag, wantBuf, cancelTok) {   // v1
       _offCancel = cancelTok.onAbort(() => bail(Object.assign(new Error('proxy-aborted'), { aborted: true })));
       if (settled) return;
     }
-    const _tgtHostPort = u.hostname + ':' + (u.port || 443);
+    const _tgtPort = Number(u.port) || 443;
+    const _tgtHostPort = u.hostname + ':' + _tgtPort;
     sock.once('error', bail);
     sock.once('close', () => { if (!tl && !settled) bail(new Error('proxy-closed')); });
-    sock.once('connect', () => sock.write('CONNECT ' + _tgtHostPort + ' HTTP/1.1\r\nHost: ' + _tgtHostPort + '\r\n\r\n'));
-    let buf = Buffer.alloc(0);
+    sock.once('connect', () => {
+      if (_s5m) sock.write(Buffer.from([5, 1, 0]));
+      else sock.write('CONNECT ' + _tgtHostPort + ' HTTP/1.1\r\nHost: ' + _tgtHostPort + '\r\n\r\n');
+    });
+    let buf = Buffer.alloc(0), _s5Stage = 0;
     const onData = d => {
       if (settled) return;
       buf = Buffer.concat([buf, d]);
-      const i = buf.indexOf('\r\n\r\n');
-      if (i < 0) { if (buf.length > 65536) return bail(new Error('proxy-too-large')); return; }   // ★ v1.34.440 CONNECT-header 64KB byte-cap
-      sock.removeListener('data', onData);
-      const head = buf.slice(0, i).toString('latin1');
-      if (!/^HTTP\/1\.[01] 200/.test(head)) return bail(new Error('proxy-refused'));
+      let _extra = Buffer.alloc(0);
+      if (_s5m) {
+        if (_s5Stage === 0) {
+          if (buf.length < 2) return;
+          if (buf[0] !== 5 || buf[1] !== 0) return bail(new Error('proxy-refused'));
+          buf = buf.slice(2); _s5Stage = 1;
+          const hb = Buffer.from(u.hostname);
+          sock.write(Buffer.concat([Buffer.from([5, 1, 0, 3, hb.length]), hb, Buffer.from([_tgtPort >> 8, _tgtPort & 255])]));
+        }
+        if (_s5Stage === 1) {
+          if (buf.length < 5) return;
+          if (buf[1] !== 0) return bail(new Error('proxy-refused'));
+          const atyp = buf[3];
+          const hLen = atyp === 1 ? 10 : (atyp === 4 ? 22 : (atyp === 3 ? (7 + buf[4]) : 5));
+          if (buf.length < hLen) return;
+          sock.removeListener('data', onData);
+          _extra = buf.slice(hLen);
+        } else return;
+      } else {
+        const i = buf.indexOf('\r\n\r\n');
+        if (i < 0) { if (buf.length > 65536) return bail(new Error('proxy-too-large')); return; }   // ★ v1.34.440 CONNECT-header 64KB byte-cap
+        sock.removeListener('data', onData);
+        const head = buf.slice(0, i).toString('latin1');
+        if (!/^HTTP\/1\.[01] 200/.test(head)) return bail(new Error('proxy-refused'));
+        _extra = buf.slice(i + 4);
+      }
       const _prevSess = tlsSessGet(u.hostname);
-      const _extra = buf.slice(i + 4);
       const _tlsOpts = { socket: sock, servername: u.hostname, rejectUnauthorized: false, secureContext: SHARED_TLS_CTX };
       if (_extra.length) _tlsOpts.head = _extra;
       if (_prevSess) _tlsOpts.session = _prevSess;
@@ -1427,8 +1454,10 @@ function ptunPark(px, ent) {
 }
 function ptunOpen(px, tmo) { // CONNECT+TLS — vidy-কোটা-শূন্য লাইভনেস-পরীক্ষা
   return new Promise((resolve, reject) => {
-    const ci = px.indexOf(':'); if (ci < 1) return reject(new Error('bad-px'));
-    const phost = px.slice(0, ci), pport = Number(px.slice(ci + 1)) || 8080;
+    const _s5m = /^socks5:\/\/([^:]+):(\d+)$/i.exec(String(px || ''));
+    const ci = _s5m ? -1 : String(px || '').indexOf(':');
+    if (!_s5m && ci < 1) return reject(new Error('bad-px'));
+    const phost = _s5m ? _s5m[1] : px.slice(0, ci), pport = _s5m ? (Number(_s5m[2]) || 1080) : (Number(px.slice(ci + 1)) || 8080);
     const t0 = Date.now(); let done = false;
     const sock = net.connect({ host: phost, port: pport });
     const to = setTimeout(() => fin(new Error((sock.__sockGateQueued || sock.__sockGateRejected) ? 'sock-gate-timeout' : 'tun-timeout')), Math.max(1200, tmo || 4000));
@@ -1439,16 +1468,41 @@ function ptunOpen(px, tmo) { // CONNECT+TLS — vidy-কোটা-শূন্�
     }
     try { sock.setNoDelay(true); } catch (e) { }
     sock.once('error', e => fin(new Error('tun-' + ((e && e.code) || 'err'))));
-    sock.once('connect', () => sock.write('CONNECT ' + APIH + ':443 HTTP/1.1\r\nHost: ' + APIH + ':443\r\n\r\n'));
-    let buf = Buffer.alloc(0);
+    sock.once('connect', () => {
+      if (_s5m) sock.write(Buffer.from([5, 1, 0]));
+      else sock.write('CONNECT ' + APIH + ':443 HTTP/1.1\r\nHost: ' + APIH + ':443\r\n\r\n');
+    });
+    let buf = Buffer.alloc(0), _s5Stage = 0;
     const onD = d => {
       if (done) return;
       buf = Buffer.concat([buf, d]);
-      const i = buf.indexOf('\r\n\r\n'); if (i < 0) return;
-      sock.removeListener('data', onD);
-      if (!/^HTTP\/1\.[01] 200/.test(buf.slice(0, i).toString('latin1'))) return fin(new Error('tun-refused'));
+      let _extra = Buffer.alloc(0);
+      if (_s5m) {
+        if (_s5Stage === 0) {
+          if (buf.length < 2) return;
+          if (buf[0] !== 5 || buf[1] !== 0) return fin(new Error('tun-refused'));
+          buf = buf.slice(2); _s5Stage = 1;
+          const hb = Buffer.from(APIH);
+          sock.write(Buffer.concat([Buffer.from([5, 1, 0, 3, hb.length]), hb, Buffer.from([1, 187])]));
+        }
+        if (_s5Stage === 1) {
+          if (buf.length < 5) return;
+          if (buf[1] !== 0) return fin(new Error('tun-refused'));
+          const atyp = buf[3];
+          const hLen = atyp === 1 ? 10 : (atyp === 4 ? 22 : (atyp === 3 ? (7 + buf[4]) : 5));
+          if (buf.length < hLen) return;
+          sock.removeListener('data', onD);
+          _extra = buf.slice(hLen);
+        } else return;
+      } else {
+        const i = buf.indexOf('\r\n\r\n'); if (i < 0) return;
+        sock.removeListener('data', onD);
+        if (!/^HTTP\/1\.[01] 200/.test(buf.slice(0, i).toString('latin1'))) return fin(new Error('tun-refused'));
+        _extra = buf.slice(i + 4);
+      }
       const _prevSess = tlsSessGet(APIH);
       const _tlsOpts = { socket: sock, servername: APIH, rejectUnauthorized: false, secureContext: SHARED_TLS_CTX };
+      if (_extra.length) _tlsOpts.head = _extra;
       if (_prevSess) _tlsOpts.session = _prevSess;
       const tl = tls.connect(_tlsOpts, () => {
         if (done) { try { tl.destroy(); } catch (e) { } return; }
@@ -2512,7 +2566,7 @@ if (process.env.MEMRECYCLE !== '0') setInterval(() => {   // ★ v1.28.3-R3: ই
     const rss = Math.round(process.memoryUsage().rss / 1048576);
     // ★ v1.28.3-M9: শুধু "সীমার ৬৫%" যথেষ্ট নয় — প্রোড-সীমা ১০২৪MB হলে ছাদ ৬৬৬MB-এ ঠেকত,
     //   অথচ RAM-ঝাঁক ততক্ষণে OOM ডেকে আনতে পারে। তাই **পরম ছাদ ৪৮০MB** (MEMRECYCLE_MAX দিয়ে বদলানো যায়)।
-    const thr = Number(process.env.MEMRECYCLE_MB || 0) || Math.min(Math.round((MEM_LIM.lim || 1024) * 0.65), Number(process.env.MEMRECYCLE_MAX || 480));
+    const thr = Number(process.env.MEMRECYCLE_MB || 0) || Math.min(Math.round((MEM_LIM.lim || 1024) * 0.68), Number(process.env.MEMRECYCLE_MAX || 720));
     const idleMs = Date.now() - ACT_LAST;
     // ★ R4: বুট-লুপ-গার্ড — শুরুর ৫ মিনিটে কখনোই মরি না (নাহলে রিস্টার্ট-লুপে আডন অচল হয়ে যেত)
     const upMs = Math.round(process.uptime() * 1000);
@@ -2555,7 +2609,7 @@ const VUSED = Number(process.env.PXVUSED || 7);          // সিড/উইন�
 const VUSEC = Number(process.env.PXVUSEC || 26);         // মোট কল/উইন্ডো (সোর্স সহ; মাপা ≥১৪ নিরাপদে)
 const VWIN = Number(process.env.PXVWIN || 180000);       // বার্স্টে ৪২৯ খেলে নোড ২–৩ মিনিট বন্ধ থাকে
 const VPX_SEED = new Map();                              // ip -> {n, ts} সিড-বাকেট (multi-port sibling IPs share upstream rate limit)
-function vpxKey(px) { const s = String(px || ''); const i = s.indexOf(':'); return i > 0 ? s.slice(0, i) : s; }
+function vpxKey(px) { const s = String(px || '').replace(/^[a-z0-9]+:\/\//i, ''); const i = s.indexOf(':'); return i > 0 ? s.slice(0, i) : s; }
 function vpxCharge(px, k) {
   const key = vpxKey(px);
   const e = VPX_USED.get(key) || { n: 0, ts: Date.now() };
@@ -2601,7 +2655,7 @@ const VCAP = new Map();               // ip -> learned calls-per-window (higher 
 //  (c) SERVER AFFINITY — per-node per-server wins; a node that has served miami is preferred for miami.
 const SNBAN = new Map();   // "a.b.c" -> until
 const PXAFF = new Map();   // srv -> Map(px -> wins)
-function sub24(px) { const ip = String(px).split(':')[0]; const m = /^(\d+)\.(\d+)\.(\d+)\./.exec(ip); return m ? (m[1] + '.' + m[2] + '.' + m[3]) : ip; }
+function sub24(px) { const ip = String(px || '').replace(/^[a-z0-9]+:\/\//i, '').split(':')[0]; const m = /^(\d+)\.(\d+)\.(\d+)\./.exec(ip); return m ? (m[1] + '.' + m[2] + '.' + m[3]) : ip; }
 function spreadSubnets(list, maxPerIp) {
   const uniq = [...new Set((list || []).filter(Boolean))];
   if (uniq.length <= 1) return uniq;
@@ -2697,7 +2751,11 @@ const VY_DISCOVERY = require('./tools/vidy-runtime/discovery.cjs').create({
     'https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt',
     'https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/http.txt',
     'https://raw.githubusercontent.com/clarketm/proxy-list/master/proxy-list-raw.txt',
-    'https://raw.githubusercontent.com/mmpx12/proxy-list/master/http.txt'
+    'https://raw.githubusercontent.com/mmpx12/proxy-list/master/http.txt',
+    'https://raw.githubusercontent.com/hookzof/socks5_list/master/proxy.txt#socks5',
+    'https://raw.githubusercontent.com/ErcinDedeoglu/proxies/main/proxies/socks5.txt#socks5',
+    'https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/socks5.txt#socks5',
+    'https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/socks5.txt#socks5'
   ]
 });
 setTimeout(() => {
