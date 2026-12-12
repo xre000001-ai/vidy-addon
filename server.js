@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.502';
+const VERSION = '1.34.503';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -1228,7 +1228,7 @@ function directGet(url, timeoutMs, _re, _hop, _ag) {
     // ★★ v1.21.4 (মাপা, ২৩-১০-২০২৬): vidy-API (`api.wecollege.net`) এখন **Referer/Origin ছাড়া ৪০৩**
     //   (Cloudflare ব্লক-পেজ)। হেডার-সহ: ডিরেক্টে ২০০ seed; ১২টি verified-নোডের ৭টি ২০০, ১টি timeout
     //   (আগে হেডার-ছাড়া ০/১২)। এটাই ছিল "প্রথম চেষ্টায় আসে না / proxy eto kom"-এর আসল কারণ।
-    const _vh = (u.hostname === 'api.wecollege.net') ? { 'Referer': VIDY_REFERER, 'Origin': 'https://www.vidy.st' } : null;
+    const _vh = (u.hostname === 'api.wecollege.net') ? { 'Referer': VIDY_REFERER, 'Origin': 'https://www.vidy.st', 'Accept-Language': 'en-US,en;q=0.9', 'Sec-Fetch-Dest': 'empty', 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Site': 'cross-site' } : null;
     req = mod.get(url, { headers: Object.assign({ 'User-Agent': UA, 'Accept': '*/*' }, _vh || {}), timeout: tmo, agent: _ag || (u.protocol === 'http:' ? HAGENT : SAGENT) }, res => {
       if (settled) { try { res.resume(); } catch (_) {} return; }
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
@@ -1314,7 +1314,7 @@ function proxiedGet(px, url, timeoutMs, hdrs, tag, wantBuf, cancelTok) {   // v1
         if (settled) { try { tl.destroy(); } catch (e2) {} return; }
         const _hostHdr = u.port ? (u.hostname + ':' + u.port) : u.hostname;
         let _hx = 'GET ' + (u.pathname + u.search) + ' HTTP/1.1\r\nHost: ' + _hostHdr + '\r\nUser-Agent: ' + UA + '\r\nAccept: */*\r\nConnection: close\r\n';
-        if (u.hostname === 'api.wecollege.net') { _hx += 'Referer: ' + VIDY_REFERER + '\r\nOrigin: https://www.vidy.st\r\n'; }
+        if (u.hostname === 'api.wecollege.net') { _hx += 'Referer: ' + VIDY_REFERER + '\r\nOrigin: https://www.vidy.st\r\nAccept-Language: en-US,en;q=0.9\r\nSec-Fetch-Dest: empty\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Site: cross-site\r\n'; }
         if (hdrs) for (const hk of Object.keys(hdrs)) _hx += hk + ': ' + hdrs[hk] + '\r\n';
         tl.write(_hx + '\r\n');
         const chunks = [];
@@ -1467,7 +1467,7 @@ function ptunReq(ent, url, tmo, hdrs, firstTmo) { // এক টানেলে �
   return new Promise((resolve, reject) => {
     const u = new URL(url), s = ent.s;
     let hx = 'GET ' + (u.pathname + u.search) + ' HTTP/1.1\r\nHost: ' + APIH + '\r\nUser-Agent: ' + UA +
-      '\r\nAccept: */*\r\nConnection: keep-alive\r\nReferer: ' + VIDY_REFERER + '\r\nOrigin: https://www.vidy.st\r\n';
+      '\r\nAccept: */*\r\nAccept-Language: en-US,en;q=0.9\r\nConnection: keep-alive\r\nReferer: ' + VIDY_REFERER + '\r\nOrigin: https://www.vidy.st\r\nSec-Fetch-Dest: empty\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Site: cross-site\r\n';
     if (hdrs) for (const k of Object.keys(hdrs)) hx += k + ': ' + hdrs[k] + '\r\n';
     let buf = Buffer.alloc(0), parts = null, blen = 0, tail = '', head = null, hm = {}, done = false, to1 = null;   // ★ v1.34.440 parts: body chunk-list — একবারে concat (O(n)), 4MB cap
     let fin = function (e, v) {

@@ -23,7 +23,7 @@ function pxFetch(px, url, timeoutMs) {
       if (!/^HTTP\/1\.[01] 200/.test(buf.slice(0, i).toString('latin1'))) return bail(new Error('refused'));
       const extra = buf.slice(i + 4);
       const t = tls.connect(Object.assign({ socket: s, servername: u.hostname, rejectUnauthorized: false }, extra.length ? { head: extra } : {}), () => {
-        const VH = (u.hostname === 'api.wecollege.net') ? 'Referer: https://www.vidy.st/\r\nOrigin: https://www.vidy.st\r\n' : '';
+        const VH = (u.hostname === 'api.wecollege.net') ? 'Referer: https://www.vidy.st/\r\nOrigin: https://www.vidy.st\r\nAccept-Language: en-US,en;q=0.9\r\nSec-Fetch-Dest: empty\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Site: cross-site\r\n' : '';
         t.write('GET ' + (u.pathname + u.search) + ' HTTP/1.1\r\nHost: ' + u.hostname + '\r\nUser-Agent: ' + UA + '\r\nAccept: */*\r\n' + VH + 'Connection: close\r\n\r\n');
         const ch = [];
         t.on('data', x => ch.push(x));
