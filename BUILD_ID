@@ -1,7 +1,7 @@
-version=1.34.523
+version=1.34.524
 build=pure-express-undici
 fix=nashville-warmsquare-extensionless-relay (vhIsVidy+vhSegNeedsRelay+vhRewrite)
-bake=vidy_px_verified.json n=229 from 1.34.514-live /_vpool dump — deploy-e pool-reset nei
+bake=vidy_px_verified.json n=229+ live /_vpool merged bake — deploy-e pool-reset nei
 deploy=beamup 293c2a7d7dd6-phoenix
 fix=legacy-self-origin (SELF_PUB learn + serve-time normalise + self-ping dynamic)
 fix=self-origin-root (PUB_BASE_DEF=293c2a7d7dd6-phoenix + bg x-forwarded-host + tm2 dot + /_origin diag)

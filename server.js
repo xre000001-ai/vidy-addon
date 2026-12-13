@@ -28,11 +28,13 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.523';   // = phoenix-build v1.34.522 + test_hls_rewrite vhIsDash + Nashville DASH init-segment proxy-fallback fix + BaseURL slash fix + 293c2a7d7dd6-phoenix PUB_BASE_DEF
-if (!process.env.VYTARGET) process.env.VYTARGET = '220';
-if (!process.env.VYTGT_FRESH) process.env.VYTGT_FRESH = '220';
+const VERSION = '1.34.524';   // = phoenix-build v1.34.522 + DASH init.webm/BaseURL + tests + VSV_LAST save fix + 260+ live pool bake & 240 target
+if (!process.env.VYTARGET) process.env.VYTARGET = '240';
+if (!process.env.VYTGT_FRESH) process.env.VYTGT_FRESH = '240';
 if (!process.env.VYREADYAGE) process.env.VYREADYAGE = '1800000';
 if (!process.env.VYSTALE) process.env.VYSTALE = '1800000';
+if (!process.env.VYREFILLMS) process.env.VYREFILLMS = '5000';
+if (!process.env.VYPAR) process.env.VYPAR = '32';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -2137,7 +2139,8 @@ function vidyVMerge() {
 }
 let VSV_LAST = 0;   // ★ v1.34.440 save-throttle state (vidyVKey-slice-এর ভিতরে — test-VM-ও দেখবে)
 function vidyVSave() {
-  if (Date.now() - VSV_LAST < 15000) return;   // ★ v1.34.440 ~15s মিন-ইন্টারভ্যাল — আগে প্রতি sweep-এ (৮–৬০সে) পুরো JSON লেখা হত, এখন সর্বোচ্চ ~৪/min  VSV_LAST = Date.now();
+  if (Date.now() - VSV_LAST < 15000) return;   // ★ v1.34.440 ~15s মিন-ইন্টারভ্যাল — আগে প্রতি sweep-এ (৮–৬০সে) পুরো JSON লেখা হত, এখন সর্বোচ্চ ~৪/min
+  VSV_LAST = Date.now();
   try {
     let o = {};
     try { o = JSON.parse(require('fs').readFileSync(vidyVPath(), 'utf8')) || {}; } catch (e) { }
