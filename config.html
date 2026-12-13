@@ -633,11 +633,11 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
   'use strict';
   /* ─────────── catalog ─────────── */
   var RES=[[2160,'4K'],[1080,'1080p'],[720,'720p'],[480,'480p']];
-  /* Active Vidy servers matching server.js SRV_KEEP / SERVERS_ON (9 servers) */
+  /* Active Vidy servers matching server.js SRV_KEEP / SERVERS_ON (9 servers; ★ v1.34.514: Atlanta→Nashville) */
   var SRVS=[
     ['miami','Miami','Primary · always-on'],
     ['boise','Boise','Primary · up to 4K'],
-    ['atlanta','Atlanta','Primary · subtitles'],
+    ['nashville','Nashville','Primary · auto'],
     ['munich','Munich','1080p (EU)'],
     ['chicago','Chicago','Original audio'],
     ['vegas','Vegas','Vidara feed'],
@@ -843,7 +843,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
   function el(t,c,txt){var e=document.createElement(t);if(c)e.className=c;if(txt!=null)e.textContent=txt;return e;}
   function b64u(o){return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
   function b64d(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return decodeURIComponent(escape(atob(s)));}
-  function base(){var o=(location&&location.origin)||'';return /^https?:\/\//.test(o)?o:'https://293c2a7d7dd6-phoenix.baby-beamup.club';}
+  function base(){var o=(location&&location.origin)||'';return /^https?:\/\//.test(o)?o:'';} // ★ v1.34.517: legacy-ফলব্যাক-বাদ (relative — যে-অ্যাপ-থেকে-খোলা-সে-ই)
   var toastT=null;
   function toast(m){var t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(function(){t.classList.remove('on');},1400);}
 

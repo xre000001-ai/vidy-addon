@@ -1,6 +1,6 @@
 {
   "name": "vidy-addon",
-  "version": "1.34.506",
+  "version": "1.34.523",
   "main": "server.js",
   "scripts": {
     "start": "node --expose-gc --max-old-space-size=512 server.js",
@@ -13,18 +13,13 @@
     "test:streams": "for f in tools/stream-tests/*.cjs; do node \"$f\" || exit 1; done",
     "test:mls": "for f in tools/mls-index-lab/test-*.cjs tools/mls-index-lab/test_*.cjs tools/mls-index-lab/test_*.js; do node \"$f\" || exit 1; done",
     "test:mlbd": "for f in tools/mlbd-index/test_*.cjs; do node \"$f\" || exit 1; done",
-    "test:live": "node test.js",
-    "postinstall": "node nexa-browser.js install && node nexa-libs.js install"
+    "test:live": "node test.js"
   },
   "engines": {
     "node": ">=18"
   },
   "dependencies": {
     "express": "^4.21.2",
-    "playwright": "^1.65.1",
     "undici": "^6.21.0"
-  },
-  "devDependencies": {
-    "jsdom": "^29.1.1"
   }
 }

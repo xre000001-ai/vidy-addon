@@ -1,28 +1,3 @@
-phoenix_logo.png
 node_modules/
-__pycache__/
-*.pyc
-.venv/
-.pool_daemon.pid
-
-# স্থানীয় ব্যাকআপ/স্ক্র্যাচ — git-এ নয়
-server.js.*.bak
-pxbig.json
-
-# v1.29.0: রানটাইম ক্যাশ (কার্ড/gdflix-ফল) — স্ন্যাপশটে দরকার নেই
-mls_cache.json
-mls_px_learned.json
-dt_unlock.json
-
-# v1.34.17: HubCloud r2-লিংক ক্যাশ — রানটাইম
-hub_r2_cache.json
-mlbd_paths.json
-
-# v1.34.306: vidly সার্ভার-স্ট্রিম ক্যাশ (রানটাইম) — স্ন্যাপশটে দরকার নেই
-vidly_streams.json
-.nexalibs/
-
-# CineJoy owns this mutable pool/lock; never share Vidy/HM/MovieBox state.
-cinejoy-data/
-tools/mls-index-lab/live_index_overlay.json
-
+npm-debug.log*
+*.log

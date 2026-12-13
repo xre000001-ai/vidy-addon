@@ -30,9 +30,9 @@ test('[vy-keeper]: vyReady<80 logs every 5 min with refill stats', () => {
 });
 
 test('VYTARGET=80 wiring: refill target + discovery trigger + parallel throttle', () => {
-  assert.ok(/target:\s*Number\(process\.env\.VYTARGET \|\| 80\)/.test(src), 'refill target 80');
-  assert.ok(/vidyReadyCount\(\) < Number\(process\.env\.VYTARGET \|\| 80\) \|\| Date\.now\(\) - \(st\.lastAt/.test(src), 'discovery re-runs while ready<80 (or last >10min)');
-  assert.ok(/ready >= 80 \? 4 : \(ready >= 40 \? 12 : 16\)/.test(src), 'getParallel: ready>=80→4, >=40→12, else 16');
+  assert.ok(/target:\s*Number\(process\.env\.VYTARGET \|\| 220\)/.test(src), 'refill target 220 (★ v1.34.513 মার্জ)');
+  assert.ok(/vidyReadyCount\(\) < Number\(process\.env\.VYTARGET \|\| 220\) \|\| Date\.now\(\) - \(st\.lastAt/.test(src), 'discovery re-runs while ready<80 (or last >10min)');
+  assert.ok(/ready >= 160 \? 6 : \(ready >= 80 \? 12 : 22\)/.test(src), 'getParallel ramp (★ v1.34.513): >=160→6, >=80→12, else 22');
   assert.ok(/VYREFILLMS \|\| 10000/.test(src), 'refill ticks every 10s');
 });
 

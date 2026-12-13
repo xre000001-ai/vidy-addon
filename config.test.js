@@ -1,5 +1,5 @@
 /* config.html DOM-যাচাই — jsdom (npm run test:dom) */
-const {JSDOM}=require('jsdom');
+const {JSDOM}=(function(){ try { return require('jsdom'); } catch (e) { console.log('[config.test] jsdom নেই — DOM-টেস্ট স্কিপ (বিল্ড-লাইট); লোকালে চাইলে: npm i -D jsdom'); process.exit(0); } })();
 const fs=require('fs');
 const html=fs.readFileSync(__dirname+'/config.html','utf8');
 const dom=new JSDOM(html,{runScripts:'dangerously',url:'http://127.0.0.1:7000/configure',

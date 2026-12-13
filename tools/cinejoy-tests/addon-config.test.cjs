@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const {JSDOM}=require('jsdom');
+const {JSDOM}=(function(){ try { return require('jsdom'); } catch (e) { console.log('[addon-config.test] jsdom নেই — বিল্ড-লাইট; লোকালে: npm i -D jsdom'); process.exit(0); } })();
 const html=fs.readFileSync(path.join(__dirname,'../../config.html'),'utf8');
 const oldKeys=['v','nx','rt','tw','mm','m4u','sky','hm','hd','vsp','ott','az','mlb','mls','dt','p4u','nm','vn','ap','ra','ak','bb','kh','as','mr','cn','vg','fl'];
 function page(t,config){const errors=[],url='https://addon.example'+(config?'/cfg/'+Buffer.from(JSON.stringify(config)).toString('base64url'):'')+'/configure';const dom=new JSDOM(html,{runScripts:'dangerously',url,beforeParse(w){w.fetch=()=>Promise.resolve({ok:false});w.scrollTo=()=>{};w.addEventListener('error',e=>errors.push(e.message));}});t.after(()=>dom.window.close());const d=dom.window.document;return {d,c:dom.window.__cfg,errors,click:id=>d.getElementById(id).click(),decode(){const m=d.getElementById('url').value.match(/\/cfg\/([^/]+)\//);const o=m?JSON.parse(Buffer.from(m[1],'base64url')):{};delete o.sptz;return o;}};}

@@ -1,0 +1,12 @@
+version=1.34.523
+build=pure-express-undici
+fix=nashville-warmsquare-extensionless-relay (vhIsVidy+vhSegNeedsRelay+vhRewrite)
+bake=vidy_px_verified.json n=229 from 1.34.514-live /_vpool dump — deploy-e pool-reset nei
+deploy=beamup 293c2a7d7dd6-phoenix
+fix=legacy-self-origin (SELF_PUB learn + serve-time normalise + self-ping dynamic)
+fix=self-origin-root (PUB_BASE_DEF=293c2a7d7dd6-phoenix + bg x-forwarded-host + tm2 dot + /_origin diag)
+fix=nashville-dash-mpd-pipeline (vhBodyOk+vhIsDash+XML seg-relay+dash content-type) + soapbox slash-form routes (stream+meta)
+fix=dash-relative-baseurl /vhd/ directory-relay (vhsServe reuse) — live MPD measured (relative BaseURL + SegmentTemplate)
+fix=plain-manifest trimz-meta resource declared (Soapbox detail/episodes in Stremio)
+fix=soapbox subs pipeline (upstream-verified-none: API 0/77, mux 0/4, site i18n "Subtitles not available"; no fake subs per user) — stream.subs + /subtitles wired
+fix=v1.34.523 (test_hls_rewrite vhIsDash + BaseURL single-slash + vhSegBufOk DASH init.webm proxy-fallback + recycleMB diag 0.68/720)

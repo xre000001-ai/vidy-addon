@@ -407,6 +407,7 @@ function sliceBetween(startNeedle, endNeedle) {
       vhGetPlaylist: async () => { playlistCalls++; await new Promise(r => setTimeout(r, 15)); return gpResult; },
       vhRemint: async () => { remintCalls++; return { body: '#EXTM3U\n#EXTINF:4,\nhealed.ts\n', target }; },
       vhRewrite: async b => b,
+      vhIsDash: b => /<MPD[\s>]/i.test(String(b || '').slice(0, 800)),
       vuStampPlaylist: b => b,
       _shrink: () => {},
       vhPrewarm: () => {},
@@ -445,6 +446,7 @@ function sliceBetween(startNeedle, endNeedle) {
       ptunAllowed: px => px !== '9.9.9.9:80',
       VIDY_REFERER: 'https://www.vidy.st/', UA: 'ua',
       vhLooksHtml: () => false,
+      vhSegBufOk: b => !!(b && b.length >= 1024),
       diag: () => {},
       proxiedGet: async px => {
         triedNodes.push(px);
