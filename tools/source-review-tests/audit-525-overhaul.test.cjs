@@ -8,10 +8,10 @@ const root = path.resolve(__dirname, '..', '..');
 const src = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
 
 test('525 EDGE BUDGET + VIDY HEDGE: tight defaults inside 11.6s BeamUp limit', () => {
-  assert.ok(src.includes("if (!process.env.SDL) process.env.SDL = '10700'"), 'SDL=10700 default');
-  assert.ok(src.includes("if (!process.env.FGCUT) process.env.FGCUT = '10150'"), 'FGCUT=10150 default');
-  assert.ok(src.includes("if (!process.env.VPICK) process.env.VPICK = '8600'"), 'VPICK=8600 default');
-  assert.ok(src.includes("if (!process.env.PXVTO) process.env.PXVTO = '4400'"), 'PXVTO=4400 default');
+  assert.ok(src.includes("if (!process.env.SDL) process.env.SDL = '10100'"), 'SDL=10100 default');
+  assert.ok(src.includes("if (!process.env.FGCUT) process.env.FGCUT = '9600'"), 'FGCUT=9600 default');
+  assert.ok(src.includes("if (!process.env.VPICK) process.env.VPICK = '8100'"), 'VPICK=8100 default');
+  assert.ok(src.includes("if (!process.env.PXVTO) process.env.PXVTO = '4300'"), 'PXVTO=4300 default');
   assert.ok(src.includes("Number(process.env.VMETA_IM_MS)) || 450"), 'vidyMetaQ bounded 450ms');
 });
 
