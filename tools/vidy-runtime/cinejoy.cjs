@@ -120,7 +120,7 @@ class CineJoy {
           if (seeded > 0) { pool.save(); this.log('[cinejoy] seeded ' + seeded + ' proven-pool candidates'); }
         }
       } catch (eSeed) { }
-      this.engine = new Engine({ pool, sessionFactory: proxy => new Session(proxy, { timeout: 5500 }) });
+      this.engine = new Engine({ pool, sessionFactory: proxy => new Session(proxy, { timeout: Number(this.env.CINEJOY_SES_TMO || 3600) }) });
       this.refiller = new Refiller(this.engine, { target: Number(this.env.CINEJOY_TARGET || 24), parallel: 14, limit: Number(this.env.CINEJOY_LIMIT || 140), intervalMs: 60000, refreshBeforeMs: 150000 }); /* v484 */
     } catch (e) { pool.close(); throw e; }
   }
@@ -204,9 +204,9 @@ class CineJoy {
     let last, attempts = 0;
     const tried = new Set(), windowMs = Math.max(20, deadline - Date.now());
     const maxAttempts = windowMs >= 4000 ? 3 : 2;
-    const firstBudget = Math.min(windowMs >= 4000 ? 6200 : 4400, Math.max(20, Math.floor(windowMs / 2))); /* v480 ladder */
-    const secondBudget = Math.min(3800, Math.max(20, Math.floor(windowMs * 0.38))); /* v480 */
-    const warmDeadline = Math.min(deadline, Date.now() + 5500);
+    const firstBudget = Math.min(windowMs >= 4000 ? 4800 : 3800, Math.max(20, Math.floor(windowMs * 0.52)));
+    const secondBudget = Math.min(4200, Math.max(20, Math.floor(windowMs * 0.42)));
+    const warmDeadline = Math.min(deadline, Date.now() + 1800);
     while (!signal.aborted && Date.now() < deadline && attempts < maxAttempts) {
       if (!this.engine.pool.servingCandidates(server, { excludeIds: [...tried] }).length) { /* v479 stale-grace gate */
         // A fresh endpoint may be leased, or OUR already-running verification
@@ -223,10 +223,12 @@ class CineJoy {
         // Reserve part of our existing budget for distinct verified backups. A slow
         // primary must not consume the whole window and silently prevent failover.
         const remaining = Math.max(20, deadline - Date.now());
-        const hasAnotherBackup = attempts === 2 && maxAttempts === 3 && this.engine.pool.ready(server, { includeBusy: true }).filter(n => !tried.has(n.id)).length >= 2;
+        const availCount = this.engine.pool.ready(server, { includeBusy: true }).filter(n => !tried.has(n.id)).length;
+        const hasAnotherBackup = attempts === 2 && maxAttempts === 3 && availCount >= 2;
         const attemptBudget = attempts === 1 ? Math.min(firstBudget, remaining) : (hasAnotherBackup ? Math.min(secondBudget, remaining) : Math.min(30000, remaining));
-        const result = await this.engine.resolve(server, sample, { signal, budgetMs: attemptBudget, maxLanes: 1, excludeProxyIds: [...tried] });
-        if (attempts > 1) this.engine.pool.metrics.failovers++;
+        const maxLanes = (windowMs >= 4000 && availCount >= 2) ? 2 : 1;
+        const result = await this.engine.resolve(server, sample, { signal, budgetMs: attemptBudget, hedgeDelayMs: 380, maxLanes, excludeProxyIds: [...tried] });
+        if (attempts > 1 || result.lane > 0) this.engine.pool.metrics.failovers++;
         return result;
       } catch (e) {
         last = e;

@@ -28,13 +28,25 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.524';   // = phoenix-build v1.34.522 + DASH init.webm/BaseURL + tests + VSV_LAST save fix + 260+ live pool bake & 240 target
+const VERSION = '1.34.525';   // = v1.34.524 + 11.6s edge budget + Vidy 1st-tap metaQ/hedge tune + Nashville DASH prefetch & 4x3s wave + CineJoy 2-lane hedge + Soapbox trimz subs manifest + Huangguo connected
 if (!process.env.VYTARGET) process.env.VYTARGET = '240';
 if (!process.env.VYTGT_FRESH) process.env.VYTGT_FRESH = '240';
 if (!process.env.VYREADYAGE) process.env.VYREADYAGE = '1800000';
 if (!process.env.VYSTALE) process.env.VYSTALE = '1800000';
 if (!process.env.VYREFILLMS) process.env.VYREFILLMS = '5000';
 if (!process.env.VYPAR) process.env.VYPAR = '32';
+if (!process.env.SDL) process.env.SDL = '10700';
+if (!process.env.FGCUT) process.env.FGCUT = '10150';
+if (!process.env.VPICK) process.env.VPICK = '8600';
+if (!process.env.PXVTO) process.env.PXVTO = '4400';
+if (!process.env.VYHEDGE) process.env.VYHEDGE = '400';
+if (!process.env.VYHEDGE3) process.env.VYHEDGE3 = '900';
+if (!process.env.VRETRY_DELAY) process.env.VRETRY_DELAY = '1950';
+if (!process.env.REMOTE_TMO_MS) process.env.REMOTE_TMO_MS = '8400';
+if (!process.env.NEXA_ADDON_TMO) process.env.NEXA_ADDON_TMO = '9200';
+if (!process.env.TEXA_ADDON_TMO) process.env.TEXA_ADDON_TMO = '9200';
+if (!process.env.LEXA_ADDON_TMO) process.env.LEXA_ADDON_TMO = '9200';
+if (!process.env.VSPTSTTL) process.env.VSPTSTTL = '1200000';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
@@ -2040,11 +2052,13 @@ async function seedViaPxRaw(px, tmdbId, tmo, _skOpt) {
 async function vidyMetaQ(tmdbId, type, s, e, title) {
   const q = { mediaType: type, tmdbId: String(tmdbId), enc: '2', title: title || '' };
   if (type === 'tv') { q.seasonId = String(s || 1); q.episodeId = String(e || 1); }
-  // Independent metadata lookups run in parallel; serial waits consumed up to
-  // 3.3 seconds before any server race could start, causing first-tap misses.
+  // Fast bounded metadata race (450ms/350ms) so cold 1st-tap proxy races begin immediately
+  // without stalling 1.8s before opening a single socket.
+  const _imMs = (typeof process !== 'undefined' && process.env && Number(process.env.VMETA_IM_MS)) || 450;
+  const _epMs = (typeof process !== 'undefined' && process.env && Number(process.env.VMETA_EP_MS)) || 350;
   const [im, em] = await Promise.all([
-    Promise.race([tmdbToImdb(tmdbId, type).catch(() => ''), new Promise(r => setTimeout(() => r(''), 1800))]),
-    Promise.race([epMetaFor(tmdbId, type, s, e).catch(() => null), new Promise(r => setTimeout(() => r(null), 1500))])
+    Promise.race([tmdbToImdb(tmdbId, type).catch(() => ''), new Promise(r => setTimeout(() => r(''), _imMs))]),
+    Promise.race([epMetaFor(tmdbId, type, s, e).catch(() => null), new Promise(r => setTimeout(() => r(null), _epMs))])
   ]);
   if (im) q.imdbId = im;
   if (em) { if (em.year) q.year = String(em.year); if (!q.title && em.name) q.title = em.name; }
@@ -18362,6 +18376,7 @@ function qToList(q) { // মাল্টি-রেজোলিউশন: অ্�
 const NEXA_REMOTE_SOURCES = ['p4u', 'nm', 'vn', 'ap', 'ra', 'ak'];
 const TEXA_REMOTE_SOURCES = ['bb', 'kh', 'as', 'mr'];
 const LEXA_REMOTE_SOURCES = ['cn', 'vg', 'fl'];
+const HG_CATS = ['Popular', 'New', 'Chinese', 'Japanese', 'Harem', 'Western', 'DramaBox', 'ReelShort', 'ShortTV', 'FlexTV', 'MoboReels', 'NetShort', 'CrazyMaple', 'AI Romance', 'Identity Swap'];
 const LTV_CATS = [
   'Bangladesh', 'India', 'Pakistan', 'Sri Lanka', 'Sports & PPV', '24/7',
   'Movies & Drama', 'News', 'Kids', 'Music', 'United States', 'United Kingdom',
@@ -18426,7 +18441,7 @@ function remoteLxKey(c) {
 const DEFAULT_CFG = {
   q: 0, sub: 1, cat: 'kd,mv', lang: '', sort: 'pop', era: '', g: [], srv: [],
   v: 1, nx: 1, nxq: 0, nxl: [], tw: 1, rt: 1, twq: [], rtl: [],
-  mmr: 0, m4u: 1, m4ur: 0, sky: 1, skyr: 0, hm: 1, hmr: 0, hd: 1, hdr: 0, trimz: 1,
+  mmr: 0, m4u: 1, m4ur: 0, sky: 1, skyr: 0, hm: 1, hmr: 0, hd: 1, hdr: 0, trimz: 1, hg: 1,
   bf: 1, bfr: 0, mm: 1, mmrelay: 0, mmdirect: 0, vsp: 1, vspq: 0, ott: 1, ottq: 0, az: 1, azq: 0,
   mlb: 1, mlbr: 0, mls: 1, mlsr: 0, dt: 1, dtq: [], dtl: [],
   vl: 1, vlr: [], vll: [], hdq: [], hdl: [], hmq: [], hml: [],
@@ -18528,6 +18543,7 @@ function parseCfgFromObj(o) {
     if (typeof o.sptn === 'string') c.sptn = o.sptn.trim().slice(0, 40);
     if (Number(o.spts) === 2) c.spts = 2;
     if (o.sptz) c.sptz = normSptTz(o.sptz);
+    if (o.hg === 0 || o.hg === '0' || o.hg === false) c.hg = 0;
     if (o.__bg) c.__bg = 1;
     if (o.__slow) c.__slow = 1;
   }
@@ -18579,16 +18595,19 @@ function manifest(cfg, origin, cfgged) {
   if (cfg.trimz !== 0) {
     catalogs.push({ type: 'series', id: 'trimz', name: 'Soapbox', extra: [{ name: 'genre', options: TRZ_LIB.GENRES.map(g => g.n) }, { name: 'search' }, { name: 'skip' }] }); // v1.34.498: প্রদর্শন-নাম Soapbox + সাইটের-সব-ক্যাটাগরি
   }
+  if (cfg.hg !== 0) {
+    catalogs.push({ type: 'series', id: 'huangguo', name: 'Huangguo Drama', extra: [{ name: 'genre', options: HG_CATS }, { name: 'search' }, { name: 'skip' }] });
+  }
   const hasTv = tvPrefixes.length > 0;
   const m = {
     id: cfgged ? 'community.xre.vidy.' + crypto.createHash('md5').update(JSON.stringify(cfg || {})).digest('hex').slice(0, 8) : 'community.xre.vidy.' + VERSION.replace(/\./g, ''),
     version: VERSION,
     name: 'Phoenix',
     logo: (origin || '') + '/logo.png',
-    description: 'Stream-only, parallel sources: Vidy + MovieBox + RareToons + ToonWorld4All + Multimovies + Movies4u + Sky Movies + HindMovie + HDHub4u + Vidsrc + AsianTV + AniZone + MovieLinkBD + MLSBD + Deadtoons + Nexa (Play4u/NetMirror/VidNest/Ani.Pm/Re:ANIME/Anikoto) + Texa (BingeBang/4kHdHub/AnimeSalt/Miruro) + Lexa (Cno/VegaMovies/Fli) + CineJoy + Live TV & Sports — unified stream format with per-source filters.',
+    description: 'Stream-only, parallel sources: Vidy + MovieBox + RareToons + ToonWorld4All + Multimovies + Movies4u + Sky Movies + HindMovie + HDHub4u + Vidsrc + AsianTV + AniZone + MovieLinkBD + MLSBD + Deadtoons + Nexa (Play4u/NetMirror/VidNest/Ani.Pm/Re:ANIME/Anikoto) + Texa (BingeBang/4kHdHub/AnimeSalt/Miruro) + Lexa (Cno/VegaMovies/Fli/Huangguo) + CineJoy + Soapbox + Live TV & Sports — unified stream format with per-source filters.',
     author: 'xre000001-ai',
     types: hasTv ? ['movie', 'series', 'tv'] : ['movie', 'series'],
-    idPrefixes: ['tt', 'tmdb', 'trimz'].concat(tvPrefixes),
+    idPrefixes: ['tt', 'tmdb', 'trimz'].concat(cfg.hg !== 0 ? ['hg'] : []).concat(tvPrefixes),
     catalogs,
     behaviorHints: { configurable: true, configurationRequired: false, logging: false }
   };
@@ -18600,18 +18619,31 @@ function manifest(cfg, origin, cfgged) {
           { name: 'meta', types: ['series'], idPrefixes: ['trimz'] },
           { name: 'stream', types: ['movie', 'series'], idPrefixes: ['tt', 'tmdb', 'trimz'] },
           { name: 'stream', types: ['tv'], idPrefixes: tvPrefixes },
-          { name: 'subtitles', types: ['movie', 'series'], idPrefixes: ['tt', 'tmdb'] }
+          { name: 'subtitles', types: ['movie', 'series'], idPrefixes: ['tt', 'tmdb', 'trimz'] }
         ]
       : [
           { name: 'meta', types: ['series'], idPrefixes: ['trimz'] }, // ★ v1.34.521
           { name: 'stream', types: ['movie', 'series'], idPrefixes: ['tt', 'tmdb', 'trimz'] },
-          { name: 'subtitles', types: ['movie', 'series'], idPrefixes: ['tt', 'tmdb'] }
+          { name: 'subtitles', types: ['movie', 'series'], idPrefixes: ['tt', 'tmdb', 'trimz'] }
         ];
     delete m.idPrefixes;
   } else {
     m.resources = hasTv
       ? ['catalog', { name: 'meta', types: ['tv'], idPrefixes: tvPrefixes }, { name: 'meta', types: ['series'], idPrefixes: ['trimz'] }, 'stream', 'subtitles'] // ★ v1.34.521 (ইউজার: "soapbox metadata dicche na"): প্লেইন-manifestে-trimz-meta-ঘোষণা-ছিল-না ⇒ Stremio-মেটা-চায়-ই-নি ⇒ ডিটেইল-খালি; cfgged-শাখার-মতোই
       : [{ name: 'meta', types: ['series'], idPrefixes: ['trimz'] }, 'stream', 'subtitles']; // ★ v1.34.521: tv-নেই-ও trimz-meta-দরকার
+  }
+  if (cfg.hg !== 0) {
+    if (cfgged) {
+      if (!m.resources.includes('catalog')) m.resources.unshift('catalog');
+      m.resources.push(
+        { name: 'meta', types: ['series'], idPrefixes: ['hg'] },
+        { name: 'stream', types: ['series'], idPrefixes: ['hg'] },
+        { name: 'subtitles', types: ['series'], idPrefixes: ['hg'] }
+      );
+    } else {
+      if (!m.resources.includes('catalog')) m.resources.unshift('catalog');
+      m.resources.splice(1, 0, { name: 'meta', types: ['series'], idPrefixes: ['hg'] });
+    }
   }
   return m;
 }
@@ -18722,7 +18754,7 @@ const FMT_SRC_CANON = [
   ['cno', 'Cno'], ['fli', 'Fli'], ['southfreak', 'SouthFreak'], ['netmirror', 'NetMirror'], ['airflix', 'AirFlix'], ['m4u', 'Movies4u'],
   ['reanime', 'ReAnime'], ['anipm', 'AniPM'], ['anikoto', 'Anikoto'], ['vidnest', 'VidNest'],
   ['play4u', 'Play4u'], ['4khdhub', '\uFF14kHdHub'], ['bingebang', 'BingeBang'], ['animesalt', 'AnimeSalt'], /* v1.34.498: \uFF14='４' — ৪-এর-মতো-দেখায়-কিন্তু-ASCII-4-না */
-  ['miruro', 'Miruro'], ['cinejoy', 'CineJoy'], ['soapbox', 'Soapbox'], ['trimz', 'Soapbox'], /* v1.34.498: ফরম্যাট-পাইপলাইন-স্থিতিশীল-নাম */
+  ['miruro', 'Miruro'], ['cinejoy', 'CineJoy'], ['soapbox', 'Soapbox'], ['trimz', 'Soapbox'], ['huangguo', 'Huangguo'], /* v1.34.498: ফরম্যাট-পাইপলাইন-স্থিতিশীল-নাম */
 ];
 const FMT_SRV_WORDS = /\b(?:g?drive|google\s*drive|hubcloud|pixeldrain|instantcloud|xcloud|fsl|mkv|mp4|hls|zip|direct|link|file|cloud|server)\b/gi;
 function fmtSrcName(txt, hint) {
@@ -19600,6 +19632,7 @@ async function vhRewrite(body, target, origin) {
     let _root = ''; try { _root = new URL(target).origin; } catch (e) { }
     let xml0 = String(body);
     if (_root && /warmsquare\.top$/i.test((new URL(_root).host))) {
+      try { vhsDashPrefetchFromMpd(xml0, target); } catch (_) { }
       xml0 = xml0.replace(/<BaseURL>([^<]*)<\/BaseURL>/gi, (m0, u1) => {
         let abs = ''; try { abs = new URL(u1, target).toString(); } catch (e) { return m0; }
         try { if (!/warmsquare\.top$/i.test(new URL(abs).host)) return m0; } catch (e) { return m0; }
@@ -19666,21 +19699,77 @@ function vhsFailDiag(host, why) {
   if (now - _vhsFailAt > 60000) { _vhsFailAt = now; try { diag('vh', 'vhs-fail ' + host + ' (' + why + ') x' + _vhsFailN); } catch (e) { } _vhsFailN = 0; }
 }
 const VHS_AFF = new Map();
+const VHS_DIR_BAD = new Map(); // host -> ts (datacenter-blocked CDN hosts skip wasted direct fetch)
 const VHS_NEXT = new Map();   // v1.34.122: segUrl -> [next1, next2] (vhRewrite theke)
-const VHS_PC = new Map();     // v1.34.122: segUrl -> {buf, ts} prefetched/served segment cache (cap 48)
+const VHS_PC = new Map();     // v1.34.122: segUrl -> {buf, ts} prefetched/served segment cache (cap 96)
 const VHS_PF = new Set();     // v1.34.122: prefetch in-flight
-function vhsPrefetch(curUrl) {
+function vhsPrefetchUrls(urls) {
   try {
-    const nx = VHS_NEXT.get(curUrl); if (!nx || !nx.length) return;
-    for (const u of nx) {
-      if (VHS_PC.has(u) || VHS_PF.has(u)) continue;
+    for (const u of (urls || [])) {
+      if (!u || VHS_PC.has(u) || VHS_PF.has(u)) continue;
       VHS_PF.add(u);
       let h2 = ''; try { h2 = new URL(u).hostname; } catch (e) { }
       vhsFetchViaNodes(u, h2, 'prefetch').then(buf => {
         VHS_PF.delete(u);
-        if (buf) { try { VHS_PC.set(u, { buf: buf, ts: Date.now() }); while (VHS_PC.size > 48) VHS_PC.delete(VHS_PC.keys().next().value); } catch (e) { } }
+        if (buf) { try { VHS_PC.set(u, { buf: buf, ts: Date.now() }); while (VHS_PC.size > 96) VHS_PC.delete(VHS_PC.keys().next().value); } catch (e) { } }
       }).catch(() => { VHS_PF.delete(u); });
     }
+  } catch (e) { }
+}
+function vhsDashNextUrls(curUrl) {
+  const out = [];
+  try {
+    const s = String(curUrl || '');
+    const mInit = s.match(/^(.*\/)init(\.(?:webm|m4s|mp4))(\?.*)?$/i);
+    if (mInit) {
+      const q = mInit[3] || '';
+      out.push(mInit[1] + '1' + mInit[2] + q, mInit[1] + '2' + mInit[2] + q);
+      return out;
+    }
+    const mNum = s.match(/^(.*\/)(\d+)(\.(?:webm|m4s|mp4|ts))(\?.*)?$/i);
+    if (mNum) {
+      const n = parseInt(mNum[2], 10);
+      const q = mNum[4] || '';
+      if (Number.isFinite(n) && n >= 0) {
+        out.push(mNum[1] + (n + 1) + mNum[3] + q, mNum[1] + (n + 2) + mNum[3] + q, mNum[1] + (n + 3) + mNum[3] + q);
+      }
+    }
+  } catch (e) { }
+  return out;
+}
+function vhsDashPrefetchFromMpd(xml, mpdUrl) {
+  try {
+    const baseM = String(xml || '').match(/<BaseURL>([^<]+)<\/BaseURL>/i);
+    if (!baseM) return;
+    const baseAbs = new URL(baseM[1].replace(/&amp;/g, '&'), mpdUrl).toString();
+    const urls = [];
+    const asBlocks = String(xml || '').match(/<AdaptationSet\b[\s\S]*?<\/AdaptationSet>/gi) || [String(xml || '')];
+    for (const blk of asBlocks.slice(0, 2)) {
+      const initM = blk.match(/initialization="([^"]+)"/i);
+      const mediaM = blk.match(/media="([^"]+)"/i);
+      const repM = blk.match(/<Representation\b[^>]*id="([^"]+)"/i);
+      if (!repM) continue;
+      const rep = repM[1];
+      if (initM) {
+        const iu = new URL(initM[1].replace(/&amp;/g, '&').replace(/\$RepresentationID\$/g, rep), baseAbs).toString();
+        urls.push(iu);
+      }
+      if (mediaM) {
+        const tpl = mediaM[1].replace(/&amp;/g, '&').replace(/\$RepresentationID\$/g, rep);
+        if (/\$Number\$/i.test(tpl)) {
+          urls.push(new URL(tpl.replace(/\$Number\$/g, '1'), baseAbs).toString());
+        }
+      }
+    }
+    if (urls.length) vhsPrefetchUrls(urls.slice(0, 4));
+  } catch (e) { }
+}
+function vhsPrefetch(curUrl) {
+  try {
+    const nx = VHS_NEXT.get(curUrl);
+    if (nx && nx.length) vhsPrefetchUrls(nx);
+    const dashNx = vhsDashNextUrls(curUrl);
+    if (dashNx.length) vhsPrefetchUrls(dashNx);
   } catch (e) { }
 }
 function vhSegBufOk(buf, target) {
@@ -19702,28 +19791,41 @@ async function vhsFetchViaNodes(target, host, directErr) {
     }
   } catch (e) { }
   const rawNodes = [];
-  if (aff && aff.px && (now - aff.ts < 600000)) rawNodes.push(aff.px);
+  if (aff && (now - aff.ts < 600000)) {
+    if (Array.isArray(aff.pxs)) rawNodes.push(...aff.pxs);
+    else if (aff.px) rawNodes.push(aff.px);
+  }
   if (mintPx) rawNodes.push(mintPx);
-  try { if (mintSrv) rawNodes.push(...pxplGood(mintSrv, 6), ...pxsRank('vidy:' + mintSrv).slice(0, 4)); } catch (e) { }
-  try { rawNodes.push(...pxplGoodAny(6)); } catch (e) { }
-  const nodes = [...new Set(rawNodes)].filter(px => px && px !== '@direct' && !snBanned(px) && (px === mintPx || ptunAllowed(px))).slice(0, 6);
-  const deadline = Date.now() + 11000;
-  for (let i = 0; i < nodes.length; i += 3) {
-    if (Date.now() > deadline) break;
-    const group = nodes.slice(i, i + 3);
+  try { if (mintSrv) rawNodes.push(...pxplGood(mintSrv, 8), ...pxsRank('vidy:' + mintSrv).slice(0, 6)); } catch (e) { }
+  try { rawNodes.push(...pxplGoodAny(8)); } catch (e) { }
+  try {
+    const fastVy = [...VIDY_OK.entries()].filter(([, v]) => v && (v.ms || 9999) <= 2200 && (v.fails || 0) < 2).sort((a, b) => (a[1].ms || 9999) - (b[1].ms || 9999)).slice(0, 8).map(x => x[0]);
+    rawNodes.push(...fastVy);
+  } catch (e) { }
+  const nodes = [...new Set(rawNodes)].filter(px => px && px !== '@direct' && !snBanned(px) && (px === mintPx || ptunAllowed(px))).slice(0, 12);
+  const deadline = Date.now() + 10600;
+  for (let i = 0; i < nodes.length; i += 4) {
+    const rem = deadline - Date.now();
+    if (rem < 900) break;
+    const waveTmo = Math.min(rem, i === 0 ? 3100 : (i === 4 ? 3300 : 3600));
+    const group = nodes.slice(i, i + 4);
     const got = await new Promise(resolve => {
       let left = group.length, done = false;
       if (!group.length) { resolve(null); return; }
+      const wt = typeof setTimeout === 'function' ? setTimeout(() => { if (!done) { done = true; resolve(null); } }, waveTmo + 80) : null;
+      const fin = val => { if (wt && typeof clearTimeout === 'function') clearTimeout(wt); resolve(val); };
       for (const px of group) {
-        proxiedGet(px, target, 10000, { 'Referer': VIDY_REFERER, 'User-Agent': UA }, 'vhs', true).then(buf => {
+        proxiedGet(px, target, waveTmo, { 'Referer': VIDY_REFERER, 'User-Agent': UA }, 'vhs', true).then(buf => {
           if (done) return;
-          if (vhSegBufOk(buf, target)) { done = true; resolve({ px: px, buf: buf }); return; }
-          left--; if (left <= 0) resolve(null);
-        }).catch(() => { if (!done) { left--; if (left <= 0) resolve(null); } });
+          if (vhSegBufOk(buf, target)) { done = true; fin({ px: px, buf: buf }); return; }
+          left--; if (left <= 0) fin(null);
+        }).catch(() => { if (!done) { left--; if (left <= 0) fin(null); } });
       }
     });
     if (got) {
-      VHS_AFF.set(host, { px: got.px, ts: Date.now() });
+      const prev = VHS_AFF.get(host);
+      const pxs = [got.px].concat(((prev && prev.pxs) || (prev && prev.px ? [prev.px] : [])).filter(p => p !== got.px)).slice(0, 3);
+      VHS_AFF.set(host, { px: got.px, pxs: pxs, ts: Date.now() });
       if (VHS_AFF.size > 40) { const k0 = VHS_AFF.keys().next().value; VHS_AFF.delete(k0); }
       try { diag('vh', 'vhs-fb-ok ' + host + ' ' + got.buf.length + 'B via ' + got.px + ' (direct: ' + directErr + ')'); } catch (e) { }
       return got.buf;
@@ -19748,12 +19850,13 @@ async function vhsServe(req, res, b64) {
   let directErr = '';
   let sent = false;
   const _aff0 = VHS_AFF.get(host);
-  const affFresh = !!(_aff0 && _aff0.px && (Date.now() - _aff0.ts < 600000));
-  if (affFresh) directErr = 'aff ' + _aff0.px;
+  const _dirBadAt = (typeof VHS_DIR_BAD !== 'undefined' && VHS_DIR_BAD.get(host)) || 0;
+  const skipDirect = !!((_aff0 && _aff0.px && (Date.now() - _aff0.ts < 600000)) || (_dirBadAt && (Date.now() - _dirBadAt < 600000)) || /(?:^|\.)warmsquare\.top$/i.test(host));
+  if (skipDirect) directErr = (_aff0 && _aff0.px) ? ('aff ' + _aff0.px) : 'dir-skip';
   let hto;
-  if (!affFresh) try {
+  if (!skipDirect) try {
     const ac = new AbortController();
-    hto = setTimeout(() => { try { ac.abort(); } catch (e) { } }, 8000);
+    hto = setTimeout(() => { try { ac.abort(); } catch (e) { } }, 5000);
     // IncomingMessage close can mean the request finished normally; only a
     // response disconnect should abort the upstream segment fetch.
     if (res.on) res.on('close', () => { if (!res.writableEnded) { try { ac.abort(); } catch (e) { } } });
@@ -19796,13 +19899,14 @@ async function vhsServe(req, res, b64) {
       return;
     }
     directErr = 'http_' + r.status;
+    if (r.status === 403 && typeof VHS_DIR_BAD !== 'undefined') { VHS_DIR_BAD.set(host, Date.now()); if (VHS_DIR_BAD.size > 80) VHS_DIR_BAD.delete(VHS_DIR_BAD.keys().next().value); }
     try { if (r.body) await r.body.cancel(); } catch (e) { }
-  } catch (e) { if (hto) clearTimeout(hto); directErr = String((e && e.message) || e || 'fetch-err').slice(0, 60); }
+  } catch (e) { if (hto) clearTimeout(hto); directErr = String((e && e.message) || e || 'fetch-err').slice(0, 60); if (/segment-html/i.test(directErr) && typeof VHS_DIR_BAD !== 'undefined') { VHS_DIR_BAD.set(host, Date.now()); } }
   if (sent) { try { res.end(); } catch (e) { } return; }
   try {
     const buf = await vhsFetchViaNodes(target, host, directErr);
     if (buf) {
-      try { VHS_PC.set(target, { buf: buf, ts: Date.now() }); while (VHS_PC.size > 48) VHS_PC.delete(VHS_PC.keys().next().value); } catch (e) { }   // v1.34.122: seek-back/warm
+      try { VHS_PC.set(target, { buf: buf, ts: Date.now() }); while (VHS_PC.size > 96) VHS_PC.delete(VHS_PC.keys().next().value); } catch (e) { }   // v1.34.122: seek-back/warm
       const ranged = require('./tools/vidy-runtime/range.cjs').slice(buf, req.method === 'HEAD' ? '' : req.headers && req.headers.range);
       const hh = { 'content-type': vhSniffCt(buf, ''), 'content-length': ranged.body.length, 'access-control-allow-origin': '*', 'cache-control': 'no-store', 'accept-ranges': 'bytes' };
       if (ranged.contentRange) hh['content-range'] = ranged.contentRange;
@@ -22062,6 +22166,36 @@ const server = http.createServer((req, res) => FG_CONTEXT.run({ active: true }, 
       }, e => { logReq(p, Date.now() - t0, 0, e && e.message); sendJson(res, 200, { streams: [] }); });
     }
     // ── catalog (search + genre + skip — NetHex-ধাঁচ):
+    // ── v1.34.525: Huangguo Drama catalog + meta (proxied via lexaAddonBase) ──
+    if ((m = p.match(/^\/meta\/series\/hg(?:%3A|:)(\d+)(?:(?::|\/)\d+(?::|\/)\d+)?\.json$/))) {
+      if (cfg.hg === 0) return sendJson(res, 200, { meta: null });
+      const base = lexaAddonBase(req);
+      if (!base) return sendJson(res, 200, { meta: null });
+      const t0 = Date.now();
+      return directGet(base + '/meta/series/hg:' + encodeURIComponent(m[1]) + '.json', 9500).then(b => {
+        const j = JSON.parse(String(b || '{"meta":null}'));
+        logReq(p, Date.now() - t0, j && j.meta ? 1 : 0);
+        sendJson(res, 200, j);
+      }, e => { logReq(p, Date.now() - t0, 0, e && e.message); sendJson(res, 200, { meta: null }); });
+    }
+    if ((m = p.match(/^\/catalog\/series\/huangguo(?:\/(.*))?\.json$/))) {
+      if (cfg.hg === 0) return sendJson(res, 200, { metas: [] });
+      const base = lexaAddonBase(req);
+      if (!base) return sendJson(res, 200, { metas: [] });
+      const ex = {};
+      if (m[1]) m[1].split('&').forEach(kv => { const i3 = kv.indexOf('='); if (i3 > 0) ex[kv.slice(0, i3)] = decodeURIComponent(kv.slice(i3 + 1)); });
+      try { for (const [qk, qv] of new URLSearchParams((req.url || '').split('?')[1] || '')) if (!ex[qk]) ex[qk] = qv; } catch (_) { }
+      const qs = new URLSearchParams();
+      if (ex.genre) qs.set('genre', ex.genre);
+      if (ex.search) qs.set('search', ex.search);
+      if (ex.skip) qs.set('skip', ex.skip);
+      const t0 = Date.now();
+      return directGet(base + '/catalog/series/huangguo.json' + (qs.toString() ? '?' + qs.toString() : ''), 9500).then(b => {
+        const j = JSON.parse(String(b || '{"metas":[]}'));
+        logReq(p, Date.now() - t0, (j && Array.isArray(j.metas)) ? j.metas.length : 0);
+        sendJson(res, 200, j);
+      }, e => { logReq(p, Date.now() - t0, 0, e && e.message); sendJson(res, 200, { metas: [] }); });
+    }
     // ── v1.34.497: Trimz meta (episode-তালিকা সহ) — ★ v1.34.519: Stremio আসলে trimz%3Aslug(/1/1) পাঠায় — কোলন-ফরম্যাট-ছিল-মাত্র
     if ((m = p.match(/^\/meta\/series\/trimz(?:%3A|:)([^:/]+)(?:(?::|\/)\d+(?::|\/)\d+)?\.json$/))) {
       if (cfg.trimz === 0) return sendJson(res, 200, { meta: null });
@@ -22136,6 +22270,19 @@ const server = http.createServer((req, res) => FG_CONTEXT.run({ active: true }, 
       return withDeadline(withSources(vOn ? getSources(Number(m[1]), 'movie', null, null, '', cfg, tp, t0) : Promise.resolve([]), [{ p: nxP, key: 'nx' }, { p: twP, key: 'tw' }, { p: rtP, key: 'rt' }, { p: mmP, key: 'mm' }, { p: m4uP, key: 'm4u' }, { p: skyP, key: 'sky' }, { p: hmP, key: 'hm' }, { p: hdP, key: 'hd' }, { p: mlbP, key: 'mlb' }, { p: mlsP, key: 'mls' }, { p: dtP, key: 'dt' }, { p: vspP, key: 'vsp' }, { p: ottP, key: 'ott' }, { p: azP, key: 'az' }, { p: nexP, key: 'nex' }, { p: txP, key: 'tx' }, { p: lxP, key: 'lx' }, { p: cjP, key: 'cj' },], cfg, t0, p, lookP), (cfg && cfg.__slow) ? Number(process.env.SDLSLOW || 26000) : (cfg && cfg.__bg) ? Number(process.env.SDLBG || 11500) : SDL_MS - 450, p, (cfg && (cfg.__bg || cfg.__slow)) ? 0 : Number(process.env.SDLGRACE || 150)).then(
 cards => { unifyCards(cards, { tmdbId: Number(m[1]), type: 'movie', s: 0, e: 0 }).then(u => sendStreams(res, req.url, p, Date.now() - t0, u, RVA, cfg)); },
         e => { logReq(p, Date.now() - t0, 0, e && e.message, RVA); sendJson(res, 200, { streams: [] }); });
+    }
+    // ── v1.34.525: Huangguo Drama stream (proxied via lexaAddonBase) ──
+    if ((m = p.match(/^\/stream\/series\/hg(?:%3A|:)(\d+)(?:(?::|\/)(\d+)(?::|\/)(\d+))?\.json$/))) {
+      if (cfg.hg === 0) return sendJson(res, 200, { streams: [] });
+      const base = lexaAddonBase(req);
+      if (!base) return sendJson(res, 200, { streams: [] });
+      const t0 = Date.now();
+      const sN = Number(m[2] || 1), eN = Number(m[3] || 1);
+      return directGet(base + '/stream/series/hg:' + encodeURIComponent(m[1]) + ':' + sN + ':' + eN + '.json', 9500).then(b => {
+        const j = JSON.parse(String(b || '{"streams":[]}'));
+        logReq(p, Date.now() - t0, (j && Array.isArray(j.streams)) ? j.streams.length : 0);
+        sendJson(res, 200, j);
+      }, e => { logReq(p, Date.now() - t0, 0, e && e.message); sendJson(res, 200, { streams: [] }); });
     }
     // ── v1.34.497: Trimz স্ট্রিম (mux-HLS + mp4; রেফারার-গেট-নেই ⇒ ডিভাইস-সরাসরি) — ★ v1.34.519: slash-form (/1/1) — লাইভ-প্রমাণিত (কোলন=২-কার্ড, স্ল্যাশ=০)
     if ((m = p.match(/^\/stream\/series\/trimz(?:%3A|:)([a-zA-Z0-9_-]+)(?:(?::|\/)(\d+)(?::|\/)(\d+))?\.json$/))) {
@@ -22313,6 +22460,14 @@ cards => { Promise.all([raceObjP(infoP, 150), raceObjP(nmP, 150)]).then(([info, 
         const idPath = String(rawPath).replace(/^tmdb:(\d+)/i, 'tmdb$1');
         const pp0 = idPath.split(':');
         const isTv = kind === 'series', sn = Number(pp0[1] || 1), ep = Number(pp0[2] || 1);
+        if (pp0[0] === 'hg' && isTv) {
+          if (cfg && cfg.hg === 0) return done2([]);
+          const base = lexaAddonBase(req);
+          if (!base || !pp0[1]) return done2([]);
+          const b = await directGet(base + '/subtitles/series/hg:' + encodeURIComponent(pp0[1]) + ':' + sn + ':' + ep + '.json', 8000).catch(() => '');
+          let j = null; try { j = JSON.parse(String(b || '{}')); } catch (_) { }
+          return done2(Array.isArray(j && j.subtitles) ? j.subtitles : []);
+        }
         const azTask = (async () => {
           if (cfg && cfg.az === 0) return [];
           let tid = /^tmdb\d+$/i.test(pp0[0]) ? Number(pp0[0].slice(4)) : (/^\d+$/.test(pp0[0]) ? Number(pp0[0]) : 0);
