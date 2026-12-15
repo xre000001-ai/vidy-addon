@@ -19768,17 +19768,37 @@ const VHS_DIR_BAD = new Map(); // host -> ts (datacenter-blocked CDN hosts skip 
 const VHS_NEXT = new Map();   // v1.34.122: segUrl -> [next1, next2] (vhRewrite theke)
 const VHS_PC = new Map();     // v1.34.122: segUrl -> {buf, ts} prefetched/served segment cache (cap 96)
 const VHS_PF = new Set();     // v1.34.122: prefetch in-flight
+const VHS_PF_P = new Map();   // url -> in-flight promise (dedup live vhsServe with background prefetch)
+const VHS_PF_Q = [];
+let VHS_PF_ACT = 0;
+function vhsPrefetchDrain() {
+  while (VHS_PF_ACT < 2 && VHS_PF_Q.length) {
+    const item = VHS_PF_Q.shift();
+    if (!item || VHS_PC.has(item.u)) { if (item) item.fin(null); continue; }
+    VHS_PF_ACT++;
+    let h2 = ''; try { h2 = new URL(item.u).hostname; } catch (e) { }
+    vhsFetchViaNodes(item.u, h2, 'prefetch').then(buf => {
+      if (buf) { try { VHS_PC.set(item.u, { buf: buf, ts: Date.now() }); while (VHS_PC.size > 96) VHS_PC.delete(VHS_PC.keys().next().value); } catch (e) { } }
+      item.fin(buf || null);
+    }).catch(() => item.fin(null)).finally(() => {
+      VHS_PF_ACT = Math.max(0, VHS_PF_ACT - 1);
+      VHS_PF.delete(item.u);
+      VHS_PF_P.delete(item.u);
+      vhsPrefetchDrain();
+    });
+  }
+}
 function vhsPrefetchUrls(urls) {
   try {
     for (const u of (urls || [])) {
       if (!u || VHS_PC.has(u) || VHS_PF.has(u)) continue;
       VHS_PF.add(u);
-      let h2 = ''; try { h2 = new URL(u).hostname; } catch (e) { }
-      vhsFetchViaNodes(u, h2, 'prefetch').then(buf => {
-        VHS_PF.delete(u);
-        if (buf) { try { VHS_PC.set(u, { buf: buf, ts: Date.now() }); while (VHS_PC.size > 96) VHS_PC.delete(VHS_PC.keys().next().value); } catch (e) { } }
-      }).catch(() => { VHS_PF.delete(u); });
+      let fin;
+      const p = new Promise(r => { fin = r; });
+      VHS_PF_P.set(u, p);
+      VHS_PF_Q.push({ u, fin });
     }
+    vhsPrefetchDrain();
   } catch (e) { }
 }
 function vhsDashNextUrls(curUrl) {
@@ -19871,13 +19891,11 @@ async function vhsFetchViaNodes(target, host, directErr) {
   } catch (e) { }
   const nodes = [...new Set(rawNodes)].filter(px => px && px !== '@direct' && !snBanned(px) && (px === mintPx || ptunAllowed(px))).slice(0, 12);
   const deadline = Date.now() + 9800;
-  for (let i = 0; i < nodes.length;) {
+  for (let i = 0; i < nodes.length; i += 4) {
     const rem = deadline - Date.now();
     if (rem < 800) break;
-    const wSize = i === 0 ? 6 : 3;
-    const waveTmo = Math.min(rem, i === 0 ? 2200 : 3200);
-    const group = nodes.slice(i, i + wSize);
-    i += wSize;
+    const waveTmo = Math.min(rem, i === 0 ? 2500 : (i === 4 ? 3200 : 3500));
+    const group = nodes.slice(i, i + 4);
     const got = await new Promise(resolve => {
       let left = group.length, done = false;
       if (!group.length) { resolve(null); return; }
@@ -19986,7 +20004,8 @@ async function vhsServe(req, res, b64) {
   } catch (e) { if (hto) clearTimeout(hto); directErr = String((e && e.message) || e || 'fetch-err').slice(0, 60); if (/segment-html/i.test(directErr) && typeof VHS_DIR_BAD !== 'undefined') { VHS_DIR_BAD.set(host, Date.now()); } }
   if (sent) { try { res.end(); } catch (e) { } return; }
   try {
-    const buf = await vhsFetchViaNodes(target, host, directErr);
+    const inFlightPf = (typeof VHS_PF_P !== 'undefined') ? VHS_PF_P.get(target) : null;
+    const buf = (inFlightPf ? await inFlightPf : null) || await vhsFetchViaNodes(target, host, directErr);
     if (buf) {
       try { VHS_PC.set(target, { buf: buf, ts: Date.now() }); while (VHS_PC.size > 96) VHS_PC.delete(VHS_PC.keys().next().value); } catch (e) { }   // v1.34.122: seek-back/warm
       const ranged = require('./tools/vidy-runtime/range.cjs').slice(buf, req.method === 'HEAD' ? '' : req.headers && req.headers.range);
