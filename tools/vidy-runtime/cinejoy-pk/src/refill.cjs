@@ -4,14 +4,17 @@ class Refiller{
  constructor(engine,{target=2,limit=10,parallel=2,intervalMs=90000,refreshBeforeMs=120000,budgetMs=65000}={}){
   this.engine=engine;Object.assign(this,{target,limit,parallel,intervalMs,refreshBeforeMs,budgetMs});this.cursor=0;this.pending=null;this.timer=null;this.controller=null;this.last=null;
   this.foregrounds=new Set();this.active=new Map();this.lastTried=new Map();this.sequence=0;this.singleTurn=0;this.queued=false;this.closed=false;
-  this.serverHealth=new Map();this.serverHadSuccess=new Set();
+  this.serverHealth=new Map();this.serverHadSuccess=new Set();this.unseen5xx=new Map();
  }
  serverCooled(server,now=this.engine.pool.clock()){const h=this.serverHealth.get(server);return !!(h&&h.coolUntil>now);}
- noteServerOk(server){this.serverHadSuccess.add(server);this.serverHealth.set(server,{streak:0,coolUntil:0});}
+ noteServerOk(server){this.serverHadSuccess.add(server);this.unseen5xx.delete(server);this.serverHealth.set(server,{streak:0,coolUntil:0});}
  noteServerFail(server,err){
   const code=String(err&&err.code||'');
   // Proxy-tunnel timeouts/502s on unverified public candidates are proxy faults,
   // never evidence that the upstream CineJoy server should pause for 15 minutes.
+  if(err?.stage==='api'&&err?.sourceStatus&&/^HTTP_5\d\d$/.test(code)&&!this.serverHadSuccess.has(server)){
+   this.unseen5xx.set(server,(this.unseen5xx.get(server)||0)+1);
+  }
   if(!this.serverHadSuccess.has(server)||err?.stage!=='api'||!err?.sourceStatus||!/^HTTP_5\d\d$/.test(code))return;
   const now=this.engine.pool.clock(),h=this.serverHealth.get(server)||{streak:0,coolUntil:0};
   h.streak+=1;
@@ -93,12 +96,12 @@ class Refiller{
      const n=jobs[next++],row={proxyId:n.id,servers:{}};
      // Foreground work may have changed leases or cooldowns since jobs() ran.
      if(pool.busy.has(n.id)||(n.globalCoolUntil||0)>pool.clock())continue;
-     const counts=Object.fromEntries(SERVERS.map(s=>[s,pool.ready(s,{includeBusy:true}).length])),order=SERVERS.slice().sort((a,b)=>counts[a]-counts[b]);
+     const counts=Object.fromEntries(SERVERS.map(s=>[s,pool.ready(s,{includeBusy:true}).length])),order=SERVERS.slice().sort((a,b)=>(((this.unseen5xx.get(a)||0)>=5?1:0)-((this.unseen5xx.get(b)||0)>=5?1:0))||(counts[a]-counts[b]));
      for(const server of order){
       if(signal.aborted||(n.globalCoolUntil||0)>pool.clock())break;
       if(pool.busy.has(n.id)||!this.need(server)||!this.due(n,server)||this.protected(n,server))continue;
       const task={node:n,server,refresh:pool.fresh(n,server),controller:new AbortController()};this.active.set(n.id,task);this.lastTried.set(n.id,++this.sequence);
-      const probeTimeout=this.verifyTimeoutMs||(pool.ready(server,{includeBusy:true}).length?10500:9000);
+      const probeTimeout=this.verifyTimeoutMs||(pool.ready(server,{includeBusy:true}).length?6800:5400);
       try{const proof=await this.engine.verify(n.proxy,server,SAMPLES[0],{signal:AbortSignal.any([signal,task.controller.signal]),timeout:probeTimeout});this.noteServerOk(server);row.servers[server]={verified:true,ms:proof.ms};}
       catch(e){this.noteServerFail(server,e);row.servers[server]={verified:false,...publicError(e)};}
       finally{this.active.delete(n.id);}

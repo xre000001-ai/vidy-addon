@@ -120,8 +120,8 @@ class CineJoy {
           if (seeded > 0) { pool.save(); this.log('[cinejoy] seeded ' + seeded + ' proven-pool candidates'); }
         }
       } catch (eSeed) { }
-      this.engine = new Engine({ pool, sessionFactory: proxy => new Session(proxy, { timeout: Number(this.env.CINEJOY_SES_TMO || 3600) }) });
-      this.refiller = new Refiller(this.engine, { target: Number(this.env.CINEJOY_TARGET || 24), parallel: 14, limit: Number(this.env.CINEJOY_LIMIT || 140), intervalMs: 60000, refreshBeforeMs: 150000 }); /* v484 */
+      this.engine = new Engine({ pool, sessionFactory: proxy => new Session(proxy, { timeout: Number(this.env.CINEJOY_SES_TMO || 3200) }) });
+      this.refiller = new Refiller(this.engine, { target: Number(this.env.CINEJOY_TARGET || 24), parallel: 14, limit: Number(this.env.CINEJOY_LIMIT || 140), intervalMs: 60000, refreshBeforeMs: 240000, budgetMs: 45000 }); /* v484 */
     } catch (e) { pool.close(); throw e; }
   }
   start() {
@@ -138,10 +138,10 @@ class CineJoy {
           if (this.closed || !this.refiller || this.refillKick) return;
           const minReserve = this.env.CINEJOY_DISCOVERY !== '0' ? Math.min(12, this.refiller.target || 4) : 1; /* v484 */
           const cold = SERVERS.some(s => !(this.refiller.serverCooled && this.refiller.serverCooled(s)) && !this.engine.pool.ready(s).length);
-          const lowReserve = minReserve > 1 && warmBurst < 10 && SERVERS.some(s => !(this.refiller.serverCooled && this.refiller.serverCooled(s)) && this.engine.pool.ready(s, { includeBusy: true }).length < minReserve);
+          const lowReserve = minReserve > 1 && warmBurst < 20 && SERVERS.some(s => !(this.refiller.serverCooled && this.refiller.serverCooled(s)) && this.engine.pool.ready(s, { includeBusy: true }).length < minReserve);
           if (cold || lowReserve) {
             if (!cold) warmBurst++;
-            this.refillKick = setTimeout(() => { this.refillKick = null; refill(false); }, cold ? 1500 : 2500);
+            this.refillKick = setTimeout(() => { this.refillKick = null; refill(false); }, cold ? 1000 : 1800);
             this.refillKick.unref?.();
           }
         }).catch(e => this.event({ type: 'refill-error', code: e.code || e.name }));

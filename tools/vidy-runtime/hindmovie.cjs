@@ -119,16 +119,16 @@ async function poolTrain() {
     const stale = [...POOL.entries()]
       .filter(([, v]) => now - (v.ts || 0) >= 1800000)
       .sort((a, b) => (a[1].ts || 0) - (b[1].ts || 0))
-      .slice(0, 8)
+      .slice(0, 12)
       .map(([px]) => px);
     const freshCands = [];
-    for (let i = 0; i < 16 && _hmCands.length; i++) {
+    for (let i = 0; i < 24 && _hmCands.length; i++) {
       const px = _hmCands.shift();
       _hmCands.push(px);
       const ex = POOL.get(px);
       if (!ex || now - (ex.ts || 0) >= 1800000) freshCands.push(px);
     }
-    const batch = [...new Set([...stale, ...freshCands])].slice(0, 16);
+    const batch = [...new Set([...stale, ...freshCands])].slice(0, freshCount < 12 ? 24 : 16);
     await Promise.all(batch.map(async px => {
       const t0 = Date.now();
       const ctrl = new AbortController();
@@ -207,7 +207,7 @@ async function request(url, ref, body, proxy, signal) {
 }
 function get(url, ms, ref, body, signal) {
   if (signal && signal.aborted) return Promise.resolve({ st: 0, t: '' });
-  const cap = capOf(url), nodes = poolPick(2, cap), controller = new AbortController();
+  const cap = capOf(url), nodes = poolPick(3, cap), controller = new AbortController();
   return new Promise(resolve => {
     let done = false, pending = nodes.length + 1, directTimer;
     const finish = r => {
@@ -642,8 +642,8 @@ function startPoolTrainer() {
   if (_hmTrainerStarted || process.env.HM_TRAIN === '0') return;
   _hmTrainerStarted = true;
   poolLoad();
-  setTimeout(() => { poolTrain().catch(() => {}); }, 1500).unref?.();
-  setInterval(() => { poolTrain().catch(() => {}); }, 60000).unref?.();
+  setTimeout(() => { poolTrain().catch(() => {}); }, 800).unref?.();
+  setInterval(() => { poolTrain().catch(() => {}); }, 25000).unref?.();
 }
 if (process.env.HM_AUTO_TRAIN !== '0' && !/test/i.test(path.basename(process.argv[1] || ''))) startPoolTrainer();
 module.exports = { ...create(), create, get, poolLoad, poolPick, poolStats, poolTrain, startPoolTrainer, capOf, extractionError, qualityOf, titleScore, fileTitleMatch, parseFiles, embedsOf, episodeMatch, cleanUrl, hcloudDecode, scanUrls };
