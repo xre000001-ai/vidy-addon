@@ -288,24 +288,26 @@ test('440 sideTablesPrune: stale-only cuts, FIFO caps, inflight kept, VYTRIEDR w
   assert.deepEqual([...ctx2.VIDY_TRIED.keys()], ['mid']);
 });
 
-test('440 BingeBang (bb) stays the default/primary remote source', () => {
-  // catalog order: bb first among the texa remote sources
-  assert.ok(serverSrc.includes("const TEXA_REMOTE_SOURCES = ['bb', 'kh', 'as', 'mr'];"));
-  // remoteTxKey defaults to bb for no-catalog and unmatched cards
+test('440 VidRock (vr) + Cyneva (cy) stay the primary remote Texa sources', () => {
+  // catalog order: vr + cy first among the texa remote sources
+  assert.ok(serverSrc.includes("const TEXA_REMOTE_SOURCES = ['vr', 'cy', 'kh', 'as', 'mr'];"));
+  // remoteTxKey defaults to vr for no-catalog and unmatched cards
   const iFn = serverSrc.indexOf('function remoteTxKey(c) {');
   assert.ok(iFn > 0);
   const fn = serverSrc.slice(iFn, serverSrc.indexOf('\n}', iFn));
-  assert.ok(fn.includes("if (!c) return 'bb';"));
-  assert.equal((fn.match(/return 'bb';/g) || []).length, 2);
-  // config.html remote-source catalog keeps bb first with the BingeBang signature
+  assert.ok(fn.includes("if (!c) return 'vr';"));
+  assert.equal((fn.match(/return 'vr';/g) || []).length, 2);
+  // config.html remote-source catalog keeps vr + cy with VidRock & Cyneva signatures
   const cfg = fs.readFileSync(path.join(root, 'config.html'), 'utf8');
-  assert.ok(cfg.includes("['bb','BingeBang','bingebang hls mp4 4k multi audio subtitles sirius wezen','ms',1]"));
-  // first-tap remote-tx stub still defaults bb; config.test.js keeps the bb source card + 2 tune chips
+  assert.ok(cfg.includes("['vr','VidRock','vidrock hls 1080p 720p multi audio subtitles nova lyra','ms',1]"));
+  assert.ok(cfg.includes("['cy','Cyneva','cyneva hls 4k 1080p multi audio subtitles polaris nebula','ms',1]"));
+  // first-tap remote-tx stub still defaults vr; config.test.js keeps vr + cy source cards + 2 tune chips
   const ft = fs.readFileSync(path.join(root, 'tools/stream-tests/test-first-tap-11_5s-all-sources.cjs'), 'utf8');
-  assert.ok(ft.includes("remoteTxKey: c => (c && c._txSrc) || 'bb',"));
+  assert.ok(ft.includes("remoteTxKey: c => (c && c._txSrc) || 'vr',"));
   const ct = fs.readFileSync(path.join(root, 'config.test.js'), 'utf8');
-  assert.ok(ct.includes("getElementById('card-bb')"));
-  assert.ok(ct.includes("getElementById('tune-bb')&&chips('tune-bb').length===2"));
+  assert.ok(ct.includes("getElementById('card-vr')"));
+  assert.ok(ct.includes("getElementById('tune-vr')&&chips('tune-vr').length===2"));
+  assert.ok(ct.includes("getElementById('card-cy')"));
 });
 
 console.log('audit-440 loaded');

@@ -8,11 +8,83 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const API = String(process.env.TRIMZ_API || 'https://api.trimz.tv').replace(/\/+$/, '');
 const HEADERS = { 'User-Agent': UA, Accept: 'application/json', 'Accept-Language': 'en-US,en;q=0.8', Origin: 'https://trimz.tv', Referer: 'https://trimz.tv/' };
 const FEED_TTL = 10 * 60 * 1000, SERIES_TTL = 30 * 60 * 1000, HEIGHT_TTL = 6 * 3600 * 1000;
-// ★ v1.34.522 (ইউজার: "soapbox subtitles dicche na"): আপস্ট্রিম-সাব-পাইপলাইন। প্রমাণ (১২-১২-২০২৬):
-//   series.subtitles/mergedSubtitles = 0/77 null · mux-মাস্টার TYPE=SUBTITLES = 0/4 · সাইট-i18n-নিজেই
-//   "Subtitles not available for this episode" ⇒ সাব ভিডিওর-ভেতরে-বার্ন-করা (টেক্সট-উৎস-নেই)।
-//   ফেক-সাব নিষিদ্ধ (ইউজার) — তাই পাইপটাই তৈরি: প্ল্যাটফর্ম-কখনো-সাব-দিলে stream.subs + /subtitles
-//   দুই-পথেই-আপনিআপনি-স্রোত-হবে; আজ-খালি-সত্য-ফেরে ([])।
+const SUB_TTL = 30 * 60 * 1000;
+const SUB_MAP_C = new Map(), SUB_FLIGHT = new Map();
+const TRIMZ_LANGS = [
+  { code: 'en', iso: 'eng' },
+  { code: 'es', iso: 'spa' },
+  { code: 'ar', iso: 'ara' },
+  { code: 'hi', iso: 'hin' },
+  { code: 'id', iso: 'ind' },
+  { code: 'fr', iso: 'fra' },
+  { code: 'de', iso: 'deu' },
+  { code: 'it', iso: 'ita' },
+  { code: 'ja', iso: 'jpn' },
+  { code: 'ko', iso: 'kor' },
+  { code: 'pt-BR', iso: 'por' },
+  { code: 'ru', iso: 'rus' },
+  { code: 'th', iso: 'tha' },
+  { code: 'tr', iso: 'tur' },
+  { code: 'vi', iso: 'vie' },
+  { code: 'zh-CN', iso: 'zho' },
+  { code: 'zh-TW', iso: 'zho' },
+  { code: 'nl', iso: 'nld' },
+  { code: 'pl', iso: 'pol' },
+  { code: 'sv', iso: 'swe' },
+];
+
+function fmtVttTime(sec) {
+  const s = Math.max(0, Number(sec) || 0);
+  const ms = Math.round(s * 1000);
+  const h = Math.floor(ms / 3600000);
+  const m = Math.floor((ms % 3600000) / 60000);
+  const ss = Math.floor((ms % 60000) / 1000);
+  const rem = ms % 1000;
+  return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(ss).padStart(2, '0') + '.' + String(rem).padStart(3, '0');
+}
+
+async function fetchSubMap(projectId, lang, ms) {
+  const pid = String(projectId || '').trim();
+  const lng = String(lang || 'en').trim();
+  if (!/^[a-z0-9-]+$/i.test(pid)) return null;
+  const ck = pid + '|' + lng;
+  const hit = SUB_MAP_C.get(ck);
+  if (hit && Date.now() - hit.ts < SUB_TTL) return hit.map;
+  const fl = SUB_FLIGHT.get(ck);
+  if (fl) return fl;
+  const p = (async () => {
+    const j = await api('/api/ms/projects/' + encodeURIComponent(pid) + '/subtitles?language=' + encodeURIComponent(lng), Math.max(2500, ms || 5500));
+    const raw = (j && j.subtitles && typeof j.subtitles === 'object') ? j.subtitles : null;
+    if (raw) {
+      _shr(SUB_MAP_C, 80);
+      SUB_MAP_C.set(ck, { ts: Date.now(), map: raw });
+    }
+    return raw;
+  })().finally(() => SUB_FLIGHT.delete(ck));
+  SUB_FLIGHT.set(ck, p);
+  return p;
+}
+
+async function renderVtt(projectId, shotId, lang, trimInSec, ms) {
+  const map = await fetchSubMap(projectId, lang, ms).catch(() => null);
+  const shot = map && map[shotId];
+  const entry = shot && (shot[lang] || shot[Object.keys(shot)[0]]);
+  const segs = entry && Array.isArray(entry.segments) ? entry.segments : [];
+  if (!segs.length) return '';
+  const offset = Math.max(0, Number(trimInSec) || 0);
+  const lines = ['WEBVTT', ''];
+  for (let i = 0; i < segs.length; i++) {
+    const g = segs[i];
+    if (!g || !g.text) continue;
+    const a = Math.max(0, (Number(g.start_sec) || 0) - offset);
+    const b = Math.max(a + 0.2, (Number(g.end_sec) || a + 1.5) - offset);
+    lines.push(String(i + 1));
+    lines.push(fmtVttTime(a) + ' --> ' + fmtVttTime(b));
+    lines.push(String(g.text).replace(/\r?\n/g, ' ').trim());
+    lines.push('');
+  }
+  return lines.join('\n');
+}
 function normSub(x) { // সাধারণ-আপস্ট্রিম-আকৃতি → Stremio-subs {id,url,lang}
   if (!x || typeof x !== 'object') return null;
   const url = String(x.url || x.srcUrl || x.src || x.file || x.webvtt || x.vtt || '');
@@ -111,13 +183,14 @@ async function series(slug, ms) {
   const poster0 = videos.length && videos[0].poster ? String(videos[0].poster) : '';
   const eps0 = videos.map((v, i) => ({
     _o: Number.isFinite(Number(v.order)) ? Number(v.order) : i, // v1.34.499: order ০-বেসড (মাপা: 0..493) — Number(order||i+1)-এ order=0→falsy ⇒ E1-দুইবার, শেষ-EP-এক-কম
+    shotId: String(v.shotId || ''), trimIn: Number(v.trimInSec || 0) || 0,
     mux: String(v.muxPlaybackUrl || ''), mp4: String(v.url || ''),
     poster: String(v.poster || ''), dur: Number(v.durationSec || 0) || 0
   })).filter(e => e.mux || e.mp4).sort((a, b) => (a._o - b._o));
   const eps = eps0.map((e, i) => { e.n = i + 1; return e; }); // পজিশনাল 1..N — ডুপ-নেই, শেষ-EP=N
   for (const v of videos) { const vs = normSubList(v.subtitles || v.mergedSubtitles); if (vs.length) { const _m = String(v.muxPlaybackUrl || v.url || ''); for (const e of eps) if (e.mux === _m || e.mp4 === _m) { e._subs = vs; break; } } } // ★ v1.34.522: প্রতি-EP-সাব
   TRZ_ST.eps += eps.length;
-  const out = { slug: k, name: String((j && (j.localizedTitle || j.title)) || k), desc: String((j && (j.localizedSummary || j.summary)) || '').slice(0, 500), poster: poster0, views: Number((j && j.totalViews) || 0) || 0, eps: eps,
+  const out = { slug: k, projectId: String((j && j.projectId) || ''), name: String((j && (j.localizedTitle || j.title)) || k), desc: String((j && (j.localizedSummary || j.summary)) || '').slice(0, 500), poster: poster0, views: Number((j && j.totalViews) || 0) || 0, eps: eps,
     subs: normSubList(j && (j.subtitles || j.mergedSubtitles)) }; // ★ v1.34.522: সিরিজ-স্তরের-সাব
   _shr(SERIES_C, 120); SERIES_C.set(k, { ts: Date.now(), v: out });
   return out;
@@ -160,33 +233,47 @@ async function meta(slug, ms) {
 function subsRaw(s, n) { // EP-স্তরের-সাব-অগ্রাধিকার, নইলে সিরিজ-স্তরের
   return (s && s.eps && s.eps[n - 1] && s.eps[n - 1]._subs && s.eps[n - 1]._subs.length) ? s.eps[n - 1]._subs : ((s && s.subs) || []);
 }
-async function subsFor(slug, ep, ms) {
+async function subsFor(slug, ep, ms, origin) {
   const s = await series(slug, ms);
   const n = Math.max(1, Number(ep) || 1);
-  return subsRaw(s, n);
+  const direct = subsRaw(s, n);
+  if (direct.length) return direct;
+  const e = s && s.eps && (s.eps.find(x => x.n === n) || s.eps[n - 1]);
+  if (!s || !s.projectId || !e || !e.shotId) return [];
+  const enMap = await fetchSubMap(s.projectId, 'en', Math.min(ms || 5500, 4500)).catch(() => null);
+  const shotEntry = enMap && enMap[e.shotId];
+  if (!shotEntry || !shotEntry.en || !Array.isArray(shotEntry.en.segments) || !shotEntry.en.segments.length) return [];
+  const base = origin ? String(origin).replace(/\/+$/, '') : '';
+  const trimQ = e.trimIn > 0 ? ('?t=' + encodeURIComponent(String(e.trimIn))) : '';
+  return TRIMZ_LANGS.map(l => ({
+    id: 'tz-' + e.shotId.slice(0, 8) + '-' + l.code.toLowerCase(),
+    url: base + '/trimz/sub/' + encodeURIComponent(s.projectId) + '/' + encodeURIComponent(e.shotId) + '/' + encodeURIComponent(l.code) + '.vtt' + trimQ,
+    lang: l.iso,
+  }));
 }
-async function streams(slug, season, ep, ms) {
+async function streams(slug, season, ep, ms, origin) {
   const s = await series(slug, ms);
   const n = Math.max(1, Number(ep) || 1);
   const e = s.eps.find(x => x.n === n) || s.eps[n - 1];
   if (!e) return [];
-  const subs = subsRaw(s, n); // ★ v1.34.522
+  const [subs, h] = await Promise.all([
+    subsFor(slug, n, ms, origin).catch(() => subsRaw(s, n)),
+    e.mux ? muxHeight((e.mux.match(/stream\.mux\.com\/([A-Za-z0-9_-]+?)\.m3u8/) || [])[1] || '', ms).catch(() => 0) : Promise.resolve(0),
+  ]);
   const out = [];
-  const hP = e.mux ? muxHeight((e.mux.match(/stream\.mux\.com\/([A-Za-z0-9_-]+?)\.m3u8/) || [])[1] || '', ms).catch(() => 0) : Promise.resolve(0);
-  const h = await hP;
   if (e.mux) {
     const txt = '\u29c9 ' + s.name + '\n\u29e0 S1E' + e.n + '\n\u229e Soapbox \u2317 Original';
     const card = { name: '\u25a5 ' + (h || 'HLS') + ' \u25a5', title: txt, description: txt, quality: h ? String(h) : '', url: e.mux, behaviorHints: { notWebReady: false, isBingeable: true, filename: 'trimz-e' + e.n + '.m3u8' }, bingeGroup: 'trimz|' + s.slug };
-    if (subs.length) card.subs = subs; // ★ v1.34.522
+    if (subs.length) card.subs = subs;
     out.push(card);
   }
   if (e.mp4 && /^https?:\/\/.+\.(mp4)(\?|$)/i.test(e.mp4)) {
     const txt2 = '\u29c9 ' + s.name + ' (MP4)\n\u29e0 S1E' + e.n + '\n\u229e Soapbox \u2317 Direct';
     const card2 = { name: '\u25a5 ' + (h || 720) + ' MP4 \u25a5', title: txt2, description: txt2, quality: h ? String(h) : '720', url: e.mp4, behaviorHints: { notWebReady: false, isBingeable: true, filename: 'trimz-e' + e.n + '.mp4' }, bingeGroup: 'trimz|' + s.slug };
-    if (subs.length) card2.subs = subs; // ★ v1.34.522
+    if (subs.length) card2.subs = subs;
     out.push(card2);
   }
   TRZ_ST.cards += out.length;
   return out;
 }
-module.exports = { stats, feed, latestPage, search, series, catalog, meta, streams, subsFor, muxHeight, genreBrowse, GENRES, API };
+module.exports = { stats, feed, latestPage, search, series, catalog, meta, streams, subsFor, renderVtt, muxHeight, genreBrowse, GENRES, API };

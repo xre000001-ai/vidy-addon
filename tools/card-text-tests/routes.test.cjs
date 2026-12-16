@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { harness, source, plain, section } = require('./card-helpers.cjs');
 const fixture = require('./fixtures/remote-cards.json');
-const off = Object.fromEntries(['v','nx','tw','rt','mm','m4u','sky','hm','hd','bf','vsp','ott','az','mlb','mls','dt','nex','cj','p4u','nm','vn','ap','ra','ak','bb','kh','as','mr','cn','vg','fl'].map(k => [k, 0]));
+const off = Object.fromEntries(['v','nx','tw','rt','mm','m4u','sky','hm','hd','bf','vsp','ott','az','mlb','mls','dt','nex','cj','p4u','nm','vn','ap','ra','ak','vr','cy','kh','as','mr','cn','vg','fl'].map(k => [k, 0]));
 async function route(t, pathname, kind, s = 0, e = 0, enabled = true) {
   const title = kind === 'movie' ? 'Man of Steel' : 'Game of Thrones';
   const remote = plain(fixture[kind]);

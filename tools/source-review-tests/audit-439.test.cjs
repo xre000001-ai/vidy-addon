@@ -305,7 +305,7 @@ test('439 withSources keeps MovieLinkBD (mlb) alive under streak0/DEADCAP pressu
     nxLangPass: () => true,
     rtLangPass: () => true,
     remoteNxKey: c => (c && c._nxSrc) || 'p4u',
-    remoteTxKey: c => (c && c._txSrc) || 'bb',
+    remoteTxKey: c => (c && c._txSrc) || 'vr',
     remoteLxKey: c => (c && c._lxSrc) || 'cn',
     hmForegroundWindow: () => 500,
     ddlForegroundWindow: () => 500,

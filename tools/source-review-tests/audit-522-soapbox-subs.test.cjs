@@ -29,18 +29,20 @@ test('522 TRIMZ: normSub আকৃতি-ম্যাপিং (vm-মাধ্�
   assert.ok(tzSrc.includes("'English'"), 'lang-ডিফল্ট');
 });
 
-test('522 SERVER: /subtitles-রুটে trimz-শাখা (খালি-সত্য-গার্ডসহ)', () => {
+test('522 SERVER: /subtitles-রুটে trimz-শাখা + /trimz/sub VTT-রুট', () => {
   assert.ok(src.includes("pp0[0] !== 'trimz' || kind !== 'series' || (cfg && cfg.trimz === 0)"), 'trimz-গার্ড');
-  assert.ok(src.includes('TRZ_LIB.subsFor(slug, Number(pp0[3] || pp0[2] || 1), 6000)'), 'subsFor-সংযোগ');
+  assert.ok(src.includes('TRZ_LIB.subsFor(slug, Number(pp0[3] || pp0[2] || 1), 6000, originOf(req))'), 'subsFor-সংযোগ');
+  assert.ok(src.includes('TRZ_LIB.renderVtt('), '/trimz/sub VTT route');
   assert.ok(src.includes('done2(mb.concat(ottSubsFor(kind, idPath), az, tz))'), 'merge-তে-tz');
 });
 
-test('522 MODULE: subsFor খালি-সত্য-ফেরে (নেটবিহীন-স্যান্ডবক্সে catch→[])', async () => {
+test('522 MODULE: subsFor রিটার্ন করে রিয়েল ২০-ভাষার ট্র্যাক বা নেটবিহীনে খালি []', async () => {
   const mod = require(path.join(root, 'tools', 'vidy-runtime', 'trimz.cjs'));
   assert.strictEqual(typeof mod.subsFor, 'function', 'subsFor export');
-  const out = await mod.subsFor('raising-my-trash-ability-into-a-broken-sss-rank', 1, 2500).catch(e => ['ERR:' + e.code]);
+  assert.strictEqual(typeof mod.renderVtt, 'function', 'renderVtt export');
+  const out = await mod.subsFor('raising-my-trash-ability-into-a-broken-sss-rank', 1, 4500, 'https://example.test').catch(e => ['ERR:' + e.code]);
   assert.ok(Array.isArray(out), 'অ্যারে-ফেরে');
-  assert.ok(out.length === 0 || (out.length === 1 && String(out[0]).startsWith('ERR:')), 'নেটবিহীনে খালি/গার্ডেড — ফেক-এন্ট্রি-নেই');
+  assert.ok(out.length === 0 || out.every(s => s && s.url && s.url.includes('/trimz/sub/')) || (out.length === 1 && String(out[0]).startsWith('ERR:')), 'রিয়েল /trimz/sub/ ট্র্যাক বা গার্ডেড খালি');
 });
 
 test('522 VER: version-mirror + bake অক্ষত', () => {

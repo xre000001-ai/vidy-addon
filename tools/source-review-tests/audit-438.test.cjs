@@ -67,7 +67,7 @@ test('438 version sync, ddlForegroundWindow 9.9s budget, and withSources starvat
     nxLangPass: () => true,
     rtLangPass: () => true,
     remoteNxKey: c => (c && c._nxSrc) || 'p4u',
-    remoteTxKey: c => (c && c._txSrc) || 'bb',
+    remoteTxKey: c => (c && c._txSrc) || 'vr',
     remoteLxKey: c => (c && c._lxSrc) || 'cn',
     hmForegroundWindow: () => 500,
     ddlForegroundWindow: () => 500,
@@ -202,9 +202,9 @@ test('438 texaAddonStreams (4kHdHub): wire-margin ?tmo=, transient retry, and tm
       attempt++;
       if (attempt === 1) throw new Error('502 Bad Gateway');
       if (attempt === 2) {
-        // Primary succeeds on retry with BingeBang only (0 kh cards for tmdb:27205)
+        // Primary succeeds on retry with VidRock only (0 kh cards for tmdb:27205)
         return JSON.stringify({
-          streams: [{ name: 'BingeBang 1080p', title: 'Movie', url: 'https://cdn.example/bb.m3u8', bingeGroup: 'texa-bb' }],
+          streams: [{ name: 'VidRock 1080p', title: 'Movie', url: 'https://cdn.example/vr.m3u8', bingeGroup: 'texa-vr' }],
         });
       }
       // 3rd call is kh-only rescue with resolved IMDb tt1375666
