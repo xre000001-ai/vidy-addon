@@ -38,16 +38,16 @@ class Refiller{
   const pool=this.engine.pool;if(!pool.fresh(node,server))return false;
   // Leave the last available serving endpoint to traffic. Do not suppress the
   // cold verification that must create an independent server's first proof.
-  for(const request of this.foregrounds)for(const s of request)if(pool.fresh(node,s)&&pool.ready(s).length<=1)return true;
+  for(const request of this.foregrounds)for(const s of request)if(pool.fresh(node,s)&&pool.ready(s).length<=3)return true;
   return false;
  }
  enterForeground(servers){
   const request=SERVERS.filter(s=>servers.includes(s)),pool=this.engine.pool;this.foregrounds.add(request);let yielded=0,released=false;
   // Include leased proofs when deciding whether a refresh can safely yield.
   // Never cancel cold/partial-pool warming, and never cancel the whole batch.
-  if(request.length&&request.every(s=>pool.ready(s,{includeBusy:true}).length)){
+  if(request.length&&request.some(s=>pool.ready(s,{includeBusy:true}).length)){
    for(const task of this.active.values()){
-    if(task.refresh&&!task.controller.signal.aborted&&pool.fresh(task.node,task.server)&&request.some(s=>pool.fresh(task.node,s)&&!pool.ready(s).some(n=>n.id!==task.node.id))){
+    if(!task.controller.signal.aborted&&pool.fresh(task.node,task.server)&&request.some(s=>pool.fresh(task.node,s)&&(!pool.ready(s).some(n=>n.id!==task.node.id)||pool.ready(s).length<=4))){
      task.controller.abort(new PKError('LOCAL_FOREGROUND','Yield blocking CineJoy refresh'));yielded++;
     }
    }
@@ -100,6 +100,7 @@ class Refiller{
      for(const server of order){
       if(signal.aborted||(n.globalCoolUntil||0)>pool.clock())break;
       if(pool.busy.has(n.id)||!this.need(server)||!this.due(n,server)||this.protected(n,server))continue;
+      if((this.unseen5xx.get(server)||0)>=5&&rows.length>=3)continue;
       const task={node:n,server,refresh:pool.fresh(n,server),controller:new AbortController()};this.active.set(n.id,task);this.lastTried.set(n.id,++this.sequence);
       const probeTimeout=this.verifyTimeoutMs||(pool.ready(server,{includeBusy:true}).length?6800:5400);
       try{const proof=await this.engine.verify(n.proxy,server,SAMPLES[0],{signal:AbortSignal.any([signal,task.controller.signal]),timeout:probeTimeout});this.noteServerOk(server);row.servers[server]={verified:true,ms:proof.ms};}

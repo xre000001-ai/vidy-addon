@@ -82,7 +82,7 @@ test('434 GW_PRE stamps /dh/, /mmhub/, /m4p/, and /bfx/ relay routes into per-us
   }
 });
 
-test('434 stream routes pass 4-arg withDeadline signature, request origin to vspStreams, mlbdOn in needTmdb, and fastNmP to nexPFor', () => {
+test('434 stream routes pass 4-arg withDeadline signature, request origin to vlStreams, mlbdOn in needTmdb, and fastNmP to nexPFor', () => {
   const routeStart = serverSrc.indexOf('// ── tmdb-নেটিভ-আইডি-স্ট্রিম');
   const subStart = serverSrc.indexOf('// ── subtitles-রিসোর্স', routeStart);
   assert.ok(routeStart > 0 && subStart > routeStart);
@@ -92,8 +92,8 @@ test('434 stream routes pass 4-arg withDeadline signature, request origin to vsp
   const okDeadlines = slice.match(/,\s*p,\s*\(cfg && \(cfg\.__bg \|\| cfg\.__slow\)\)\s*\?\s*0\s*:\s*Number\(process\.env\.SDLGRACE \|\| 150\)\)\.then\(/g) || [];
   assert.equal(okDeadlines.length, 5, 'all 5 movie/series stream routes must pass (pr, ms, p, grace) to withDeadline');
 
-  const vspOriginCalls = slice.match(/vspStreams\([^\n]*originOf\(req\)\)/g) || [];
-  assert.equal(vspOriginCalls.length, 5, 'all 5 stream routes must pass originOf(req) to vspStreams');
+  const vspOriginCalls = slice.match(/vlStreams\([^\n]*originOf\(req\)\)/g) || [];
+  assert.equal(vspOriginCalls.length, 5, 'all 5 stream routes must pass originOf(req) to vlStreams');
 
   const needTmdbMatches = slice.match(/const needTmdb = [^\n]+;/g) || [];
   assert.equal(needTmdbMatches.length, 3, 'all 3 IMDb stream routes define needTmdb');
@@ -108,24 +108,17 @@ test('434 stream routes pass 4-arg withDeadline signature, request origin to vsp
 test('434 vspStreams prefers caller origin over VSP_PUB and /vsp/ relay is not gated off when VSP_PUB is empty', async () => {
   assert.ok(!serverSrc.includes("if (VSP_PUB && p.indexOf('/vsp/') === 0)"), '/vsp/ relay must work even before VSP_PUB is set');
   assert.ok(serverSrc.includes("if (p.indexOf('/vsp/') === 0) return void vspRelay(req, res, p);"));
-
   const fnCode = namedFunction(serverSrc, 'vspStreams');
   const toks = new Map();
   const ctx = {
-    VSP_ON: true,
-    VSP_PUB: '',
-    NOCACHE: false,
-    DBG: false,
-    VSP_TOKS: toks,
-    VSP_MEMO: new Map(),
-    Date, Array, Number, String, Math,
+    VSP_ON: true, VSP_PUB: 'https://stale-boot.example/', NOCACHE: true, DBG: false,
+    VSP_TOKS: toks, VSP_MEMO: new Map(),
+    nameForTmdb: async () => 'Example Movie',
     vspMint(key) { toks.set('tok1', { key }); return 'tok1'; },
     async vspChain() { return { urls: ['https://cdn.example/master.m3u8'], fileName: 'Movie.2025.1080p.mkv', apiToken: 't' }; },
-    async nameForTmdb() { return 'Sample Movie'; },
   };
   vm.createContext(ctx);
   vm.runInContext(fnCode, ctx);
-
   const cards = await ctx.vspStreams(27205, 'movie', 0, 0, [], 'https://custom-host.example/');
   assert.equal(cards.length, 1);
   assert.equal(cards[0].url, 'https://custom-host.example/vsp/t/tok1.m3u8');

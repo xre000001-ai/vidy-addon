@@ -66,7 +66,7 @@ function loadWithSources(env = {}) {
     const childNex = ['p4u', 'nm', 'vn', 'ap', 'ra', 'ak'].map(k => ({ url: 'https://cdn.example/' + k, _nxSrc: k, quality: '1080' }));
     const childTx = ['bb', 'kh', 'as', 'mr'].map(k => ({ url: 'https://cdn.example/' + k, _txSrc: k, quality: '1080' }));
     const childLx = ['cn', 'vg', 'fl'].map(k => ({ url: 'https://cdn.example/' + k, _lxSrc: k, quality: '1080' }));
-    const keys = ['nx', 'tw', 'rt', 'mm', 'm4u', 'sky', 'hm', 'hd', 'mlb', 'mls', 'dt', 'vsp', 'ott', 'az', 'nex', 'tx', 'lx', 'cj'];
+    const keys = ['nx', 'tw', 'rt', 'mm', 'm4u', 'sky', 'hm', 'hd', 'mlb', 'mls', 'dt', 'vl', 'bb7', 'az', 'nex', 'tx', 'lx', 'cj'];
     const srcs = keys.map((key, idx) => {
       const ms = 60 + (idx % 6) * 45; // 60..285ms (represents 2s..9.8s inside 11.5s)
       const payload = key === 'nex' ? childNex : key === 'tx' ? childTx : key === 'lx' ? childLx : [
@@ -80,7 +80,7 @@ function loadWithSources(env = {}) {
     const elapsed = Date.now() - t0;
     const urls = new Set(Array.from(out, c => c.url));
     assert(urls.has('https://cdn.example/vidy-miami') && urls.has('https://cdn.example/vidy-boise'), 'Vidy servers must be present on tap-1');
-    for (const k of ['nx', 'tw', 'rt', 'mm', 'm4u', 'sky', 'hm', 'hd', 'mlb', 'mls', 'dt', 'vsp', 'ott', 'az', 'cj']) {
+    for (const k of ['nx', 'tw', 'rt', 'mm', 'm4u', 'sky', 'hm', 'hd', 'mlb', 'mls', 'dt', 'vl', 'bb7', 'az', 'cj']) {
       assert(urls.has('https://cdn.example/' + k + '-1080'), 'Missing 1080 stream on tap-1 for ' + k);
       assert(urls.has('https://cdn.example/' + k + '-2160'), 'Missing 2160 stream on tap-1 for ' + k);
     }

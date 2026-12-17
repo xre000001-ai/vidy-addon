@@ -16,7 +16,7 @@ setTimeout(()=>{try{
   let c,o;
   /* সোর্স */
   // v1.15.86+: Pengu-সোর্স সম্পূর্ণ সরানো, Sky Movies ও BollyFlix নিজস্ব সোর্স + Texa (vr/cy/kh/as/mr) + Lexa (cn/vg/fl) ⇒ মোট ৩০ কার্ড (Live TV আলাদা ট্যাবে)
-  c=d.querySelectorAll('#srcGrid .card').length===30;A('সোর্স-কার্ড ৩০টি (v/nx/rt/tw/mm/m4u/sky/hm/hd/vsp/ott/az/mlb/mls/dt/p4u/nm/vn/ap/ra/ak/vr/cy/kh/as/mr/cn/vg/fl/cj)',c);
+  c=d.querySelectorAll('#srcGrid .card').length===30;A('সোর্স-কার্ড ৩০টি (v/nx/rt/tw/mm/m4u/sky/hm/hd/vl/bb7/az/mlb/mls/dt/p4u/ps/vn/ap/ra/ak/vr/cy/kh/as/mr/cn/vg/fl/cj)',c);
   c=!!d.getElementById('card-sky')&&d.getElementById('card-sky').textContent.indexOf('Sky Movies')>=0;A('সোর্স-কার্ড: Sky Movies (নিজস্ব)',c);
   c=!!d.getElementById('card-dt')&&d.getElementById('card-dt').textContent.indexOf('Deadtoons')>=0;A('সোর্স-কার্ড: Deadtoons (নিজস্ব)',c);
   c=!!d.getElementById('tune-dt')&&chips('tune-dt').length===2;A('Deadtoons-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
@@ -24,8 +24,10 @@ setTimeout(()=>{try{
   /* Remote nexa addon → Play4u + NetMirror + VidNest + Ani.Pm + Re:ANIME + Anikoto sources */
   c=!!d.getElementById('card-p4u')&&d.getElementById('card-p4u').textContent.indexOf('Play4u')>=0&&!d.getElementById('card-nex');A('সোর্স-কার্ড: Play4u (nexa remote)',c);
   c=!!d.getElementById('tune-p4u')&&chips('tune-p4u').length===2;A('Play4u-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
-  c=!!d.getElementById('card-nm')&&d.getElementById('card-nm').textContent.indexOf('NetMirror')>=0;A('সোর্স-কার্ড: NetMirror (nexa remote)',c);
-  c=!!d.getElementById('tune-nm')&&chips('tune-nm').length===2;A('NetMirror-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
+  c=!!d.getElementById('card-ps')&&d.getElementById('card-ps').textContent.indexOf('PikaShow')>=0;A('সোর্স-কার্ড: PikaShow (nexa remote)',c);
+  c=!!d.getElementById('tune-ps')&&chips('tune-ps').length===2;A('PikaShow-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
+  c=!!d.getElementById('card-vl')&&d.getElementById('card-vl').textContent.indexOf('VidLink')>=0;A('সোর্স-কার্ড: VidLink',c);
+  c=!!d.getElementById('card-bb7')&&d.getElementById('card-bb7').textContent.indexOf('BigBang')>=0;A('সোর্স-কার্ড: BigBang',c);
   c=!!d.getElementById('card-vn')&&d.getElementById('card-vn').textContent.indexOf('VidNest')>=0;A('সোর্স-কার্ড: VidNest (nexa remote)',c);
   c=!!d.getElementById('tune-vn')&&chips('tune-vn').length===2;A('VidNest-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
   c=!!d.getElementById('card-ap')&&d.getElementById('card-ap').textContent.indexOf('Ani.Pm')>=0;A('সোর্স-কার্ড: Ani.Pm (nexa remote)',c);
@@ -112,12 +114,12 @@ setTimeout(()=>{try{
   c=C.st.v===1&&C.st.nx===1;A('দুটোই-আবার-চালু',c);
   /* সব-উৎস-বন্ধ → ব্লক-নয়, শুধু-সতর্কতা */
   var _sv=[];
-  ['v','nx','rt','tw','mm','m4u','sky','hm','hd','vsp','ott','az','mlb','mls','dt','p4u','nm','vn','ap','ra','ak','vr','cy','kh','as','mr','cn','vg','fl','cj'].forEach(function(k){if(C.st[k]===1){var sw=d.getElementById('sw-'+k);if(sw)sw.click();_sv.push(k);}});
-  var allOff=['v','nx','rt','tw','mm','m4u','sky','hm','hd','vsp','ott','az','mlb','mls','dt','p4u','nm','vn','ap','ra','ak','vr','cy','kh','as','mr','cn','vg','fl','cj'].every(function(k){return C.st[k]===0;});
+  ['v','nx','rt','tw','mm','m4u','sky','hm','hd','vl','bb7','az','mlb','mls','dt','p4u','ps','vn','ap','ra','ak','vr','cy','kh','as','mr','cn','vg','fl','cj'].forEach(function(k){if(C.st[k]===1){var sw=d.getElementById('sw-'+k);if(sw)sw.click();_sv.push(k);}});
+  var allOff=['v','nx','rt','tw','mm','m4u','sky','hm','hd','vl','bb7','az','mlb','mls','dt','p4u','ps','vn','ap','ra','ak','vr','cy','kh','as','mr','cn','vg','fl','cj'].every(function(k){return C.st[k]===0;});
   c=allOff;A('সব-উৎস-বন্ধ-করা-গেল (ব্লক-নেই)',c);
   c=d.getElementById('toast').textContent.indexOf('All sources off')>=0;A('সব-বন্ধে-সতর্কতা-টোস্ট',c);
   _sv.forEach(function(k){var sw=d.getElementById('sw-'+k);if(sw&&C.st[k]===0)sw.click();});
-  c=['v','nx','rt','tw','mm','m4u','sky','hm','hd','vsp','ott','az','mlb','mls','dt','p4u','nm','vn','ap','ra','ak','vr','cy','kh','as','mr','cn','vg','fl','cj'].every(function(k){return C.st[k]===1;});A('সব-উৎস-আবার-চালু',c);
+  c=['v','nx','rt','tw','mm','m4u','sky','hm','hd','vl','bb7','az','mlb','mls','dt','p4u','ps','vn','ap','ra','ak','vr','cy','kh','as','mr','cn','vg','fl','cj'].every(function(k){return C.st[k]===1;});A('সব-উৎস-আবার-চালু',c);
   d.getElementById('srvPri').click();c=C.st.srv.length===3;A('srvPri → ৩',c);
   d.getElementById('srvAll').click();c=C.st.srv.length===9;A('srvAll → ৯',c);
   /* v1.15.81: বুটে-সার্ভার-টাইল-রিড্র (আগে প্রথম-লোডে কোনো-টাইলেই .on থাকত-না) */

@@ -120,7 +120,7 @@ class CineJoy {
           if (seeded > 0) { pool.save(); this.log('[cinejoy] seeded ' + seeded + ' proven-pool candidates'); }
         }
       } catch (eSeed) { }
-      this.engine = new Engine({ pool, sessionFactory: proxy => new Session(proxy, { timeout: Number(this.env.CINEJOY_SES_TMO || 3200) }) });
+      this.engine = new Engine({ pool, sessionFactory: proxy => new Session(proxy, { timeout: Number(this.env.CINEJOY_SES_TMO || 5200) }) });
       this.refiller = new Refiller(this.engine, { target: Number(this.env.CINEJOY_TARGET || 24), parallel: 14, limit: Number(this.env.CINEJOY_LIMIT || 140), intervalMs: 60000, refreshBeforeMs: 240000, budgetMs: 45000 }); /* v484 */
     } catch (e) { pool.close(); throw e; }
   }

@@ -779,7 +779,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     return SET.map(function(x){return x[0];}).filter(function(k){return s.has(k);});
   }
 
-  var st={v:1,q:[],sub:1,srv:SRVS.map(function(x){return x[0];}),nx:1,nxq:[],nxl:[],rt:1,rtl:[],rtq:[],tw:1,twq:[],twl:[],mm:1,mmr:0,mmq:[],mml:[],m4u:1,m4ur:0,m4uq:[],m4ul:[],sky:1,skyr:0,hm:1,hmr:0,skyq:[],hmq:[],skyl:[],hml:[],hd:1,hdr:0,hdq:[],hdl:[],vsp:1,vspq:[],vspl:[],ott:1,ottq:[],ottl:[],az:1,azq:[],azl:[],mlb:1,mlbr:0,mls:1,mlsr:0,dt:1,dtq:[],dtl:[],ltv:1,ltvc:[],ltvn:'',ltvcl:0,ltvs:0,jtv:0,jtvc:[],jtvn:'',jtvcl:0,jtvs:0,spt:1,sptc:[],sptn:'',spts:0,sptz:'',rtsrv:[]};
+  var st={v:1,q:[],sub:1,srv:SRVS.map(function(x){return x[0];}),nx:1,nxq:[],nxl:[],rt:1,rtl:[],rtq:[],tw:1,twq:[],twl:[],mm:1,mmr:0,mmq:[],mml:[],m4u:1,m4ur:0,m4uq:[],m4ul:[],sky:1,skyr:0,hm:1,hmr:0,skyq:[],hmq:[],skyl:[],hml:[],hd:1,hdr:0,hdq:[],hdl:[],vl:1,vlq:[],vll:[],bb7:1,bb7q:[],bb7l:[],az:1,azq:[],azl:[],mlb:1,mlbr:0,mls:1,mlsr:0,dt:1,dtq:[],dtl:[],ltv:1,ltvc:[],ltvn:'',ltvcl:0,ltvs:0,jtv:0,jtvc:[],jtvn:'',jtvcl:0,jtvs:0,spt:1,sptc:[],sptn:'',spts:0,sptz:'',rtsrv:[]};
   st.cj=1;st.cjq=[];st.cjsrv=[];
   var CJSRV=[['light','Light','Adaptive HLS · direct CDN'],['nebula','Nebula','Adaptive HLS · direct CDN'],['sirius','Sirius','Adaptive HLS · direct CDN'],['polaris','Polaris','HLS · direct CDN']];
 
@@ -789,7 +789,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
    * To add another source X from the separate nexa addon later, append its row here and in server.js. */
   var NEXA_SRCS=[
     ['p4u','Play4u','play4u hls movies series multi audio','ms',1,'nex'],
-    ['nm','NetMirror','netmirror soryn mp4 movies series dub multi audio','ms',1],
+    ['ps','PikaShow','pikashow manoda bollywood hollywood series hls mp4 multi audio','ms',1,'nm'],
     ['vn','VidNest','vidnest hls mp4 movies series multi audio','ms',1],
     ['ap','Ani.Pm','anipm ani.pm anime hls settlar beta megaplay multi audio','an',1],
     ['ra','Re:ANIME','reanime anime hls mkv flixcloud dual audio','an',1],
@@ -822,8 +822,8 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     ['sky','Sky Movies','skymovieshd ddl mkv gdflix hubcloud',1],
     ['hm','HindMovie','hindmovie ddl mkv hindi dual audio',1],
     ['hd','HDHub4u','hdhub4u ddl mkv hindi hubcloud',1],
-    ['vsp','Vidsrc','vidsrc hls english movies series',1],
-    ['ott','AsianTV','asiantv korean chinese japanese thai dramas hls',1],
+    ['vl','VidLink','vidlink mp4 hls multi audio subtitles movies series',1],
+    ['bb7','BigBang','bigbang 7movies vidrift mkv hls movies series',1],
     ['az','AniZone','anizone anime hls subtitles',1],
     ['mlb','MovieLinkBD','movielinkbd ddl mkv fsl hubcloud bengali',1],
     ['mls','MLSBD','mlsbd ddl mkv gdflix watch bengali',1],
@@ -834,7 +834,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
    .concat([
     ['cj','CineJoy','cinejoy hls movies series light nebula sirius polaris',1]
   ]);
-  var SRC_CAT={v:'ms',nx:'ms',rt:'an',tw:'an',mm:'ms',m4u:'ddl',sky:'ddl',hm:'ddl',hd:'ddl',vsp:'ms',ott:'ms',az:'an',mlb:'ddl',mls:'ddl',dt:'an',cj:'ms'};
+  var SRC_CAT={v:'ms',nx:'ms',rt:'an',tw:'an',mm:'ms',m4u:'ddl',sky:'ddl',hm:'ddl',hd:'ddl',vl:'ms',bb7:'ms',az:'an',mlb:'ddl',mls:'ddl',dt:'an',cj:'ms'};
   NEXA_SRCS.forEach(function(rs){ SRC_CAT[rs[0]]=rs[3]||'ms'; });
   TEXA_SRCS.forEach(function(rs){ SRC_CAT[rs[0]]=rs[3]||'ms'; });
   LEXA_SRCS.forEach(function(rs){ SRC_CAT[rs[0]]=rs[3]||'ms'; });
@@ -893,12 +893,12 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
       if(o.hdr)st.hdr=({2160:2160,1080:1080,720:720,480:480})[o.hdr]||0;
       if(o.hdq)st.hdq=numL(o.hdq,[2160,1080,720,480]);
       if(o.hdl)st.hdl=strL(o.hdl,LK);
-      if(o.vsp===0)st.vsp=0;
-      if(o.vspq)st.vspq=numL(o.vspq,[2160,1080,720,480,360]);
-      if(o.vspl)st.vspl=strL(o.vspl,LK);
-      if(o.ott===0)st.ott=0;
-      if(o.ottq)st.ottq=numL(o.ottq,[2160,1080,720,480,360]);
-      if(o.ottl)st.ottl=strL(o.ottl,LK);
+      if(o.vl===0||(o.vsp===0&&o.vl===undefined))st.vl=0;
+      if(o.vlq||o.vspq)st.vlq=numL(o.vlq||o.vspq,[2160,1080,720,480,360]);
+      if(o.vll||o.vspl)st.vll=strL(o.vll||o.vspl,LK);
+      if(o.bb7===0||(o.ott===0&&o.bb7===undefined))st.bb7=0;
+      if(o.bb7q||o.ottq)st.bb7q=numL(o.bb7q||o.ottq,[2160,1080,720,480,360]);
+      if(o.bb7l||o.ottl)st.bb7l=strL(o.bb7l||o.ottl,LK);
       if(o.mlb===1)st.mlb=1; else if(o.mlb===0)st.mlb=0;
       if([0,480,720,1080,2160].indexOf(o.mlbr)>=0)st.mlbr=o.mlbr;
       if(o.mls===1)st.mls=1; else if(o.mls===0)st.mls=0;
@@ -1016,15 +1016,15 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
       else if(st.hmr)c.hmr=st.hmr;
       if(st.hml.length)c.hml=st.hml.slice();
     }
-    if(st.vsp===0)c.vsp=0;
+    if(st.vl===0)c.vl=0;
     else{
-      if(st.vspq.length)c.vspq=st.vspq.slice();
-      if(st.vspl.length)c.vspl=st.vspl.slice();
+      if(st.vlq.length)c.vlq=st.vlq.slice();
+      if(st.vll.length)c.vll=st.vll.slice();
     }
-    if(st.ott===0)c.ott=0;
+    if(st.bb7===0)c.bb7=0;
     else{
-      if(st.ottq.length)c.ottq=st.ottq.slice();
-      if(st.ottl.length)c.ottl=st.ottl.slice();
+      if(st.bb7q.length)c.bb7q=st.bb7q.slice();
+      if(st.bb7l.length)c.bb7l=st.bb7l.slice();
     }
     if(st.az===0)c.az=0;
     else{
@@ -1395,12 +1395,12 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     o=tuneCard('tune-hd','hd','HDHub4u');h.appendChild(o.card);
     chipsInto(o.zone,'Resolutions',st.hdq,RES,rebuild,'',1);
     chipsInto(o.zone,'Audio languages',st.hdl,LANGS,rebuild);
-    o=tuneCard('tune-vsp','vsp','Vidsrc');h.appendChild(o.card);
-    chipsInto(o.zone,'Resolutions',st.vspq,RES,rebuild,'',1);
-    chipsInto(o.zone,'Audio languages',st.vspl,LANGS,rebuild);
-    o=tuneCard('tune-ott','ott','AsianTV');h.appendChild(o.card);
-    chipsInto(o.zone,'Resolutions',st.ottq,RES,rebuild,'',1);
-    chipsInto(o.zone,'Audio languages',st.ottl,LANGS,rebuild);
+    o=tuneCard('tune-vl','vl','VidLink');h.appendChild(o.card);
+    chipsInto(o.zone,'Resolutions',st.vlq,RES,rebuild,'',1);
+    chipsInto(o.zone,'Audio languages',st.vll,LANGS,rebuild);
+    o=tuneCard('tune-bb7','bb7','BigBang');h.appendChild(o.card);
+    chipsInto(o.zone,'Resolutions',st.bb7q,RES,rebuild,'',1);
+    chipsInto(o.zone,'Audio languages',st.bb7l,LANGS,rebuild);
     o=tuneCard('tune-az','az','AniZone');h.appendChild(o.card);
     chipsInto(o.zone,'Resolutions',st.azq,RES,rebuild,'',1);
     chipsInto(o.zone,'Audio languages',st.azl,LANGS,rebuild);
@@ -1609,8 +1609,8 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     if(st.hd===1&&(st.hdq.length||st.hdl.length||st.hdr))f++;
     if(st.mlb===1&&st.mlbr)f++;
     if(st.mls===1&&st.mlsr)f++;
-    if(st.vsp===1&&(st.vspq.length||st.vspl.length))f++;
-    if(st.ott===1&&(st.ottq.length||st.ottl.length))f++;
+    if(st.vl===1&&(st.vlq.length||st.vll.length))f++;
+    if(st.bb7===1&&(st.bb7q.length||st.bb7l.length))f++;
     if(st.az===1&&(st.azq.length||st.azl.length))f++;
     if(st.dt===1&&(st.dtq.length||st.dtl.length))f++;
     NEXA_SRCS.forEach(function(rs){ var rk=rs[0]; if(st[rk]===1&&(st[rk+'q'].length||st[rk+'l'].length))f++; });
@@ -1648,8 +1648,8 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
   }
   function summary(){
     var s=$('summ');s.innerHTML='';
-    var QK={cj:'cjq',v:'q',nx:'nxq',rt:'rtq',tw:'twq',mm:'mmq',m4u:'m4uq',sky:'skyq',hm:'hmq',hd:'hdq',mlb:'mlbr',mls:'mlsr',vsp:'vspq',ott:'ottq',az:'azq',dt:'dtq'};
-    var LKK={nx:'nxl',rt:'rtl',tw:'twl',mm:'mml',m4u:'m4ul',sky:'skyl',hm:'hml',hd:'hdl',vsp:'vspl',ott:'ottl',az:'azl',dt:'dtl'};
+    var QK={cj:'cjq',v:'q',nx:'nxq',rt:'rtq',tw:'twq',mm:'mmq',m4u:'m4uq',sky:'skyq',hm:'hmq',hd:'hdq',mlb:'mlbr',mls:'mlsr',vl:'vlq',bb7:'bb7q',az:'azq',dt:'dtq'};
+    var LKK={nx:'nxl',rt:'rtl',tw:'twl',mm:'mml',m4u:'m4ul',sky:'skyl',hm:'hml',hd:'hdl',vl:'vll',bb7:'bb7l',az:'azl',dt:'dtl'};
     NEXA_SRCS.forEach(function(rs){ QK[rs[0]]=rs[0]+'q'; LKK[rs[0]]=rs[0]+'l'; });
     TEXA_SRCS.forEach(function(rs){ QK[rs[0]]=rs[0]+'q'; LKK[rs[0]]=rs[0]+'l'; });
     LEXA_SRCS.forEach(function(rs){ QK[rs[0]]=rs[0]+'q'; LKK[rs[0]]=rs[0]+'l'; });
