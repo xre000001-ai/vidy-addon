@@ -11366,7 +11366,7 @@ function hdText(u, ref, ms) { // ডিরেক্ট → (status 0/403/429/5xx
     const _dir = () => fetch(u, { headers: h, redirect: 'follow', signal: AbortSignal.timeout(Math.max(900, ms)) })
       .then(r => r.text().then(t => ({ st: r.status, t: t })).catch(() => ({ st: r.status, t: '' })))
       .catch(() => ({ st: 0, t: '' }));
-    const _px = () => racePool(u, 3, Math.max(1600, ms), 'hd')
+    const _px = () => racePool(u, 3, Math.max(1600, ms), 'hd', undefined, h)
       .then(x => ({ st: 200, t: String(x && x.body || '') })).catch(() => ({ st: 0, t: '' }));
     const _ok = p => Promise.resolve(p).then(r => _good(r) ? r : Promise.reject(new Error('px-bad')));
     const _dirP = _dir();
