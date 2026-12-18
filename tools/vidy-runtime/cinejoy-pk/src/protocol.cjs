@@ -2,6 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{webcrypto,createHash}=require('node:crypto');
 const {PKError}=require('./errors.cjs');
 const ROOT=path.resolve(__dirname,'..'),SERVERS=['Light','Nebula','Sirius','Polaris'];
+const API_MIRRORS=['https://api2.wing.st/g','https://api.wing.st/g','https://api.shegu.st/g'];
 let loaded;
 const sha=b=>createHash('sha256').update(b).digest('hex');
 async function codec(){
@@ -29,7 +30,17 @@ async function resolve(session,server,input,{signal}={}){
  if(!SERVERS.includes(server))throw new PKError('INVALID_INPUT','Unknown CineJoy PK server');
  const sample=identity(input),c=await codec(),began=Date.now();
  const sealed=await c.seal(Promise.resolve(c.exports),'/'+server+'/'+(sample.type==='tv'?'series':'movie'),sample.payload);
- const response=await session.get('https://api2.wing.st/g',{method:'POST',body:Buffer.from(sealed.body),headers:{'content-type':'text/plain;charset=UTF-8'},signal,maxBytes:512*1024,expectedStatus:[200]});
+ let response=null, lastErr=null;
+ for(const ep of API_MIRRORS){
+  try{
+   response=await session.get(ep,{method:'POST',body:Buffer.from(sealed.body),headers:{'content-type':'text/plain;charset=UTF-8'},signal,maxBytes:512*1024,expectedStatus:[200]});
+   break;
+  }catch(e){
+   lastErr=e;
+   if(signal?.aborted)throw e;
+  }
+ }
+ if(!response)throw lastErr||new PKError('UPSTREAM_ERROR','All CineJoy API mirrors failed');
  let result;try{result=await c.open(new Uint8Array(response.body),sealed);}catch(e){throw new PKError('DECRYPT_RESPONSE','Public protocol response could not be decrypted; WASM may need a reviewed refresh',{cause:e});}
  if(!result||typeof result.status!=='number')throw new PKError('BAD_RESPONSE','Invalid decrypted response envelope');
  if(result.status!==200)throw new PKError('HTTP_'+result.status,'Source returned status '+result.status,{status:result.status,sourceStatus:result.status});

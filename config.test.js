@@ -16,7 +16,7 @@ setTimeout(()=>{try{
   let c,o;
   /* সোর্স */
   // v1.15.86+: Pengu-সোর্স সম্পূর্ণ সরানো, Sky Movies ও BollyFlix নিজস্ব সোর্স + Texa (vr/cy/kh/as/mr) + Lexa (cn/vg/fl) ⇒ মোট ৩০ কার্ড (Live TV আলাদা ট্যাবে)
-  c=d.querySelectorAll('#srcGrid .card').length===30;A('সোর্স-কার্ড ৩০টি (v/nx/rt/tw/mm/m4u/sky/hm/hd/vl/bb7/az/mlb/mls/dt/p4u/ps/vn/ap/ra/ak/vr/cy/kh/as/mr/cn/vg/fl/cj)',c);
+  c=d.querySelectorAll('#srcGrid .card').length===33;A('সোর্স-কার্ড ৩৩টি (30+bk/mh/md, vd replaces ps)',c);
   c=!!d.getElementById('card-sky')&&d.getElementById('card-sky').textContent.indexOf('Sky Movies')>=0;A('সোর্স-কার্ড: Sky Movies (নিজস্ব)',c);
   c=!!d.getElementById('card-dt')&&d.getElementById('card-dt').textContent.indexOf('Deadtoons')>=0;A('সোর্স-কার্ড: Deadtoons (নিজস্ব)',c);
   c=!!d.getElementById('tune-dt')&&chips('tune-dt').length===2;A('Deadtoons-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
@@ -24,8 +24,8 @@ setTimeout(()=>{try{
   /* Remote nexa addon → Play4u + NetMirror + VidNest + Ani.Pm + Re:ANIME + Anikoto sources */
   c=!!d.getElementById('card-p4u')&&d.getElementById('card-p4u').textContent.indexOf('Play4u')>=0&&!d.getElementById('card-nex');A('সোর্স-কার্ড: Play4u (nexa remote)',c);
   c=!!d.getElementById('tune-p4u')&&chips('tune-p4u').length===2;A('Play4u-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
-  c=!!d.getElementById('card-ps')&&d.getElementById('card-ps').textContent.indexOf('PikaShow')>=0;A('সোর্স-কার্ড: PikaShow (nexa remote)',c);
-  c=!!d.getElementById('tune-ps')&&chips('tune-ps').length===2;A('PikaShow-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
+  c=!!d.getElementById('card-vd')&&d.getElementById('card-vd').textContent.indexOf('VidRift')>=0&&!d.getElementById('card-ps');A('সোর্স-কার্ড: VidRift (nexa remote, PikaShow gone)',c);
+  c=!!d.getElementById('tune-vd')&&chips('tune-vd').length===2;A('VidRift-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
   c=!!d.getElementById('card-vl')&&d.getElementById('card-vl').textContent.indexOf('VidLink')>=0;A('সোর্স-কার্ড: VidLink',c);
   c=!!d.getElementById('card-bb7')&&d.getElementById('card-bb7').textContent.indexOf('BigBang')>=0;A('সোর্স-কার্ড: BigBang',c);
   c=!!d.getElementById('card-vn')&&d.getElementById('card-vn').textContent.indexOf('VidNest')>=0;A('সোর্স-কার্ড: VidNest (nexa remote)',c);
@@ -54,6 +54,9 @@ setTimeout(()=>{try{
   c=!!d.getElementById('tune-vg')&&chips('tune-vg').length===2;A('VegaMovies-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
   c=!!d.getElementById('card-fl')&&d.getElementById('card-fl').textContent.indexOf('Fli')>=0;A('সোর্স-কার্ড: Fli (lexa remote)',c);
   c=!!d.getElementById('tune-fl')&&chips('tune-fl').length===2;A('Fli-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
+  c=!!d.getElementById('card-bk')&&d.getElementById('card-bk').textContent.indexOf('BikiniFlix')>=0;A('সোর্স-কার্ড: BikiniFlix (lexa remote)',c);
+  c=!!d.getElementById('card-mh')&&d.getElementById('card-mh').textContent.indexOf('MoviesHunt')>=0;A('সোর্স-কার্ড: MoviesHunt (lexa remote)',c);
+  c=!!d.getElementById('card-md')&&d.getElementById('card-md').textContent.indexOf('MoviesDrive')>=0;A('সোর্স-কার্ড: MoviesDrive (lexa remote)',c);
   c=!d.getElementById('card-bf');A('সোর্স-কার্ড: BollyFlix আর নেই (BF_ENABLED=false)',c);
   c=!d.getElementById('card-peng');A('সোর্স-কার্ড: Pengu আর নেই',c);
   /* MovieBox: রেজো ৪+All, ভাষা ১৭+All (Multi+Tagalog সহ) */
@@ -102,7 +105,7 @@ setTimeout(()=>{try{
   /* Servers: গ্রুপ-কার্ডে-লুকানো */
   c=d.getElementById('srvCard')&&d.getElementById('srvGrid')&&d.getElementById('srvCard').classList.contains('open')===false;A('Servers-গ্রিড-ডিফল্টে-লুকানো (open-শ্রেণি-নেই)',c);
   d.getElementById('srvTgl').click();
-  c=d.getElementById('srvCard').classList.contains('open')&&d.getElementById('srvCard').querySelector('.finner .srvgrid').children.length===9;A('Show-বাটনে-সার্ভার-দৃশ্যমান (৯-টাইল)',c);
+  c=d.getElementById('srvCard').classList.contains('open')&&d.getElementById('srvCard').querySelector('.finner .srvgrid').children.length===16;A('Show-বাটনে-সার্ভার-দৃশ্যমান (১৬-টাইল)',c);
   /* v1.15.81: "None" আর st.srv=[] নয় (সার্ভার-চুক্তিতে খালি=সব-১৬) — এখন সত্যিই ফ্লিট-বন্ধ */
   d.getElementById('srvNone').click();c=C.st.v===0&&d.getElementById('card-v').classList.contains('off');A('srvNone → Vidy-ফ্লিট-বন্ধ (v=0)',c);
   d.getElementById('sw-v').click();c=C.st.v===1;A('পুনঃ-চালু → v=1',c);
@@ -114,18 +117,18 @@ setTimeout(()=>{try{
   c=C.st.v===1&&C.st.nx===1;A('দুটোই-আবার-চালু',c);
   /* সব-উৎস-বন্ধ → ব্লক-নয়, শুধু-সতর্কতা */
   var _sv=[];
-  ['v','nx','rt','tw','mm','m4u','sky','hm','hd','vl','bb7','az','mlb','mls','dt','p4u','ps','vn','ap','ra','ak','vr','cy','kh','as','mr','cn','vg','fl','cj'].forEach(function(k){if(C.st[k]===1){var sw=d.getElementById('sw-'+k);if(sw)sw.click();_sv.push(k);}});
-  var allOff=['v','nx','rt','tw','mm','m4u','sky','hm','hd','vl','bb7','az','mlb','mls','dt','p4u','ps','vn','ap','ra','ak','vr','cy','kh','as','mr','cn','vg','fl','cj'].every(function(k){return C.st[k]===0;});
+  ['v','nx','rt','tw','mm','m4u','sky','hm','hd','vl','bb7','az','mlb','mls','dt','p4u','vd','vn','ap','ra','ak','vr','cy','kh','as','mr','cn','vg','fl','bk','mh','md','cj'].forEach(function(k){if(C.st[k]===1){var sw=d.getElementById('sw-'+k);if(sw)sw.click();_sv.push(k);}});
+  var allOff=['v','nx','rt','tw','mm','m4u','sky','hm','hd','vl','bb7','az','mlb','mls','dt','p4u','vd','vn','ap','ra','ak','vr','cy','kh','as','mr','cn','vg','fl','bk','mh','md','cj'].every(function(k){return C.st[k]===0;});
   c=allOff;A('সব-উৎস-বন্ধ-করা-গেল (ব্লক-নেই)',c);
   c=d.getElementById('toast').textContent.indexOf('All sources off')>=0;A('সব-বন্ধে-সতর্কতা-টোস্ট',c);
   _sv.forEach(function(k){var sw=d.getElementById('sw-'+k);if(sw&&C.st[k]===0)sw.click();});
-  c=['v','nx','rt','tw','mm','m4u','sky','hm','hd','vl','bb7','az','mlb','mls','dt','p4u','ps','vn','ap','ra','ak','vr','cy','kh','as','mr','cn','vg','fl','cj'].every(function(k){return C.st[k]===1;});A('সব-উৎস-আবার-চালু',c);
+  c=['v','nx','rt','tw','mm','m4u','sky','hm','hd','vl','bb7','az','mlb','mls','dt','p4u','vd','vn','ap','ra','ak','vr','cy','kh','as','mr','cn','vg','fl','bk','mh','md','cj'].every(function(k){return C.st[k]===1;});A('সব-উৎস-আবার-চালু',c);
   d.getElementById('srvPri').click();c=C.st.srv.length===3;A('srvPri → ৩',c);
-  d.getElementById('srvAll').click();c=C.st.srv.length===9;A('srvAll → ৯',c);
+  d.getElementById('srvAll').click();c=C.st.srv.length===16;A('srvAll → ১৬',c);
   /* v1.15.81: বুটে-সার্ভার-টাইল-রিড্র (আগে প্রথম-লোডে কোনো-টাইলেই .on থাকত-না) */
-  c=d.querySelectorAll('#srvGrid .srv.on').length===9;A('বুটে ৯-সার্ভার-টাইল .on',c);
+  c=d.querySelectorAll('#srvGrid .srv.on').length===16;A('বুটে ১৬-সার্ভার-টাইল .on',c);
   c=d.querySelectorAll('#rtGrid .srv.on').length===2;A('বুটে RT-দুই-টাইল .on',c);
-  c=d.getElementById('bdSrv').textContent==='15/15';A('bdSrv 15/15: '+d.getElementById('bdSrv').textContent,c);
+  c=d.getElementById('bdSrv').textContent==='22/22';A('bdSrv 22/22: '+d.getElementById('bdSrv').textContent,c);
   /* v1.15.81: flab-লেবেলে আক্ষরিক <em> নেই */
   c=d.querySelector('#tune-v .flab').innerHTML.indexOf('<em>')>0&&d.querySelector('#tune-v .flab').textContent.indexOf('<em>')<0;
   A('flab-<em>-সঠিক-রেন্ডার (আক্ষরিক-ট্যাগ-নেই): '+d.querySelector('#tune-v .flab').textContent,c);
@@ -141,7 +144,7 @@ setTimeout(()=>{try{
   /* v1.15.81: দুটোই-বাদ → ব্লবে ২-মান, #bdSrv-সংখ্যা আপডেট */
   d.querySelector('#rtGrid .srv[data-k=mq]').click();d.querySelector('#rtGrid .srv[data-k=pd]').click();
   c=JSON.stringify(C.st.rtsrv.sort())==='["mq","pd"]';A('দুটোই-বাদ → rtsrv [mq,pd]',c);
-  c=d.getElementById('bdSrv').textContent==='13/15';A('দুটোই-বাদ → bdSrv 13/15: '+d.getElementById('bdSrv').textContent,c);
+  c=d.getElementById('bdSrv').textContent==='20/22';A('দুটোই-বাদ → bdSrv 20/22: '+d.getElementById('bdSrv').textContent,c);
   C.rebuild();o=dec(out());
   c=!!o&&JSON.stringify((o.rtsrv||[]).sort())==='["mq","pd"]';A('ব্লবে-দুটোই-বাদ-নির্গমন: '+JSON.stringify(o),c);
   c=!d.getElementById('tab-pv');A('Preview ট্যাব সরানো হয়েছে',c);
@@ -158,7 +161,7 @@ setTimeout(()=>{try{
   c=d.querySelectorAll('#tune-nx .fgroup.filtered').length===0&&d.querySelector('#tune-nx .fcnt').textContent==='All';A('Reset → গ্রুপ-গণনা "All"',c);
   c=!d.getElementById('srvCard').classList.contains('open')&&d.getElementById('srvTgl').textContent.indexOf('Show')===0;A('Reset → সার্ভার-কার্ড-গোটানো+লেবেল-সিঙ্ক',c);
   /* rebuild-চুক্তি */
-  const rst=()=>{C.st.q=[];C.st.sub=1;C.st.srv=[];C.st.az=1;C.st.azq=[];C.st.azl=[];C.st.nx=1;C.st.nxq=[];C.st.nxl=[];C.st.rt=1;C.st.rtl=[];C.st.rtq=[];C.st.tw=1;C.st.twq=[];C.st.twl=[];C.st.mm=1;C.st.mmr=0;C.st.mmq=[];C.st.mml=[];C.st.m4u=1;C.st.m4ur=0;C.st.m4uq=[];C.st.m4ul=[];C.st.sky=1;C.st.skyq=[];C.st.skyl=[];C.st.hm=1;C.st.hmr=0;C.st.hmq=[];C.st.hml=[];C.st.hd=1;C.st.hdr=0;C.st.hdq=[];C.st.hdl=[];C.st.mlb=1;C.st.mlbr=0;C.st.mls=1;C.st.mlsr=0;C.st.dt=1;C.st.dtq=[];C.st.dtl=[];C.st.p4u=1;C.st.p4uq=[];C.st.p4ul=[];C.st.nm=1;C.st.nmq=[];C.st.nml=[];C.st.vn=1;C.st.vnq=[];C.st.vnl=[];C.st.ap=1;C.st.apq=[];C.st.apl=[];C.st.ra=1;C.st.raq=[];C.st.ral=[];C.st.ak=1;C.st.akq=[];C.st.akl=[];C.st.cn=1;C.st.cnq=[];C.st.cnl=[];C.st.vg=1;C.st.vgq=[];C.st.vgl=[];C.st.fl=1;C.st.flq=[];C.st.fll=[];C.st.vsp=1;C.st.vspq=[];C.st.vspl=[];C.st.ott=1;C.st.ottq=[];C.st.ottl=[];C.st.spt=1;C.st.sptc=[];C.st.sptn='';C.st.spts=0;C.st.sptz='';};
+  const rst=()=>{C.st.q=[];C.st.sub=1;C.st.srv=[];C.st.az=1;C.st.azq=[];C.st.azl=[];C.st.nx=1;C.st.nxq=[];C.st.nxl=[];C.st.rt=1;C.st.rtl=[];C.st.rtq=[];C.st.tw=1;C.st.twq=[];C.st.twl=[];C.st.mm=1;C.st.mmr=0;C.st.mmq=[];C.st.mml=[];C.st.m4u=1;C.st.m4ur=0;C.st.m4uq=[];C.st.m4ul=[];C.st.sky=1;C.st.skyq=[];C.st.skyl=[];C.st.hm=1;C.st.hmr=0;C.st.hmq=[];C.st.hml=[];C.st.hd=1;C.st.hdr=0;C.st.hdq=[];C.st.hdl=[];C.st.mlb=1;C.st.mlbr=0;C.st.mls=1;C.st.mlsr=0;C.st.dt=1;C.st.dtq=[];C.st.dtl=[];C.st.p4u=1;C.st.p4uq=[];C.st.p4ul=[];C.st.vd=1;C.st.vdq=[];C.st.vdl=[];C.st.vn=1;C.st.vnq=[];C.st.vnl=[];C.st.ap=1;C.st.apq=[];C.st.apl=[];C.st.ra=1;C.st.raq=[];C.st.ral=[];C.st.ak=1;C.st.akq=[];C.st.akl=[];C.st.cn=1;C.st.cnq=[];C.st.cnl=[];C.st.vg=1;C.st.vgq=[];C.st.vgl=[];C.st.fl=1;C.st.flq=[];C.st.fll=[];C.st.bk=1;C.st.bkq=[];C.st.bkl=[];C.st.mh=1;C.st.mhq=[];C.st.mhl=[];C.st.md=1;C.st.mdq=[];C.st.mdl=[];C.st.ep=1;C.st.jg=1;C.st.hmm=1;C.st.hg=1;C.st.trimz=1;C.st.vsp=1;C.st.vspq=[];C.st.vspl=[];C.st.ott=1;C.st.ottq=[];C.st.ottl=[];};
   rst();C.rebuild();
   c=!/\/cfg\//.test(out());A('সব-ডিফল্ট → ব্লব-বিহীন',c);
   C.st.az=0;C.rebuild();o=dec(out());
@@ -196,31 +199,16 @@ setTimeout(()=>{try{
         C4.st.mmq=[480];C4.rebuild();
         const o4=dec(d4.window.document.getElementById('url').value);
         A4('mmq-টোকা-লেগে-mmr-বাদ (m4ur-অক্ষত): '+JSON.stringify(o4),o4&&o4.mmq[0]===480&&!('mmr'in o4)&&o4.m4ur===720);if(b4)b3+=b4;
-        /* Unified Sports tab checks: zero provider names, 10 sport catalogs, sptc + spts=2 roundtrip */
-        const sptTxt=d.getElementById('tab-spt')?d.getElementById('tab-spt').textContent:'';
-        A4('tab-spt has zero provider names (LivXow/SKTech/PlayZTV/PlayFy/SportzX)',!/LivXow|SKTech|PlayZTV|PlayFy|SportzX/i.test(sptTxt));
-        A4('tab-spt has 10 unified sport chips',d.querySelectorAll('#sptCatHost .chip').length===11);
-        d.getElementById('sptCatCore').click();
-        const oSpt=dec(out());
-        A4('sptCatCore emits sptc [all,football,cricket,f1]',!!oSpt&&JSON.stringify(oSpt.sptc)==='["sports-all","sports-football","sports-cricket","sports-f1"]');
-        d.getElementById('sptCatAll').click();
-        /* Sports timezone UI + serialization + hydrate roundtrip */
-        const tzSel=d.getElementById('sptTz'),tzBtn=d.getElementById('sptTzAuto');
-        A4('tab-spt has Display Timezone select + Use Device button',!!tzSel&&!!tzBtn&&tzSel.options.length>=15);
-        tzSel.value='America/New_York';tzSel.dispatchEvent(new w.Event('change'));
-        const oTz=dec(out());
-        A4('selecting America/New_York emits sptz',!!oTz&&oTz.sptz==='America/New_York');
-        tzSel.value='Asia/Dhaka';tzSel.dispatchEvent(new w.Event('change'));
-        const oTzDef=dec(out());
-        A4('selecting Asia/Dhaka omits sptz cleanly',!oTzDef||!('sptz'in oTzDef));
-        const d5=new JSDOM(html,{runScripts:'dangerously',url:'http://127.0.0.1:7000/cfg/'+Buffer.from(JSON.stringify({sptz:'Europe/London'})).toString('base64url')+'/configure',beforeParse(w5){w5.fetch=()=>Promise.resolve({ok:false});}});
-        setTimeout(()=>{try{
-          const C5=d5.window.__cfg,u5=d5.window.document.getElementById('url').value,o5=dec(u5);
-          A4('hydrate sptz Europe/London preserved (not overwritten by device TZ)',C5.st.sptz==='Europe/London'&&d5.window.document.getElementById('sptTz').value==='Europe/London'&&o5&&o5.sptz==='Europe/London');
-          if(errs.length)A4('window-errors: '+errs.join(' | '),false);
-          console.log(bad||b2||b3||b4?('--- ব্যর্থ মোট '+(bad+b2+b3+b4)+' ---'):'--- সব-সবুজ ---');
-          process.exitCode=(bad||b2||b3||b4)?1:0;
-        }catch(e){console.error('FAIL5:',e.stack);process.exitCode=1;}},350);
+        /* Catalogs tab checks: Eporner (18+) present, ClownTV/JioTV+/Sports gone */
+        const catTxt=d.getElementById('tab-cat')?d.getElementById('tab-cat').textContent:'';
+        A4('tab-cat has Eporner (18+) & zero ClownTV/JioTV+/Sports',/Eporner/i.test(catTxt)&&!d.getElementById('tab-ltv')&&!d.getElementById('tab-spt'));
+        d.getElementById('sw-ep').click();
+        const oEp=dec(out());
+        A4('toggling Eporner off emits ep=0',!!oEp&&oEp.ep===0);
+        d.getElementById('sw-ep').click();
+        if(errs.length)A4('window-errors: '+errs.join(' | '),false);
+        console.log(bad||b2||b3||b4?('--- ব্যর্থ মোট '+(bad+b2+b3+b4)+' ---'):'--- সব-সবুজ ---');
+        process.exitCode=(bad||b2||b3||b4)?1:0;
       }catch(e){console.error('FAIL4:',e.stack);process.exitCode=1;}},350);
     }catch(e){console.error('FAIL3:',e.stack);process.exitCode=1;}},350);
   }catch(e){console.error('FAIL2:',e.stack);process.exitCode=1;}},350);

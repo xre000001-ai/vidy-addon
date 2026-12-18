@@ -20,7 +20,7 @@ function safeURL(value,{allowHosts=[],discovery=false}={}){
  let u;try{u=new URL(value);}catch(_){throw new PKError('POLICY_URL','Invalid upstream URL');}
  if(u.protocol!=='https:'||u.username||u.password||u.port&&u.port!=='443'||net.isIP(u.hostname)||u.hostname==='localhost'||u.hostname.endsWith('.local'))throw new PKError('POLICY_URL','Only approved public HTTPS origins are permitted');
  const suffixes=[...MEDIA_SUFFIXES,...allowHosts];
- const allowed=['cinejoy.pk','api2.wing.st','subs2.wing.st'].includes(u.hostname)||suffixes.some(s=>u.hostname===s||u.hostname.endsWith('.'+s))||(discovery&&['raw.githubusercontent.com','api.proxyscrape.com'].includes(u.hostname));
+ const allowed=['cinejoy.pk','api2.wing.st','api.wing.st','api.shegu.st','subs2.wing.st','subs.wing.st','subs.shegu.st'].includes(u.hostname)||suffixes.some(s=>u.hostname===s||u.hostname.endsWith('.'+s))||(discovery&&['raw.githubusercontent.com','api.proxyscrape.com'].includes(u.hostname));
  if(!allowed)throw new PKError('POLICY_HOST','Unapproved upstream host: '+u.hostname);
  return u.href;
 }

@@ -9,13 +9,13 @@ const path = require('path');
 const root = path.resolve(__dirname, '..', '..');
 const src = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
 
-test('521 MANIFEST: trimz-meta ঘোষণা প্লেইন-শাখায় (hasTv ও নন-tv দুই-কেসেই)', () => {
-  assert.ok(src.includes("? ['catalog', { name: 'meta', types: ['tv'], idPrefixes: tvPrefixes }, { name: 'meta', types: ['series'], idPrefixes: ['trimz'] }, 'stream', 'subtitles']"), 'প্লেইন+hasTv');
-  assert.ok(src.includes(": [{ name: 'meta', types: ['series'], idPrefixes: ['trimz'] }, 'stream', 'subtitles'];"), 'প্লেইন+নন-tv');
+test('521 MANIFEST: trimz-meta ঘোষণা প্লেইন ও cfgged দুই-শাখায় (consolidated series meta)', () => {
+  assert.ok(src.includes("if (cfg.trimz !== 0) customSeriesPrefixes.push('trimz');"), 'trimz in customSeriesPrefixes');
+  assert.ok(src.includes("{ name: 'meta', types: ['series'], idPrefixes: customSeriesPrefixes }"), 'consolidated series meta resource');
 });
 
 test('521 MANIFEST: cfgged-নন-tv-শাখায়-ও trimz-meta', () => {
-  assert.ok(src.includes("{ name: 'meta', types: ['series'], idPrefixes: ['trimz'] }, // ★ v1.34.521"), 'cfgged-নন-tv');
+  assert.ok(src.includes("idPrefixes: ['tt', 'tmdb', 'trimz']"), 'cfgged stream includes trimz');
 });
 
 test('521 VER: version-mirror + bake অক্ষত', () => {

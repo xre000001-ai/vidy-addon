@@ -91,5 +91,5 @@ test('515 VER: version/deps/BUILD_ID + hot-lists intact', () => {
   const bi = fs.readFileSync(path.join(root, 'BUILD_ID'), 'utf8');
   assert.ok(/nashville-warmsquare-extensionless-relay/.test(bi), 'BUILD_ID records nashville fix');
   assert.ok(/bake=vidy_px_verified\.json n=229/.test(bi), 'BUILD_ID records pool bake (no-reset)');
-  assert.ok(src.includes("'miami,boise,nashville,munich,chicago,vegas,oakland,portland,reno'"), 'nashville hot-list intact (v514)');
+  assert.ok(src.includes("miami,boise,phoenix,seattle,nashville,austin,chicago,vegas,oakland,portland,reno,munich,berlin,delhi,paris,dallas"), 'nashville & 16-server hot-list intact');
 });

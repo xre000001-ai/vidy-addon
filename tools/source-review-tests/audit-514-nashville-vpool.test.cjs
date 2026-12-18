@@ -8,7 +8,7 @@ const root = path.join(__dirname, '..', '..');
 
 test('514 SRV: nashville in all hot lists, atlanta only in SERVERS family + PRIO', () => {
   const src = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
-  assert.ok(src.includes("'miami,boise,nashville,munich,chicago,vegas,oakland,portland,reno'"), 'SRV_KEEP default: nashville in');
+  assert.ok(src.includes("'miami,boise,phoenix,seattle,nashville,austin,chicago,vegas,oakland,portland,reno,munich,berlin,delhi,paris,dallas'"), 'SRV_KEEP default: all 16 live servers in');
   assert.ok(!src.includes("'miami,boise,atlanta,munich,chicago,vegas,oakland,portland,reno'"), 'SRV_KEEP old default gone');
   assert.ok(src.includes("const GIANT = ['miami', 'boise', 'nashville', 'munich', 'chicago']"), 'GIANT swapped');
   assert.ok(src.includes("const VGIANT = ['miami', 'boise', 'nashville', 'munich', 'chicago']"), 'VGIANT swapped');

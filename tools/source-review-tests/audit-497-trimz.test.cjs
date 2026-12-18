@@ -14,7 +14,7 @@ test('v497-family: trimz module + manifest/catalog/meta/stream wiring', () => {
   assert.ok(src.includes("require('./tools/vidy-runtime/trimz.cjs')"), 'wired');
   assert.ok(src.includes("catalogs.push({ type: 'series', id: 'trimz'"), 'manifest catalog');
   assert.ok(src.includes("idPrefixes: ['tt', 'tmdb', 'trimz']"), 'stream idPrefixes');
-  assert.ok(src.includes("{ name: 'meta', types: ['series'], idPrefixes: ['trimz'] }"), 'meta resource');
+  assert.ok(src.includes('customSeriesPrefixes') && src.includes("customSeriesPrefixes.push('trimz')"), 'meta resource');
   assert.ok(src.includes('TRZ_LIB.catalog('), 'catalog route');
   assert.ok(src.includes('TRZ_LIB.meta('), 'meta route');
   assert.ok(src.includes('TRZ_LIB.streams('), 'stream route');

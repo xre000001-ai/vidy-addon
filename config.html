@@ -351,8 +351,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
       <button class="nv on" data-t="src"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>Sources<span class="bd" id="bdSrc"></span></button>
       <button class="nv" data-t="srv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>Servers<span class="bd" id="bdSrv"></span></button>
       <button class="nv" data-t="tune"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h13M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Tune<span class="bd" id="bdTune"></span></button>
-      <button class="nv" data-t="ltv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="2" y="7" width="20" height="14" rx="2"/><polyline points="17 2 12 7 7 2"/></svg>Live TV<span class="bd" id="bdLtv"></span></button>
-      <button class="nv" data-t="spt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a14.5 14.5 0 0 0 0 18M3 12h18"/></svg>Sports<span class="bd" id="bdSpt"></span></button>
+      <button class="nv" data-t="cat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h6"/></svg>Catalogs<span class="bd" id="bdCat"></span></button>
       <button class="nv" data-t="ins"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3v11m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>Install</button>
     </nav>
     <div class="side-cta" id="sideCta">
@@ -473,129 +472,63 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
       <div class="src-empty" id="tuneEmpty">No sources match your Tune filter. <button class="mini" id="tuneClrSearch" type="button" style="margin-left:8px">Show all</button></div>
     </section>
 
-    <!-- ═══ LIVE TV ═══ -->
-    <section class="panel" id="tab-ltv">
+    <!-- ═══ CATALOGS ═══ -->
+    <section class="panel" id="tab-cat">
       <div class="phdr">
         <div>
-          <div class="ptitle">Live TV</div>
-          <p class="psub">Customize ClownTV (28,000+ channels across 37 categories including 18+) &amp; JioTV+ (India), pick categories or separate Home rows.</p>
+          <div class="ptitle">Catalogs</div>
+          <p class="psub">Toggle standalone Stremio Home / Discover catalogs including Eporner (18+), JAV.guru (18+), HentaiMama (18+), Huangguo Drama &amp; Soapbox.</p>
         </div>
       </div>
 
-      <div class="card" id="ltvCard">
+      <div class="card" id="epCard">
         <div class="src-hd">
           <div class="s-body">
-            <div class="s-name">ClownTV</div>
-            <div class="s-desc">28,000+ live channels across 37 categories (incl. 18+) with search &amp; Phoenix stream cards</div>
+            <div class="s-name">Eporner (18+)</div>
+            <div class="s-desc">Full Eporner catalog with 90+ categories, search, pagination &amp; 4K/1080p/720p HLS/MP4 playback</div>
           </div>
-          <div class="sw on" id="sw-ltv"></div>
-        </div>
-        <div class="ltv-body" id="ltvCatalogBody">
-          <div class="fgroup">
-            <div class="fh"><div class="flab">Catalog Name <em>· shown in Stremio Home / Discover</em></div></div>
-            <input class="ltv-inp" id="ltvName" type="text" maxlength="40" placeholder="ClownTV" autocomplete="off" spellcheck="false">
-          </div>
-          <div id="ltvLayoutHost"></div>
+          <div class="sw on" id="sw-ep"></div>
         </div>
       </div>
 
-      <div class="card" id="ltvCatsCard">
-        <div class="src-hd" style="margin-bottom:8px">
-          <div class="s-body">
-            <div class="s-name">Categories</div>
-            <div class="s-desc">Limit which channel groups appear in ClownTV (All = all 37 categories incl. 18+)</div>
-          </div>
-        </div>
-        <div class="ltv-presets">
-          <button class="mini" id="ltvCatAll">All (37)</button>
-          <button class="mini" id="ltvCatSafe">Family (no 18+)</button>
-          <button class="mini" id="ltvCatBd">BD + Sports</button>
-          <button class="mini" id="ltvCatSa">South Asia</button>
-          <button class="mini" id="ltvCatEn">English + Sports</button>
-        </div>
-        <div id="ltvCatHost"></div>
-      </div>
-
-      <div class="card off" id="jtvCard">
+      <div class="card" id="jgCard">
         <div class="src-hd">
           <div class="s-body">
-            <div class="s-name">JioTV+ (India)</div>
-            <div class="s-desc">2,070+ Indian live channels across 13 categories with search &amp; Phoenix stream cards</div>
+            <div class="s-name">JAV.guru (18+)</div>
+            <div class="s-desc">JAV catalog, 4K/1080p &amp; English Subbed tags, search &amp; multi-server HLS/MP4</div>
           </div>
-          <div class="sw" id="sw-jtv"></div>
-        </div>
-        <div class="ltv-body" id="jtvBody">
-          <div class="fgroup">
-            <div class="fh"><div class="flab">Catalog Name <em>· shown in Stremio Home / Discover</em></div></div>
-            <input class="ltv-inp" id="jtvName" type="text" maxlength="40" placeholder="JioTV+" autocomplete="off" spellcheck="false">
-          </div>
-          <div id="jtvLayoutHost"></div>
+          <div class="sw on" id="sw-jg"></div>
         </div>
       </div>
 
-      <div class="card off" id="jtvCatsCard">
-        <div class="src-hd" style="margin-bottom:8px">
-          <div class="s-body">
-            <div class="s-name">JioTV+ Categories</div>
-            <div class="s-desc">Limit which channel groups appear in JioTV+ (All = all 13 categories)</div>
-          </div>
-        </div>
-        <div class="ltv-presets">
-          <button class="mini" id="jtvCatAll">All (13)</button>
-          <button class="mini" id="jtvCatSn">Sports + News</button>
-          <button class="mini" id="jtvCatEnt">Entertainment + Movies</button>
-          <button class="mini" id="jtvCatReg">Regional + Kids</button>
-        </div>
-        <div id="jtvCatHost"></div>
-      </div>
-    </section>
-
-    <!-- ═══ SPORTS ═══ -->
-    <section class="panel" id="tab-spt">
-      <div class="phdr">
-        <div>
-          <div class="ptitle">Live Sports</div>
-          <p class="psub">Unified sport-based catalogs for Football, Cricket, F1 &amp; Motorsport, Basketball, Tennis, Combat Sports, Hockey, Highlights &amp; 24/7 Channels.</p>
-        </div>
-      </div>
-      <div class="info-note">
-        <strong>Unified Sport Catalogs:</strong> Every match automatically merges all working streams across sources — organized cleanly by sport so you never have to hunt across separate feeds.
-      </div>
-
-      <div class="card" id="sptCard">
+      <div class="card" id="hmmCard">
         <div class="src-hd">
           <div class="s-body">
-            <div class="s-name">Live Sports &amp; Highlights</div>
-            <div class="s-desc">Football, Cricket, F1 &amp; Motorsport, Basketball, Tennis, Combat, Hockey, Highlights &amp; 24/7 Channels</div>
+            <div class="s-name">HentaiMama (18+)</div>
+            <div class="s-desc">Adult anime series catalog with IMDb-enriched metadata, genres, search &amp; 1080p/720p streams</div>
           </div>
-          <div class="sw on" id="sw-spt"></div>
-        </div>
-        <div class="ltv-body" id="sptBody">
-          <div class="fgroup">
-            <div class="fh"><div class="flab">Catalog Prefix <em>· shown in Stremio Home / Discover</em></div></div>
-            <input class="ltv-inp" id="sptName" type="text" maxlength="40" placeholder="Sports" autocomplete="off" spellcheck="false">
-          </div>
-          <div class="fgroup">
-            <div class="fh"><div class="flab">Display Timezone <em>· match kick-off &amp; poster times</em></div><button class="mini" id="sptTzAuto" type="button" style="margin-left:auto;flex-shrink:0">Use Device</button></div>
-            <select class="ltv-inp" id="sptTz"></select>
-          </div>
-          <div id="sptLayoutHost"></div>
+          <div class="sw on" id="sw-hmm"></div>
         </div>
       </div>
 
-      <div class="card" id="sptCatsCard">
-        <div class="src-hd" style="margin-bottom:8px">
+      <div class="card" id="hgCard">
+        <div class="src-hd">
           <div class="s-body">
-            <div class="s-name">Sport Catalogs</div>
-            <div class="s-desc">Choose which sport rows appear in Stremio (All = all 10 unified sport catalogs)</div>
+            <div class="s-name">Huangguo Drama</div>
+            <div class="s-desc">Short dramas (Urban, Harem, Fantasy, Hot Rankings) with 12-language WebVTT subtitles</div>
           </div>
+          <div class="sw on" id="sw-hg"></div>
         </div>
-        <div class="ltv-presets">
-          <button class="mini" id="sptCatAll">All (10)</button>
-          <button class="mini" id="sptCatCore">Core (All + FB + Cricket + F1)</button>
-          <button class="mini" id="sptCatLive">Live Sports Only</button>
+      </div>
+
+      <div class="card" id="trimzCard">
+        <div class="src-hd">
+          <div class="s-body">
+            <div class="s-name">Soapbox</div>
+            <div class="s-desc">Soapbox series catalog with 20-language WebVTT subtitles</div>
+          </div>
+          <div class="sw on" id="sw-trimz"></div>
         </div>
-        <div id="sptCatHost"></div>
       </div>
     </section>
 
@@ -633,17 +566,24 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
   'use strict';
   /* ─────────── catalog ─────────── */
   var RES=[[2160,'4K'],[1080,'1080p'],[720,'720p'],[480,'480p']];
-  /* Active Vidy servers matching server.js SRV_KEEP / SERVERS_ON (9 servers; ★ v1.34.514: Atlanta→Nashville) */
+  /* Active Vidy servers matching server.js SRV_KEEP / SERVERS_ON (16 live servers) */
   var SRVS=[
     ['miami','Miami','Primary · always-on'],
     ['boise','Boise','Primary · up to 4K'],
+    ['phoenix','Phoenix','Primary · English'],
+    ['seattle','Seattle','Primary · English'],
     ['nashville','Nashville','Primary · auto'],
-    ['munich','Munich','1080p (EU)'],
+    ['austin','Austin','English / Multi'],
     ['chicago','Chicago','Original audio'],
     ['vegas','Vegas','Vidara feed'],
     ['oakland','Oakland','Auto-HLS feed'],
     ['portland','Portland','HLS feed'],
-    ['reno','Reno','Auto-HLS feed']
+    ['reno','Reno','Auto-HLS feed'],
+    ['munich','Munich','1080p (EU)'],
+    ['berlin','Berlin','German / Multi'],
+    ['delhi','Delhi','Hindi / Multi'],
+    ['paris','Paris','EU / Multi'],
+    ['dallas','Dallas','US feed']
   ];
 
   /* ─────────── inline SVG country flag badges ─────────── */
@@ -718,78 +658,14 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
   var SUBS=[[1,'On'],[0,'No subs']];
 
   /* ─────────── state (server-contract keys) ─────────── */
-  var LTV_CATS=[
-    ['Bangladesh','Bangladesh'],['India','India'],['Pakistan','Pakistan'],['Sri Lanka','Sri Lanka'],
-    ['Sports & PPV','Sports & PPV'],['24/7','24/7'],
-    ['Movies & Drama','Movies & Drama'],['News','News'],['Kids','Kids'],['Music','Music'],
-    ['United States','United States'],['United Kingdom','United Kingdom'],
-    ['Canada','Canada'],['Australia & NZ','Australia & NZ'],['Latin America','Latin America'],
-    ['Arabic','Arabic'],['Turkey','Turkey'],['Iran & Afghanistan','Iran & Afghanistan'],
-    ['Israel','Israel'],['Africa','Africa'],
-    ['France','France'],['Germany','Germany'],['Spain','Spain'],['Italy','Italy'],['Portugal','Portugal'],
-    ['Netherlands & Belgium','Netherlands & Belgium'],['Nordic','Nordic'],['Albania','Albania'],
-    ['Ex-Yugoslavia','Ex-Yugoslavia'],['Greece','Greece'],['Poland','Poland'],['Romania','Romania'],
-    ['Russia & Ukraine','Russia & Ukraine'],['Europe','Europe'],['Asia & Middle East','Asia & Middle East'],
-    ['Other','Other'],['Adult (18+)','Adult (18+)']
-  ];
-  var JTV_CATS=[
-    ['News','News'],['Sports','Sports'],['Entertainment','Entertainment'],
-    ['Movies','Movies'],['Music','Music'],['Kids','Kids'],
-    ['Devotional','Devotional'],['Infotainment','Infotainment'],['Comedy','Comedy'],
-    ['Lifestyle','Lifestyle'],['Business','Business'],['Educational','Educational'],
-    ['Regional','Regional']
-  ];
-  var SPT_CATS=[
-    ['sports-all','All Sports'],['sports-football','Football'],
-    ['sports-cricket','Cricket'],['sports-f1','F1 & Motorsport'],
-    ['sports-basketball','Basketball'],['sports-tennis','Tennis'],
-    ['sports-combat','Combat Sports'],['sports-hockey','Hockey'],
-    ['sports-highlights','Highlights'],['sports-channels','24/7 Channels']
-  ];
-  var LTV_LAYOUT=[[0,'Single catalog'],[1,'Separate Home rows per category']];
-  var SPT_LAYOUT=[[0,'Unified sport rows (Football, Cricket, F1, ...)'],[2,'Single combined catalog (Sports · All)']];
-  var SPT_TZS=[
-    ['Asia/Dhaka','Bangladesh — Dhaka (BDT, UTC+6)'],
-    ['Asia/Kolkata','India — Kolkata (IST, UTC+5:30)'],
-    ['Asia/Karachi','Pakistan — Karachi (PKT, UTC+5)'],
-    ['Asia/Dubai','UAE — Dubai (GST, UTC+4)'],
-    ['Asia/Riyadh','Saudi Arabia — Riyadh (AST, UTC+3)'],
-    ['Asia/Singapore','Singapore / Malaysia (SGT, UTC+8)'],
-    ['Asia/Tokyo','Japan — Tokyo (JST, UTC+9)'],
-    ['Australia/Sydney','Australia — Sydney (AEST/AEDT)'],
-    ['Europe/London','UK — London (GMT/BST)'],
-    ['Europe/Paris','Central Europe — Paris / Berlin (CET/CEST)'],
-    ['America/New_York','US Eastern — New York (EST/EDT)'],
-    ['America/Chicago','US Central — Chicago (CST/CDT)'],
-    ['America/Denver','US Mountain — Denver (MST/MDT)'],
-    ['America/Los_Angeles','US Pacific — Los Angeles (PST/PDT)'],
-    ['UTC','UTC (Coordinated Universal Time)']
-  ];
-  function normSptTz(tz){
-    var raw=String(tz||'').trim().slice(0,64);
-    if(!raw||/[\s<>]/.test(raw))return '';
-    if(raw==='Asia/Dacca')raw='Asia/Dhaka';
-    else if(raw==='Asia/Calcutta')raw='Asia/Kolkata';
-    try{new Intl.DateTimeFormat('en-US',{timeZone:raw}).format(new Date(0));return raw;}catch(e){return '';}
-  }
-  var LTV_CLEAN=[[0,'Keep region prefixes'],[1,'Clean names (hide prefixes)']];
-  var JTV_CLEAN=[[0,'Keep channel tags'],[1,'Clean names (hide tags)']];
-  function sortBySerial(list,SET){
-    var s=new Set(list||[]);
-    return SET.map(function(x){return x[0];}).filter(function(k){return s.has(k);});
-  }
-
-  var st={v:1,q:[],sub:1,srv:SRVS.map(function(x){return x[0];}),nx:1,nxq:[],nxl:[],rt:1,rtl:[],rtq:[],tw:1,twq:[],twl:[],mm:1,mmr:0,mmq:[],mml:[],m4u:1,m4ur:0,m4uq:[],m4ul:[],sky:1,skyr:0,hm:1,hmr:0,skyq:[],hmq:[],skyl:[],hml:[],hd:1,hdr:0,hdq:[],hdl:[],vl:1,vlq:[],vll:[],bb7:1,bb7q:[],bb7l:[],az:1,azq:[],azl:[],mlb:1,mlbr:0,mls:1,mlsr:0,dt:1,dtq:[],dtl:[],ltv:1,ltvc:[],ltvn:'',ltvcl:0,ltvs:0,jtv:0,jtvc:[],jtvn:'',jtvcl:0,jtvs:0,spt:1,sptc:[],sptn:'',spts:0,sptz:'',rtsrv:[]};
+  var CAT_KEYS=[['ep','Eporner (18+)'],['jg','JAV.guru (18+)'],['hmm','HentaiMama (18+)'],['hg','Huangguo Drama'],['trimz','Soapbox']];
+  var st={v:1,q:[],sub:1,srv:SRVS.map(function(x){return x[0];}),nx:1,nxq:[],nxl:[],rt:1,rtl:[],rtq:[],tw:1,twq:[],twl:[],mm:1,mmr:0,mmq:[],mml:[],m4u:1,m4ur:0,m4uq:[],m4ul:[],sky:1,skyr:0,hm:1,hmr:0,skyq:[],hmq:[],skyl:[],hml:[],hd:1,hdr:0,hdq:[],hdl:[],vl:1,vlq:[],vll:[],bb7:1,bb7q:[],bb7l:[],az:1,azq:[],azl:[],mlb:1,mlbr:0,mls:1,mlsr:0,dt:1,dtq:[],dtl:[],ep:1,jg:1,hmm:1,hg:1,trimz:1,rtsrv:[]};
   st.cj=1;st.cjq=[];st.cjsrv=[];
   var CJSRV=[['light','Light','Adaptive HLS · direct CDN'],['nebula','Nebula','Adaptive HLS · direct CDN'],['sirius','Sirius','Adaptive HLS · direct CDN'],['polaris','Polaris','HLS · direct CDN']];
 
-  /* Remote nexa addon sources: [key, name, searchTags, category, hasTune, legacyKey?]
-   * Each entry gets its own card, switch, and Tune filters (Resolutions + Audio languages),
-   * and maps directly to a dedicated filter function on the server (NEXA_REMOTE_SOURCES).
-   * To add another source X from the separate nexa addon later, append its row here and in server.js. */
   var NEXA_SRCS=[
     ['p4u','Play4u','play4u hls movies series multi audio','ms',1,'nex'],
-    ['ps','PikaShow','pikashow manoda bollywood hollywood series hls mp4 multi audio','ms',1,'nm'],
+    ['vd','VidRift','vidrift bigbang atlas orion vela titan evion vexon anime dub movies series','ms',1],
     ['vn','VidNest','vidnest hls mp4 movies series multi audio','ms',1],
     ['ap','Ani.Pm','anipm ani.pm anime hls settlar beta megaplay multi audio','an',1],
     ['ra','Re:ANIME','reanime anime hls mkv flixcloud dual audio','an',1],
@@ -807,7 +683,10 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
   var LEXA_SRCS=[
     ['cn','Cno','cno hls 4k 2160p subtitles lumenbox','ms',1],
     ['vg','VegaMovies','vegamovies hicine ddl mkv 4k multi audio fsl pixeldrain','ddl',1],
-    ['fl','Fli','fli flicx hls 4k 2160p movies series','ms',1]
+    ['fl','Fli','fli flicx hls 4k 2160p movies series','ms',1],
+    ['bk','BikiniFlix','bikiniflix hls 4k 1080p multi audio subtitles','ms',1],
+    ['mh','MoviesHunt','movieshunt ddl mkv 4k 1080p fslv2 pixeldrain workers','ddl',1],
+    ['md','MoviesDrive','moviesdrive ddl mkv 4k 1080p fsl pixeldrain workers','ddl',1]
   ];
   LEXA_SRCS.forEach(function(rs){ st[rs[0]]=1; st[rs[0]+'q']=[]; st[rs[0]+'l']=[]; });
 
@@ -849,7 +728,6 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
   function toast(m){var t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(function(){t.classList.remove('on');},1400);}
 
   /* ─────────── hydrate from /cfg/<blob>/ ─────────── */
-  var hasSavedSptz=false;
   (function hydrate(){
     var m=(location.pathname||'').match(/\/cfg\/([A-Za-z0-9_-]+)\//);
     if(!m)return;
@@ -936,21 +814,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
         if(rl)st[rk+'l']=strL(rl,LK);
       });
       if(o.cj===0)st.cj=0;
-      if(o.ltv===0)st.ltv=0; else if(o.ltv===1)st.ltv=1;
-      if(o.ltvc)st.ltvc=sortBySerial(strL(o.ltvc,LTV_CATS.map(function(x){return x[0];})),LTV_CATS);
-      if(typeof o.ltvn==='string')st.ltvn=o.ltvn.replace(/[\r\n<>]+/g,' ').trim().slice(0,40);
-      if(o.ltvcl===1||o.ltvcl==='1')st.ltvcl=1;
-      if(o.ltvs===1||o.ltvs==='1')st.ltvs=1;
-      if(o.jtv===1||o.jtv==='1')st.jtv=1;
-      if(o.jtvc)st.jtvc=sortBySerial(strL(o.jtvc,JTV_CATS.map(function(x){return x[0];})),JTV_CATS);
-      if(typeof o.jtvn==='string')st.jtvn=o.jtvn.replace(/[\r\n<>]+/g,' ').trim().slice(0,40);
-      if(o.jtvcl===1||o.jtvcl==='1')st.jtvcl=1;
-      if(o.jtvs===1||o.jtvs==='1')st.jtvs=1;
-      if(o.spt===0||o.spt==='0')st.spt=0; else if(o.spt===1||o.spt==='1')st.spt=1;
-      if(o.sptc)st.sptc=sortBySerial(strL(o.sptc,SPT_CATS.map(function(x){return x[0];})),SPT_CATS);
-      if(typeof o.sptn==='string')st.sptn=o.sptn.replace(/[\r\n<>]+/g,' ').trim().slice(0,40);
-      if(o.spts===2||o.spts==='2')st.spts=2; else if(o.spts===1||o.spts==='1')st.spts=0;
-      if(typeof o.sptz==='string'){var stz=normSptTz(o.sptz);if(stz){st.sptz=stz==='Asia/Dhaka'?'':stz;hasSavedSptz=true;}}
+      CAT_KEYS.forEach(function(ck){var k2=ck[0];if(o[k2]===0||o[k2]==='0'||o[k2]===false)st[k2]=0;});
       if(o.cjq)st.cjq=numL(o.cjq,[2160,1080,720,480]);
       if(Array.isArray(o.cjsrv))st.cjsrv=strL(o.cjsrv.map(function(x){return String(x).toLowerCase();}),CJSRV.map(function(x){return x[0];})).filter(function(x,i,a){return a.indexOf(x)===i;});
       if([0,480,720,1080,2160].indexOf(o.mlsr)>=0)st.mlsr=o.mlsr;
@@ -1066,27 +930,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     });
     if(st.cj===0)c.cj=0;
     else{if(st.cjq.length)c.cjq=st.cjq.slice().sort(function(a,b){return b-a;});if(st.cjsrv.length)c.cjsrv=st.cjsrv.slice();}
-    if(st.ltv===0)c.ltv=0;
-    else{
-      if(st.ltvc.length&&st.ltvc.length<LTV_CATS.length)c.ltvc=sortBySerial(st.ltvc,LTV_CATS);
-      if(st.ltvn&&st.ltvn!=='ClownTV'&&st.ltvn!=='Live TV')c.ltvn=st.ltvn;
-      if(st.ltvcl===1)c.ltvcl=1;
-      if(st.ltvs===1)c.ltvs=1;
-    }
-    if(st.jtv===1){
-      c.jtv=1;
-      if(st.jtvc.length&&st.jtvc.length<JTV_CATS.length)c.jtvc=sortBySerial(st.jtvc,JTV_CATS);
-      if(st.jtvn&&st.jtvn!=='JioTV+')c.jtvn=st.jtvn;
-      if(st.jtvcl===1)c.jtvcl=1;
-      if(st.jtvs===1)c.jtvs=1;
-    }
-    if(st.spt===0)c.spt=0;
-    else{
-      if(st.sptc.length&&st.sptc.length<SPT_CATS.length)c.sptc=sortBySerial(st.sptc,SPT_CATS);
-      if(st.sptn&&st.sptn!=='Sports'&&st.sptn!=='Sports Live & Highlights')c.sptn=st.sptn;
-      if(st.spts===2)c.spts=2;
-      if(st.sptz&&st.sptz!=='Asia/Dhaka')c.sptz=st.sptz;
-    }
+    CAT_KEYS.forEach(function(ck){if(st[ck[0]]===0)c[ck[0]]=0;});
     var hasCfg=Object.keys(c).length>0;
     var u=base()+(hasCfg?'/cfg/'+b64u(c):'')+'/manifest.json';
     var stremioHref='stremio://'+u.replace(/^https?:\/\//,'');
@@ -1106,7 +950,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
   }
 
   /* ─────────── tabs ─────────── */
-  var tabs=['src','srv','tune','ltv','spt','ins'];
+  var tabs=['src','srv','tune','cat','ins'];
   function go(t){
     tabs.forEach(function(x){
       var p=$('tab-'+x);if(p)p.classList.toggle('on',x===t);
@@ -1465,121 +1309,19 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     };
   })();
 
-  function syncLtv(forceInputs){
-    var on=st.ltv===1;
-    if($('sw-ltv'))$('sw-ltv').classList.toggle('on',on);
-    ['ltvCard','ltvCatsCard'].forEach(function(id){var e=$(id);if(e)e.classList.toggle('off',!on);});
-    var ne=$('ltvName');if(ne&&(forceInputs||document.activeElement!==ne))ne.value=st.ltvn||'';
-    var jon=st.jtv===1;
-    if($('sw-jtv'))$('sw-jtv').classList.toggle('on',jon);
-    ['jtvCard','jtvCatsCard'].forEach(function(id){var e=$(id);if(e)e.classList.toggle('off',!jon);});
-    var jne=$('jtvName');if(jne&&(forceInputs||document.activeElement!==jne))jne.value=st.jtvn||'';
-    var son=st.spt===1;
-    if($('sw-spt'))$('sw-spt').classList.toggle('on',son);
-    ['sptCard','sptCatsCard'].forEach(function(id){var e=$(id);if(e)e.classList.toggle('off',!son);});
-    var sne=$('sptName');if(sne&&(forceInputs||document.activeElement!==sne))sne.value=st.sptn||'';
-    syncSptTzSelect();
+  function syncCats(){
+    CAT_KEYS.forEach(function(ck){
+      var k2=ck[0], on=st[k2]===1;
+      if($('sw-'+k2))$('sw-'+k2).classList.toggle('on',on);
+      if($(k2+'Card'))$(k2+'Card').classList.toggle('off',!on);
+    });
   }
-  function syncSptTzSelect(){
-    var sel=$('sptTz');if(!sel)return;
-    var cur=normSptTz(st.sptz)||'Asia/Dhaka';
-    var hasCur=false;
-    if(!sel.options.length){
-      SPT_TZS.forEach(function(item){
-        var op=document.createElement('option');op.value=item[0];op.textContent=item[1];sel.appendChild(op);
-      });
-    }
-    for(var i=0;i<sel.options.length;i++){if(sel.options[i].value===cur){hasCur=true;break;}}
-    if(!hasCur){var cop=document.createElement('option');cop.value=cur;cop.textContent=cur;sel.appendChild(cop);}
-    sel.value=cur;
-  }
-  function useDeviceSptTz(showToast,skipRebuild){
-    var d='';
-    try{d=normSptTz(Intl.DateTimeFormat().resolvedOptions().timeZone);}catch(e){}
-    if(!d)d='Asia/Dhaka';
-    st.sptz=(d==='Asia/Dhaka')?'':d;
-    syncSptTzSelect();
-    if(!skipRebuild)rebuild();
-    if(showToast)toast('Timezone: '+d);
-  }
-  (function buildLiveTv(){
-    if($('sw-ltv'))$('sw-ltv').onclick=function(){
-      st.ltv=st.ltv?0:1;
-      syncLtv();
-      rebuild();
-    };
-    if($('sw-jtv'))$('sw-jtv').onclick=function(){
-      st.jtv=st.jtv?0:1;
-      syncLtv();
-      rebuild();
-    };
-    if($('sw-spt'))$('sw-spt').onclick=function(){
-      st.spt=st.spt?0:1;
-      syncLtv();
-      rebuild();
-    };
-    if($('ltvLayoutHost')){
-      singleInto($('ltvLayoutHost'),'Catalog Layout','ltvs',LTV_LAYOUT,rebuild);
-      singleInto($('ltvLayoutHost'),'Channel Naming','ltvcl',LTV_CLEAN,rebuild);
-    }
-    if($('ltvCatHost'))chipsInto($('ltvCatHost'),'Channel Categories',st.ltvc,LTV_CATS,rebuild,'empty = all 37 categories');
-    function setCatPreset(cats){
-      st.ltvc.length=0;
-      cats.forEach(function(x){if(st.ltvc.indexOf(x)<0)st.ltvc.push(x);});
-      chipDraws.forEach(function(f){try{f();}catch(e){}});
-      rebuild();
-    }
-    if($('ltvCatAll'))$('ltvCatAll').onclick=function(){setCatPreset([]);};
-    if($('ltvCatSafe'))$('ltvCatSafe').onclick=function(){setCatPreset(LTV_CATS.map(function(x){return x[0];}).filter(function(c){return c!=='Adult (18+)';}));};
-    if($('ltvCatBd'))$('ltvCatBd').onclick=function(){setCatPreset(['Bangladesh','Sports & PPV','News','24/7']);};
-    if($('ltvCatSa'))$('ltvCatSa').onclick=function(){setCatPreset(['Bangladesh','India','Pakistan','Sri Lanka','Sports & PPV','Movies & Drama','News','Music']);};
-    if($('ltvCatEn'))$('ltvCatEn').onclick=function(){setCatPreset(['United States','United Kingdom','Canada','Australia & NZ','Sports & PPV','Movies & Drama','News']);};
-    if($('ltvName'))$('ltvName').addEventListener('input',function(){
-      st.ltvn=String(this.value||'').replace(/[\r\n<>]+/g,' ').trim().slice(0,40);
-      rebuild();
+  (function buildCatalogs(){
+    CAT_KEYS.forEach(function(ck){
+      var k2=ck[0];
+      if($('sw-'+k2))$('sw-'+k2).onclick=function(){st[k2]=st[k2]?0:1;syncCats();rebuild();};
     });
-    if($('jtvLayoutHost')){
-      singleInto($('jtvLayoutHost'),'Catalog Layout','jtvs',LTV_LAYOUT,rebuild);
-      singleInto($('jtvLayoutHost'),'Channel Naming','jtvcl',JTV_CLEAN,rebuild);
-    }
-    if($('jtvCatHost'))chipsInto($('jtvCatHost'),'Channel Categories',st.jtvc,JTV_CATS,rebuild,'empty = all 13 categories');
-    function setJtvCatPreset(cats){
-      st.jtvc.length=0;
-      cats.forEach(function(x){if(st.jtvc.indexOf(x)<0)st.jtvc.push(x);});
-      chipDraws.forEach(function(f){try{f();}catch(e){}});
-      rebuild();
-    }
-    if($('jtvCatAll'))$('jtvCatAll').onclick=function(){setJtvCatPreset([]);};
-    if($('jtvCatSn'))$('jtvCatSn').onclick=function(){setJtvCatPreset(['Sports','News','Business']);};
-    if($('jtvCatEnt'))$('jtvCatEnt').onclick=function(){setJtvCatPreset(['Entertainment','Movies','Comedy','Music']);};
-    if($('jtvCatReg'))$('jtvCatReg').onclick=function(){setJtvCatPreset(['Regional','Kids','Infotainment','Devotional']);};
-    if($('jtvName'))$('jtvName').addEventListener('input',function(){
-      st.jtvn=String(this.value||'').replace(/[\r\n<>]+/g,' ').trim().slice(0,40);
-      rebuild();
-    });
-    if($('sptLayoutHost'))singleInto($('sptLayoutHost'),'Catalog Layout','spts',SPT_LAYOUT,rebuild);
-    if($('sptCatHost'))chipsInto($('sptCatHost'),'Sport Catalogs',st.sptc,SPT_CATS,rebuild,'empty = all 10 sport catalogs');
-    function setSptPreset(cats){
-      st.sptc.length=0;
-      cats.forEach(function(x){if(st.sptc.indexOf(x)<0)st.sptc.push(x);});
-      chipDraws.forEach(function(f){try{f();}catch(e){}});
-      rebuild();
-    }
-    if($('sptCatAll'))$('sptCatAll').onclick=function(){setSptPreset([]);};
-    if($('sptCatCore'))$('sptCatCore').onclick=function(){setSptPreset(['sports-all','sports-football','sports-cricket','sports-f1']);};
-    if($('sptCatLive'))$('sptCatLive').onclick=function(){setSptPreset(['sports-all','sports-football','sports-cricket','sports-f1','sports-basketball','sports-tennis','sports-combat','sports-hockey']);};
-    if($('sptName'))$('sptName').addEventListener('input',function(){
-      st.sptn=String(this.value||'').replace(/[\r\n<>]+/g,' ').trim().slice(0,40);
-      rebuild();
-    });
-    if($('sptTz'))$('sptTz').addEventListener('change',function(){
-      var v=normSptTz(this.value);
-      st.sptz=(v&&v!=='Asia/Dhaka')?v:'';
-      rebuild();
-    });
-    if($('sptTzAuto'))$('sptTzAuto').onclick=function(){useDeviceSptTz(true);};
-    if(!hasSavedSptz)useDeviceSptTz(false,true);
-    syncLtv();
+    syncCats();
   })();
 
   /* ─────────── counts + summary ─────────── */
@@ -1632,19 +1374,13 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
       var arr=c.classList.contains('open')?'\u25b4':'\u25be';
       fb.textContent=(n>0?('Filters ('+n+') '):'Filters ')+arr;
     });
-    if($('bdLtv')){
-      $('bdLtv').textContent=(st.ltv===0&&st.jtv===0)?'off':(st.ltv===0?'JioTV+':(st.ltvc.length?st.ltvc.length+'/'+LTV_CATS.length:(st.ltvn||st.ltvs||st.ltvcl?'custom':LTV_CATS.length+'/'+LTV_CATS.length)));
-    }
-    if($('bdSpt')){
-      $('bdSpt').textContent=st.spt===0?'off':(st.spts===2?'1/1':(st.sptc.length?st.sptc.length+'/'+SPT_CATS.length:((st.sptn||st.sptz)?'custom':SPT_CATS.length+'/'+SPT_CATS.length)));
-    }
+    var catOn=CAT_KEYS.filter(function(ck){return st[ck[0]]===1;}).length;
+    if($('bdCat'))$('bdCat').textContent=catOn+'/'+CAT_KEYS.length;
     if($('sideStat')){
-      var parts=[on+'/'+SRC.length+' sources'];
-      if(st.ltv||st.jtv)parts.push('Live TV');
-      if(st.spt)parts.push('Sports');
+      var parts=[on+'/'+SRC.length+' sources',catOn+'/'+CAT_KEYS.length+' catalogs'];
       $('sideStat').innerHTML='<strong>'+(hasCfg?(cfgCount+' custom'):'Default setup')+'</strong> · '+parts.join(' · ');
     }
-    syncLtv();
+    syncCats();
   }
   function summary(){
     var s=$('summ');s.innerHTML='';
@@ -1670,24 +1406,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     if(st.cj===1&&st.cjsrv.length)s.appendChild(el('div','chip','CineJoy '+(4-st.cjsrv.length)+' of 4 servers'));
     if(st.v===1){if(st.sub===0)s.appendChild(el('div','chip','no subs')); if(st.srv.length&&st.srv.length!==SRVS.length)s.appendChild(el('div','chip',st.srv.length+' servers'));}
     if(st.rt===1&&st.rtsrv.length)s.appendChild(el('div','chip','RareToons '+(st.rtsrv.length>=2?'— no server':(st.rtsrv.indexOf('mq')>=0?'Pixeldrain only':'MQ only'))));
-    if(st.ltv===1){
-      s.appendChild(el('div','chip on',st.ltvn||'ClownTV'));
-      if(st.ltvc.length&&st.ltvc.length<LTV_CATS.length)s.appendChild(el('div','chip','ClownTV '+st.ltvc.length+' cats'));
-      if(st.ltvs===1)s.appendChild(el('div','chip','ClownTV Home rows'));
-      if(st.ltvcl===1)s.appendChild(el('div','chip','ClownTV clean names'));
-    }
-    if(st.jtv===1){
-      s.appendChild(el('div','chip on',st.jtvn||'JioTV+'));
-      if(st.jtvc.length&&st.jtvc.length<JTV_CATS.length)s.appendChild(el('div','chip','JioTV+ '+st.jtvc.length+' cats'));
-      if(st.jtvs===1)s.appendChild(el('div','chip','JioTV+ Home rows'));
-      if(st.jtvcl===1)s.appendChild(el('div','chip','JioTV+ clean names'));
-    }
-    if(st.spt===1){
-      s.appendChild(el('div','chip on',st.sptn||'Sports'));
-      if(st.sptz)s.appendChild(el('div','chip','TZ · '+st.sptz));
-      if(st.spts===2)s.appendChild(el('div','chip','Single Sports row'));
-      else if(st.sptc.length&&st.sptc.length<SPT_CATS.length)s.appendChild(el('div','chip','Sports '+st.sptc.length+' catalogs'));
-    }
+    CAT_KEYS.forEach(function(ck){if(st[ck[0]]===1)s.appendChild(el('div','chip on',ck[1]));});
   }
 
   /* ─────────── install actions ─────────── */
@@ -1696,18 +1415,17 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     Object.keys(st).forEach(function(k){if(Array.isArray(st[k]))st[k].length=0;});
     st.v=1;st.sub=1;st.srv=SRVS.map(function(x){return x[0];});
     SRC.forEach(function(x){st[x[0]]=1;});
-    st.ltv=1;st.ltvn='';st.ltvcl=0;st.ltvs=0;st.jtv=0;st.jtvn='';st.jtvcl=0;st.jtvs=0;st.spt=1;st.sptn='';st.spts=0;st.sptz='';
+    CAT_KEYS.forEach(function(ck){st[ck[0]]=1;});
     st.mmr=0;st.m4ur=0;st.skyr=0;st.hmr=0;st.hdr=0;st.mlbr=0;st.mlsr=0;
     resetSrcFilter();
     if($('tuneClrSearch'))$('tuneClrSearch').click();
-    useDeviceSptTz(false,true);
     syncAll(true);rebuild();toast('Reset');
   };
   function syncAll(collapse){
     SRC.map(function(x){return [x[0],'card-'+x[0]];}).forEach(function(p){
       var sw=$('sw-'+p[0]), cd=$(p[1]); if(sw)sw.classList.toggle('on',!!st[p[0]]); if(cd)cd.classList.toggle('off',!st[p[0]]);
     });
-    syncLtv(true);
+    syncCats();
     drawSrv();
     chipDraws.forEach(function(f){try{f();}catch(e){}});
     [].forEach.call(document.querySelectorAll('#tab-tune .card'),function(c){

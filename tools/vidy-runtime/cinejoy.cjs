@@ -226,8 +226,8 @@ class CineJoy {
         const availCount = this.engine.pool.ready(server, { includeBusy: true }).filter(n => !tried.has(n.id)).length;
         const hasAnotherBackup = attempts === 2 && maxAttempts === 3 && availCount >= 2;
         const attemptBudget = attempts === 1 ? Math.min(firstBudget, remaining) : (hasAnotherBackup ? Math.min(secondBudget, remaining) : Math.min(30000, remaining));
-        const maxLanes = (windowMs >= 4000 && availCount >= 2) ? 2 : 1;
-        const result = await this.engine.resolve(server, sample, { signal, budgetMs: attemptBudget, hedgeDelayMs: 380, maxLanes, excludeProxyIds: [...tried] });
+        const maxLanes = (windowMs >= 3500 && availCount >= 3) ? 3 : ((windowMs >= 2500 && availCount >= 2) ? 2 : 1);
+        const result = await this.engine.resolve(server, sample, { signal, budgetMs: attemptBudget, hedgeDelayMs: 260, maxLanes, excludeProxyIds: [...tried] });
         if (attempts > 1 || result.lane > 0) this.engine.pool.metrics.failovers++;
         return result;
       } catch (e) {

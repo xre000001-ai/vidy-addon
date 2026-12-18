@@ -28,9 +28,9 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.528';   // = v1.34.526 + <=11.1s hard 504 guard + vyReady 120+ stability + VidRock/Cyneva + HentaiMama + Soapbox 20-lang subtitles
-if (!process.env.VYTARGET) process.env.VYTARGET = '240';
-if (!process.env.VYTGT_FRESH) process.env.VYTGT_FRESH = '240';
+const VERSION = '1.34.529';   // = v1.34.528 + 16-server Vidy multi-node + VidRift + Eporner + BikiniFlix/MoviesHunt/MoviesDrive + CineJoy/MLBD/M4U/HDHub4u/MLSBD fixes
+if (!process.env.VYTARGET) process.env.VYTARGET = '300';
+if (!process.env.VYTGT_FRESH) process.env.VYTGT_FRESH = '300';
 if (!process.env.VYREADYAGE) process.env.VYREADYAGE = '3600000';
 if (!process.env.VYSTALE) process.env.VYSTALE = '3600000';
 if (!process.env.VYBOOTGRACE) process.env.VYBOOTGRACE = '3600000';
@@ -49,14 +49,15 @@ if (!process.env.MLBDB) process.env.MLBDB = '10800';
 if (!process.env.OTTWS) process.env.OTTWS = '10500';
 if (!process.env.CINEJOY_LIMIT) process.env.CINEJOY_LIMIT = '240';
 if (!process.env.PXVTO) process.env.PXVTO = '4300';
-if (!process.env.VYHEDGE) process.env.VYHEDGE = '380';
-if (!process.env.VYHEDGE3) process.env.VYHEDGE3 = '850';
-if (!process.env.VYHEDGE4) process.env.VYHEDGE4 = '1350';
-if (!process.env.VRETRY_DELAY) process.env.VRETRY_DELAY = '1850';
-if (!process.env.REMOTE_TMO_MS) process.env.REMOTE_TMO_MS = '10400';
+if (!process.env.VYHEDGE) process.env.VYHEDGE = '320';
+if (!process.env.VYHEDGE3) process.env.VYHEDGE3 = '750';
+if (!process.env.VYHEDGE4) process.env.VYHEDGE4 = '1300';
+if (!process.env.VRETRY_DELAY) process.env.VRETRY_DELAY = '1450';
+if (!process.env.REMOTE_TMO_MS) process.env.REMOTE_TMO_MS = '9600';
 if (!process.env.NEXA_ADDON_TMO) process.env.NEXA_ADDON_TMO = '10500';
 if (!process.env.TEXA_ADDON_TMO) process.env.TEXA_ADDON_TMO = '10500';
 if (!process.env.LEXA_ADDON_TMO) process.env.LEXA_ADDON_TMO = '10500';
+if (!process.env.LIVETV_ADDON_TMO) process.env.LIVETV_ADDON_TMO = '10500';
 if (!process.env.VSPTSTTL) process.env.VSPTSTTL = '90000';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
@@ -10335,6 +10336,7 @@ async function azStreams(tmdbId, type, s, e, azq, origin) { // সার্চ�
 //         (টাইটেল-পাথ, `/file/<token>`) ৬ঘণ্টা/২০মিনিট ক্যাশ — লিংক নয়।
 //     (৪) টাইটেল-মিল কড়া (নাম + বছর), না-মিললে **সৎ-শূন্য** — ভুল-টাইটেল কার্ড নয়।
 const MLBD_SEEDS = ['https://movielinkbd.com/', 'https://movielinkbd.fun/', 'https://movielinkbd.de/', 'https://movielinkbd.at/', 'https://movielinkbd.app/', 'https://movielinkbd.cc/', 'https://movielinkbd.tv/'];
+const MLBD_CONFIG_URL = 'https://cdn.eclipsia.dpdns.org/config.json';
 // ★ v1.27.13 (ইউজার: "default babei movielinksbd on thakbe"): এখন **ডিফল্ট চালু** — বন্ধ করতে
 //   কনফিগ-পেজের টগল (`mlb:0`) বা সার্ভার-env `MLBD=0`।
 const mlbdOn = cfg => (process.env.MLBD !== '0') && !(cfg && cfg.mlb === 0);
@@ -10556,7 +10558,17 @@ async function mlbdMirrorOnce(force) {
     if (!weakSeed) weakSeed = seed.replace(/\/$/, '');
     throw Error('seed-weak');
   };
-  const found = await Promise.any(MLBD_SEEDS.map(probeSeed)).catch(() => null);
+  const probeConfig = async () => {
+    const r = await fetch(MLBD_CONFIG_URL, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(2200) }).catch(() => null);
+    if (!r || !r.ok) throw Error('cfg-fail');
+    const j = await r.json().catch(() => null);
+    const cfgBase = String((j && j.movielinkbd && j.movielinkbd.base_url) || '').trim().replace(/\/+$/, '');
+    if (!/^https:\/\/[a-z0-9.-]+/i.test(cfgBase)) throw Error('cfg-empty');
+    const t = await mlbdGet(cfgBase + '/', { ms: 3200, body: false, fastSeed: true }).catch(() => null);
+    if (!t || t.st !== 200) throw Error('cfg-dead');
+    return { base: require('./tools/mlbd-index/proxy_validation.cjs').canonicalMirror(t.url || cfgBase, cfgBase), weak: false };
+  };
+  const found = await Promise.any([probeConfig(), ...MLBD_SEEDS.map(probeSeed)]).catch(() => null);
   if (found && found.base) {
     MLBD_BASE = found.base; MLBD_BASE_TS = Date.now(); MLBD_BASE_WEAK = !!found.weak;
     if (DBG) console.error('[mlbd] base=' + MLBD_BASE);
@@ -11067,9 +11079,10 @@ async function mlbdStreams(name, year, type, s, e, cap) {
       //   ⇒ টাইটেলটা mlb-তে হারিয়ে যায়। এখন ASCII-ভাঁজ করা নামটিও একটি কোয়েরি (ভিন্ন হলে), আর
       //   `mlbdNorm`-ও ভাঁজ করে ⇒ 'Léon' → 'leon' দুই দিকেই মেলে।
       const _fold = String(name || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+      const _kw = _fold.replace(/[&:,\-–—]+/g, ' ').split(/\s+/).filter(w => w.length >= 4 && !/^(?:the|and|with|from|into|that|this)$/i.test(w))[0] || '';
       const qs = type === 'series'
-        ? [name, name + ' S' + S2].concat(_fold && _fold !== name ? [_fold] : [])
-        : [name, name + (year ? ' ' + year : '')].concat(_fold && _fold !== name ? [_fold + (year ? ' ' + year : '')] : []);
+        ? [name, name + ' S' + S2].concat(_fold && _fold !== name ? [_fold] : []).concat(_kw && _kw.toLowerCase() !== name.toLowerCase() ? [_kw] : [])
+        : [name, name + (year ? ' ' + year : '')].concat(_fold && _fold !== name ? [_fold + (year ? ' ' + year : '')] : []).concat(_kw && _kw.toLowerCase() !== name.toLowerCase() ? [_kw] : []);
       // ★★ v1.34.277 (মাপা: `search 17 qs=2 @4032ms` → `suggest-fallback rows=0` → `picks=0` ⇒ ০ কার্ড):
       //   ফলব্যাক-সার্চটা মূল-সার্চের **পরে** শুরু হত ⇒ ব্যর্থ পথে ৪সে + ৪সে = ৮সে, তারপর হপের
       //   জন্য সময়ই থাকত না। এখন দুটোই একসাথে ছোটে; মূল-সার্চ ব্যর্থ হলে ফলাফল প্রস্তুত থাকে।
@@ -11233,12 +11246,12 @@ async function hdResolveBase() {
   if (HD_BASE_AT && Date.now() - HD_BASE_AT < 3600e3) return HD_BASE;
   if (HD_BASE_P) return HD_BASE_P;
   HD_BASE_P = (async () => {
-    const eps = ['https://dns.pingora.fyi/v2/host', 'https://h4.suncdn.org/host/', 'https://points.topapii.com/host/'];
+    const eps = ['https://dns.pingora.fyi/v2/host', 'https://h4.suncdn.org/host/', 'https://points.topapii.com/host/', 'https://cdn.eclipsia.dpdns.org/config.json'];
     try {
       const winner = await Promise.any(eps.map(u => fetch(u, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(2200) })
         .then(r => r.json())
         .then(j => {
-          let cand = String((j && (j.u || j.url || j.host || j.domain)) || '').trim();
+          let cand = String((j && (j.u || j.url || j.host || j.domain || (j.hdhub4u && j.hdhub4u.base_url))) || '').trim();
           if (!cand && j && j.c) {
             try { cand = Buffer.from(String(j.c), 'base64').toString('utf8').trim(); } catch (_) {}
           }
@@ -11531,6 +11544,7 @@ const hdNorm = z => String(z || '').toLowerCase()
   .replace(/\((?:19|20)\d{2}\)/g, ' ')
   .replace(/\b(?:season|s)\s*0?\d{1,2}\b/gi, ' ')
   .replace(/\b(?:all\s+episodes?|complete|series|bluray|web-?dl|webrip|hdrip|hdr|hevc|10bit|x26[45]|aac|ddp?[0-9.]*|dual\s+audio|hindi\s+dubbed|480p|720p|1080p|2160p|4k)\b/gi, ' ')
+  .replace(/\band\b|&/gi, ' ')
   .replace(/[^a-z0-9]+/g, ' ').trim();
 // ★★★ v1.27.3 (মাপা): `search.php` ইনডেক্স **অসম্পূর্ণ** — Friends/Office/Heist/Severance/Boys/Ozark/ST-এর পোস্ট
 //   সার্চে আসে না, অথচ **সাইটম্যাপে সব আছে** (`sitemap.xml` → `sitemap-posts-1..3.xml`, ১৪,৩৪৪ URL, ৪K সহ)।
@@ -13198,7 +13212,7 @@ async function m4uHFast(nexUrl, needProof) {   // nexdrive → fast-dl → 302 (
 //   ইউজার-নির্দেশ: "hubcloud e fsl er duita server ase … jeigula resume kora jai, 10gbps badhe" ⇒
 //     **রিজিউমেবল সার্ভার আগে** (V-Cloud → G-Direct), আর `10gbps` লেবেল/bookmark-যুক্ত লিংক **বাদ**।
 //     ব্লকড/নিষিদ্ধ হোস্ট (filepress·filebee·viking·gofile·megaup·gdtot·gdxfiles) কখনোই কার্ড নয়।
-let M4U_TD_BASE = process.env.M4UTD || 'https://movies4u.et';
+let M4U_TD_BASE = process.env.M4UTD || 'https://movies4u.fly';
 const M4U_TD_CACHE = new Map();     // post-url → parsed entries (৩০মিন)
 const M4U_TD_NEG = new Map();       // title → ts (৫মিন)
 const M4U_TD_DONE = new Map();    // v1.34.35: title → {ts, cards} পূর্ণ ফল (১০মিন) — ব্যাকগ্রাউন্ডে শেষ হওয়া ফল এখানে জমে, পরের খোলায় সাথে সাথে
@@ -14391,7 +14405,7 @@ async function m4uTdStreams(tmdbId, title, type, s, e, origin, maxh, opts) {
       let wpOk = 0;
       for (let attempt = 0; attempt < 2 && !found.length; attempt++) {
         try {
-          if (attempt) await new Promise(r => setTimeout(r, 350));      // ★ CF-রেটলিমিটে একবার রিট্রাই
+          if (attempt) await new Promise(r => setTimeout(r, 200));      // ★ CF-রেটলিমিটে একবার রিট্রাই
           const tdBase = (attempt && !wpOk && M4U_TD_BASE !== 'https://movies4u.td') ? 'https://movies4u.td' : M4U_TD_BASE;
           const r = await m4uHReq(tdBase + '/?s=' + encodeURIComponent(sq), { ref: tdBase + '/', tmo: 5500 });
           const h = String(r.body || '');
@@ -18242,7 +18256,7 @@ function srvBump(srv, d) {
 }
 // ★ v1.18.3 (ইউজার: "Miami, Boise, Phoenix, Atlanta, Delhi ei 5 ta server rakho"): শুধু এই ৫টি সার্ভার।
 //   ৫ সার্ভার = ৫×(seed+sources) ≈ ১০ কল ⇒ মাত্র ৩–৪টি নোডেই সবগুলো চলে ⇒ ভাগ্য-নির্ভরতা প্রায় শেষ।
-const SRV_KEEP = (process.env.VSRV || 'miami,boise,nashville,munich,chicago,vegas,oakland,portland,reno').split(',').map(x => x.trim()).filter(Boolean); // ★ v1.34.514 (ইউজার: "Atlanta er poriborte Nashville"): hot-তালিকায়-atlanta→nashville — nashville full-family-এ-আছে + mapito-জীবিত (v1.34.128) + PRIO-তে-আগেই-ছিল; atlanta SERVERS-family-এ-রইলো (VSRV env-এ-ফেরানো-যায়; breaker/trainer-স্বয়ং-রক্ষা-করে) // v1.34.128 (ইউজার): Delhi/Nashville/Chicago/Austin jog — imdbId/title param-fix-e era jibito (mapito); Atlanta upstream-mrito holeo talikay thaklo (breaker+trainer probe-e sere uthlei nije firbe); VSRV env diye bodlano jay // v1.34.114 (ইউজার): Austin-o jog (BND-te 1080p/4K dekhay) — mot 5 server; VSRV env diye bodlano jay
+const SRV_KEEP = (process.env.VSRV || 'miami,boise,phoenix,seattle,nashville,austin,chicago,vegas,oakland,portland,reno,munich,berlin,delhi,paris,dallas').split(',').map(x => x.trim()).filter(Boolean);
 // v1.34.79 (user: "Delhi, Reno, Paris, Oakland add koro, performance drop jate na hoi"): the three were
 //   already in SERVERS (historic scores paris 20, reno 20, oakland 5) — now kept. All servers fetch in
 //   parallel under the same VPICK(9s)/tighten cuts, so wall-clock is unchanged; delhi keeps its 2.6s
@@ -18393,7 +18407,7 @@ function getSources(tmdbId, type, s, e, title, cfg, titleP, requestStart) { // t
       return [...new Set([...proven, ...spreadSubnets([...backup, ...cross.map(x=>x.px)])])].slice(0, 400);
     };
     const groupNodes = groupCandidates();
-    const requestGroup = require('./tools/vidy-tests/proxy_groups.cjs').create(allow, groupNodes, 3);
+    const requestGroup = require('./tools/vidy-tests/proxy_groups.cjs').create(allow, groupNodes, 5);
     requestGroup.refresh = () => requestGroup.add(groupCandidates());
     diag('vidy', 'eligible-proxies=' + groupNodes.length + ' verified=' + VIDY_OK.size + ' selected-servers=' + allow.length);
     if (!groupNodes.length) { /* ★ v1.34.510 (ইউজার: "kichu bul hocche amader carefully Dekho"): মৃত-পুল-দ্রুত-স্কিপ — px-বহর পুরো মরে গেলে প্রতি-ট্যাপে ৮-১০সে মৃত-স্ক্যান; এখন শূন্য-eligible-হলে <৫০ms-এ খালি-ফেরত; px-ফিরলেই-স্বয়ং-স্ক্যান */ try { diag('vidy', 'dead-pool fast-skip (no eligible px)'); } catch (_) { } srcStatRec('vidy', 0, Date.now() - t0); return []; }
@@ -18738,68 +18752,54 @@ function qToList(q) { // মাল্টি-রেজোলিউশন: অ্�
   const n = Math.min(2160, Math.max(0, Number(q) || 0));
   return n ? QH.filter(h => h <= n) : [];
 }
-const NEXA_REMOTE_SOURCES = ['p4u', 'ps', 'vn', 'ap', 'ra', 'ak'];
+const NEXA_REMOTE_SOURCES = ['p4u', 'vd', 'vn', 'ap', 'ra', 'ak'];
 const TEXA_REMOTE_SOURCES = ['vr', 'cy', 'kh', 'as', 'mr'];
-const LEXA_REMOTE_SOURCES = ['cn', 'vg', 'fl'];
+const LEXA_REMOTE_SOURCES = ['cn', 'vg', 'fl', 'bk', 'mh', 'md'];
 let HG_CATS = ['Latest', 'Recommended', 'Hot Rankings', 'HuangguoAI Originals', 'AI Short Dramas', 'AI Anime Dramas', 'Urban', 'Modern', 'Harem', 'Fantasy', 'Ancient Style', 'Campus', 'System', 'Mature Woman', 'Dominant Male Lead', 'Strong Female Lead', 'Sweet Pampering', 'Workplace', 'Counterattack', 'Mind-Bending Plots', 'Superpowers', 'NTR', 'Cuckold', 'Classmate'];
 let HG_CATS_AT = 0;
+function cleanCatOpt(s) { return String(s || '').replace(/\//g, ' & ').replace(/\s+/g, ' ').trim(); }
 function hgSyncCats(req) {
   const now = Date.now();
   if (now - HG_CATS_AT < 600000) return Promise.resolve(HG_CATS);
   HG_CATS_AT = now;
   const base = typeof lexaAddonBase === 'function' ? lexaAddonBase(req) : '';
-  if (!base) return Promise.resolve(HG_CATS);
-  return directGet(base + '/manifest.json', 4500).then(b => {
-    const j = JSON.parse(String(b || '{}'));
-    const cat = Array.isArray(j.catalogs) && j.catalogs.find(c => c && c.id === 'huangguo');
-    const opts = cat && Array.isArray(cat.extra) && cat.extra.find(e => e && e.name === 'genre' && Array.isArray(e.options));
-    if (opts && opts.options.length >= 6) HG_CATS = opts.options.slice(0, 80);
-    const hcat = Array.isArray(j.catalogs) && j.catalogs.find(c => c && c.id === 'hentaimama');
-    const hopts = hcat && Array.isArray(hcat.extra) && hcat.extra.find(e => e && e.name === 'genre' && Array.isArray(e.options));
-    if (hopts && hopts.options.length >= 6) HMM_CATS = hopts.options.slice(0, 120);
-    const jcat = Array.isArray(j.catalogs) && j.catalogs.find(c => c && c.id === 'javguru');
-    const jopts = jcat && Array.isArray(jcat.extra) && jcat.extra.find(e => e && e.name === 'genre' && Array.isArray(e.options));
-    if (jopts && jopts.options.length >= 6) JG_CATS = jopts.options.slice(0, 120);
-    return HG_CATS;
-  }).catch(() => HG_CATS);
+  const epBase = typeof livetvAddonBase === 'function' ? livetvAddonBase(req) : '';
+  const jobs = [];
+  if (base) {
+    jobs.push(directGet(base + '/manifest.json', 4500).then(b => {
+      const j = JSON.parse(String(b || '{}'));
+      const cat = Array.isArray(j.catalogs) && j.catalogs.find(c => c && c.id === 'huangguo');
+      const opts = cat && Array.isArray(cat.extra) && cat.extra.find(e => e && e.name === 'genre' && Array.isArray(e.options));
+      if (opts && opts.options.length >= 6) HG_CATS = opts.options.slice(0, 80).map(cleanCatOpt);
+      const hcat = Array.isArray(j.catalogs) && j.catalogs.find(c => c && c.id === 'hentaimama');
+      const hopts = hcat && Array.isArray(hcat.extra) && hcat.extra.find(e => e && e.name === 'genre' && Array.isArray(e.options));
+      if (hopts && hopts.options.length >= 6) HMM_CATS = hopts.options.slice(0, 64).map(cleanCatOpt);
+      const jcat = Array.isArray(j.catalogs) && j.catalogs.find(c => c && c.id === 'javguru');
+      const jopts = jcat && Array.isArray(jcat.extra) && jcat.extra.find(e => e && e.name === 'genre' && Array.isArray(e.options));
+      if (jopts && jopts.options.length >= 6) JG_CATS = jopts.options.slice(0, 90).map(cleanCatOpt);
+    }).catch(() => {}));
+  }
+  if (epBase) {
+    jobs.push(directGet(epBase + '/manifest.json', 4500).then(b => {
+      const j = JSON.parse(String(b || '{}'));
+      const ecat = Array.isArray(j.catalogs) && j.catalogs.find(c => c && c.id === 'eporner');
+      const eopts = ecat && Array.isArray(ecat.extra) && ecat.extra.find(e => e && e.name === 'genre' && Array.isArray(e.options));
+      if (eopts && eopts.options.length >= 6) EP_CATS = eopts.options.slice(0, 96).map(cleanCatOpt);
+    }).catch(() => {}));
+  }
+  return Promise.allSettled(jobs).then(() => HG_CATS);
 }
-let JG_CATS = ['Latest', 'English Subbed', 'JAV', 'Decensored', '4K', '1080p', 'Amateur', 'Idol Video', 'FC2', 'Trending', 'Creampie', 'Big Tits', 'Married Woman', 'Mature Woman', 'Stepmother', 'NTR / Cuckold', 'Incest', 'School Girls', 'Cosplay', 'Solowork', 'Drama', 'Pantyhose', 'Lesbian', 'Blowjob'];
+let JG_CATS = ['Latest', 'English Subbed', 'JAV', 'Decensored', '4K', '1080p', 'Amateur', 'Idol Video', 'FC2', 'Trending', 'Creampie', 'Big Tits', 'Married Woman', 'Mature Woman', 'Stepmother', 'NTR & Cuckold', 'Incest', 'School Girls', 'Cosplay', 'Solowork', 'Drama', 'Pantyhose', 'Lesbian', 'Blowjob'];
 let HMM_CATS = ['All Series', 'Uncensored', '3D', 'Anal', 'Big Boobs', 'Blowjob', 'Creampie', 'Fantasy', 'Harem', 'Incest', 'Milf', 'NTR', 'Rape', 'School', 'Tentacles', 'Vanilla', 'Yuri'];
-const LTV_CATS = [
-  'Bangladesh', 'India', 'Pakistan', 'Sri Lanka', 'Sports & PPV', '24/7',
-  'Movies & Drama', 'News', 'Kids', 'Music', 'United States', 'United Kingdom',
-  'Canada', 'Australia & NZ', 'Latin America', 'Arabic', 'Turkey', 'Iran & Afghanistan',
-  'Israel', 'Africa', 'France', 'Germany', 'Spain', 'Italy', 'Portugal',
-  'Netherlands & Belgium', 'Nordic', 'Albania', 'Ex-Yugoslavia', 'Greece',
-  'Poland', 'Romania', 'Russia & Ukraine', 'Europe', 'Asia & Middle East', 'Other', 'Adult (18+)'
-];
-const JTV_CATS = [
-  'News', 'Sports', 'Entertainment', 'Movies', 'Music', 'Kids',
-  'Devotional', 'Infotainment', 'Comedy', 'Lifestyle', 'Business', 'Educational', 'Regional'
-];
-const SPT_CATS = [
-  ['sports-all', 'All'], ['sports-football', 'Football'], ['sports-cricket', 'Cricket'],
-  ['sports-f1', 'F1 & Motorsport'], ['sports-basketball', 'Basketball'], ['sports-tennis', 'Tennis'],
-  ['sports-combat', 'Combat Sports'], ['sports-hockey', 'Hockey'], ['sports-highlights', 'Highlights'],
-  ['sports-channels', '24/7 Channels']
-];
-function ltvSlug(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''); }
-function normSptTz(tz) {
-  let raw = String(tz || '').trim().slice(0, 64);
-  if (!raw || /[\s<>]/.test(raw)) return '';
-  if (raw === 'Asia/Dacca') raw = 'Asia/Dhaka';
-  else if (raw === 'Asia/Calcutta') raw = 'Asia/Kolkata';
-  try { new Intl.DateTimeFormat('en-US', { timeZone: raw }).format(new Date(0)); return raw; } catch (_) { return ''; }
-}
+let EP_CATS = ['Top Weekly', 'Latest', 'Top Monthly', 'Most Popular', 'Top Rated', 'Longest', '4K UHD', 'Japanese', 'Indian', 'MILF', 'Amateur', 'Asian', 'Hentai', 'Big Tits', 'Big Ass', 'Anal', 'POV', 'Teen', 'Lesbian', 'Creampie', 'Blowjob', 'Homemade', 'Ebony', 'Latina', 'Mature', 'Stepmom', 'Stepsister', 'Massage', 'Threesome', 'Cosplay'];
 function remoteNxKey(c) {
   if (!c) return 'p4u';
   if (c._nxSrc) return c._nxSrc;
   const bg = String(c.bingeGroup || '').toLowerCase();
-  const m = /^(p4u|ps|nm|vn|ap|ra|ak)\|/.exec(bg);
-  if (m) return m[1];
+  const m = /^(p4u|vd|vr|vn|ap|ra|ak)\|/.exec(bg);
+  if (m) return m[1] === 'vr' ? 'vd' : m[1];
   const d = String(c.description || c.title || '');
-  if (/pikashow/i.test(d)) return 'ps';
-  if (/netmirror/i.test(d)) return 'ps';
+  if (/vidrift/i.test(d)) return 'vd';
   if (/vidnest/i.test(d)) return 'vn';
   if (/ani\.pm/i.test(d)) return 'ap';
   if (/re:anime/i.test(d)) return 'ra';
@@ -18821,11 +18821,14 @@ function remoteLxKey(c) {
   if (!c) return 'cn';
   if (c._lxSrc) return c._lxSrc;
   const bg = String((c.behaviorHints && c.behaviorHints.bingeGroup) || c.bingeGroup || '').toLowerCase();
-  const m = /^(cn|vg|fl)\|/.exec(bg);
+  const m = /^(cn|vg|fl|bk|mh|md)\|/.exec(bg);
   if (m) return m[1];
   const s = String(c._src || '') + ' ' + bg + ' ' + String(c.description || c.title || '');
   if (/vegamovies|\bvg\|/i.test(s)) return 'vg';
   if (/\bfli\b|\bfl\|/i.test(s)) return 'fl';
+  if (/bikiniflix|\bbk\|/i.test(s)) return 'bk';
+  if (/movieshunt|\bmh\|/i.test(s)) return 'mh';
+  if (/moviesdrive|\bmd\|/i.test(s)) return 'md';
   return 'cn';
 }
 const DEFAULT_CFG = {
@@ -18838,16 +18841,15 @@ const DEFAULT_CFG = {
   rtsrv: [], rtq: [], mmq: [], m4uq: [], skyq: [], bfq: [],
   twl: [], mml: [], m4ul: [], skyl: [], bfl: [], vspl: [], ottl: [], azl: [],
   nex: 1, nexq: [], cj: 1, cjq: [], cjsrv: [],
-  p4u: 1, p4uq: [], p4ul: [], ps: 1, psq: [], psl: [], nm: 1, nmq: [], nml: [], vn: 1, vnq: [], vnl: [],
+  p4u: 1, p4uq: [], p4ul: [], vd: 1, vdq: [], vdl: [], vn: 1, vnq: [], vnl: [],
   ap: 1, apq: [], apl: [], ra: 1, raq: [], ral: [], ak: 1, akq: [], akl: [],
   vr: 1, vrq: [], vrl: [], cy: 1, cyq: [], cyl: [], kh: 1, khq: [], khl: [], as: 1, asq: [], asl: [], mr: 1, mrq: [], mrl: [],
   cn: 1, cnq: [], cnl: [], vg: 1, vgq: [], vgl: [], fl: 1, flq: [], fll: [],
-  ltv: 1, ltvc: [], ltvn: '', ltvcl: 0, ltvs: 0,
-  jtv: 0, jtvc: [], jtvn: '', jtvcl: 0, jtvs: 0,
-  spt: 1, sptc: [], sptn: '', spts: 0, sptz: ''
+  bk: 1, bkq: [], bkl: [], mh: 1, mhq: [], mhl: [], md: 1, mdq: [], mdl: [],
+  ep: 1
 };
 function parseCfgFromObj(o) {
-  const c = Object.assign({}, DEFAULT_CFG, { g: [], srv: [], ltvc: [], jtvc: [], sptc: [], cjsrv: [] });
+  const c = Object.assign({}, DEFAULT_CFG, { g: [], srv: [], cjsrv: [] });
   if (o) {
     if (o.q !== undefined && o.q !== null && o.q !== '') c.q = qToList(o.q);
     if (o.sub === 0 || o.sub === '0') c.sub = 0;
@@ -18871,7 +18873,7 @@ function parseCfgFromObj(o) {
     const wipL = (key) => { if (Array.isArray(o[key])) { const _wl = o[key].map(x => String(x).toLowerCase().replace(/[^a-z]/g, '')).filter(x => x.length >= 2 && x.length <= 12); c[key] = _wl.length >= 20 ? [] : _wl.slice(0, 14); } };
     wipL('twl'); wipL('mml'); wipL('m4ul'); wipL('skyl'); wipL('bfl'); wipL('vspl'); wipL('vll'); wipL('ottl'); wipL('bb7l'); wipL('azl'); wipL('dtl');
     for (const k of NEXA_REMOTE_SOURCES) {
-      if (o[k] === 0 || o[k] === '0' || (k === 'ps' && (o.nm === 0 || o.nm === '0') && o.ps === undefined)) c[k] = 0;
+      if (o[k] === 0 || o[k] === '0' || (k === 'vd' && (o.ps === 0 || o.ps === '0' || o.nm === 0 || o.nm === '0') && o.vd === undefined)) c[k] = 0;
       wipQ(k + 'q'); wipL(k + 'l');
     }
     for (const k of TEXA_REMOTE_SOURCES) {
@@ -18922,22 +18924,7 @@ function parseCfgFromObj(o) {
     if (o.cj === 0 || o.cj === '0') c.cj = 0;
     if (o.cjq !== undefined && o.cjq !== null && o.cjq !== '') c.cjq = qToList(o.cjq).filter(x => [480, 720, 1080, 2160].indexOf(x) >= 0);
     if (Array.isArray(o.cjsrv)) c.cjsrv = [...new Set(o.cjsrv.map(x => String(x).toLowerCase()).filter(x => ['light', 'nebula', 'sirius', 'polaris'].includes(x)))];
-    if (o.ltv === 0 || o.ltv === '0' || o.ltv === false) c.ltv = 0;
-    if (Array.isArray(o.ltvc)) c.ltvc = o.ltvc.map(String).filter(x => LTV_CATS.includes(x)).slice(0, 40);
-    if (typeof o.ltvn === 'string') c.ltvn = o.ltvn.trim().slice(0, 40);
-    if (o.ltvcl === 1 || o.ltvcl === '1' || o.ltvcl === true) c.ltvcl = 1;
-    if (o.ltvs === 1 || o.ltvs === '1' || o.ltvs === true) c.ltvs = 1;
-    if (o.jtv === 1 || o.jtv === '1' || o.jtv === true) c.jtv = 1;
-    if (Array.isArray(o.jtvc)) c.jtvc = o.jtvc.map(String).filter(x => JTV_CATS.includes(x)).slice(0, 20);
-    if (typeof o.jtvn === 'string') c.jtvn = o.jtvn.trim().slice(0, 40);
-    if (o.jtvcl === 1 || o.jtvcl === '1' || o.jtvcl === true) c.jtvcl = 1;
-    if (o.jtvs === 1 || o.jtvs === '1' || o.jtvs === true) c.jtvs = 1;
-    if (o.spt === 0 || o.spt === '0' || o.spt === false) c.spt = 0;
-    const sptValid = new Set(SPT_CATS.map(x => x[0]));
-    if (Array.isArray(o.sptc)) c.sptc = o.sptc.map(String).filter(x => sptValid.has(x)).slice(0, 12);
-    if (typeof o.sptn === 'string') c.sptn = o.sptn.trim().slice(0, 40);
-    if (Number(o.spts) === 2) c.spts = 2;
-    if (o.sptz) c.sptz = normSptTz(o.sptz);
+    if (o.ep === 0 || o.ep === '0' || o.ep === false) c.ep = 0;
     if (o.hg === 0 || o.hg === '0' || o.hg === false) c.hg = 0;
     if (o.hmm === 0 || o.hmm === '0' || o.hmm === false) c.hmm = 0;
     if (o.trimz === 0 || o.trimz === '0' || o.trimz === false) c.trimz = 0;
@@ -18947,131 +18934,62 @@ function parseCfgFromObj(o) {
   return c;
 }
 function decodeCfg(b64) {
-  try { return parseCfgFromObj(JSON.parse(Buffer.from(b64, 'base64url').toString('utf8'))); } catch (e) { return Object.assign({}, DEFAULT_CFG, { g: [], srv: [], ltvc: [], jtvc: [], sptc: [], cjsrv: [] }); }
+  try { return parseCfgFromObj(JSON.parse(Buffer.from(b64, 'base64url').toString('utf8'))); } catch (e) { return Object.assign({}, DEFAULT_CFG, { g: [], srv: [], cjsrv: [] }); }
 }
 function manifest(cfg, origin, cfgged) {
   cfg = cfg || DEFAULT_CFG;
-  const tvPrefixes = [];
   const catalogs = [];
-  if (cfg.ltv !== 0) {
-    tvPrefixes.push('ltv');
-    const lName = (cfg.ltvn && cfg.ltvn.trim()) || 'ClownTV';
-    const selCats = (Array.isArray(cfg.ltvc) && cfg.ltvc.length) ? cfg.ltvc : LTV_CATS;
-    const extra = [{ name: 'genre', options: selCats }, { name: 'search' }, { name: 'skip' }];
-    catalogs.push({ type: 'tv', id: 'live-tv-all', name: lName, extra });
-    if (cfg.ltvs === 1) {
-      for (const cat of selCats) {
-        catalogs.push({ type: 'tv', id: 'live-tv-cat-' + ltvSlug(cat), name: lName + ' \u00b7 ' + cat, extra: [{ name: 'search' }, { name: 'skip' }] });
-      }
-    }
-  }
-  if (cfg.jtv === 1) {
-    tvPrefixes.push('jtv');
-    const jName = (cfg.jtvn && cfg.jtvn.trim()) || 'JioTV+';
-    const selJtv = (Array.isArray(cfg.jtvc) && cfg.jtvc.length) ? cfg.jtvc : JTV_CATS;
-    catalogs.push({ type: 'tv', id: 'jiotv-plus', name: jName, extra: [{ name: 'genre', options: selJtv }, { name: 'search' }, { name: 'skip' }] });
-    if (cfg.jtvs === 1) {
-      for (const cat of selJtv) {
-        catalogs.push({ type: 'tv', id: 'jiotv-cat-' + ltvSlug(cat), name: jName + ' \u00b7 ' + cat, extra: [{ name: 'search' }, { name: 'skip' }] });
-      }
-    }
-  }
-  if (cfg.spt !== 0) {
-    tvPrefixes.push('spt');
-    const sName = (cfg.sptn && cfg.sptn.trim()) || 'Sports';
-    if (cfg.spts === 2) {
-      catalogs.push({ type: 'tv', id: 'sports-all', name: sName + ' \u00b7 All', extra: [{ name: 'genre' }, { name: 'search' }, { name: 'skip' }] });
-    } else {
-      const selSpt = (Array.isArray(cfg.sptc) && cfg.sptc.length) ? new Set(cfg.sptc) : null;
-      for (const [sid, slabel] of SPT_CATS) {
-        if (selSpt && !selSpt.has(sid)) continue;
-        catalogs.push({ type: 'tv', id: sid, name: sName + ' \u00b7 ' + slabel, extra: [{ name: 'genre' }, { name: 'search' }, { name: 'skip' }] });
-      }
-    }
-  }
   if (cfg.trimz !== 0) {
-    catalogs.push({ type: 'series', id: 'trimz', name: 'Soapbox', extra: [{ name: 'genre', options: TRZ_LIB.GENRES.map(g => g.n) }, { name: 'search' }, { name: 'skip' }] }); // v1.34.498: প্রদর্শন-নাম Soapbox + সাইটের-সব-ক্যাটাগরি
+    catalogs.push({ type: 'series', id: 'trimz', name: 'Soapbox', extra: [{ name: 'genre', isRequired: false, options: TRZ_LIB.GENRES.map(g => g.n) }, { name: 'search', isRequired: false }, { name: 'skip', isRequired: false }] });
   }
   if (cfg.hg !== 0) {
-    catalogs.push({ type: 'series', id: 'huangguo', name: 'Huangguo Drama', extra: [{ name: 'genre', options: HG_CATS }, { name: 'search' }, { name: 'skip' }] });
+    catalogs.push({ type: 'series', id: 'huangguo', name: 'Huangguo Drama', extra: [{ name: 'genre', isRequired: false, options: HG_CATS }, { name: 'search', isRequired: false }, { name: 'skip', isRequired: false }] });
   }
   if (cfg.hmm !== 0) {
-    catalogs.push({ type: 'series', id: 'hentaimama', name: 'HentaiMama (18+)', extra: [{ name: 'genre', options: HMM_CATS }, { name: 'search' }, { name: 'skip' }] });
+    catalogs.push({ type: 'series', id: 'hentaimama', name: 'HentaiMama (18+)', extra: [{ name: 'genre', isRequired: false, options: HMM_CATS.map(cleanCatOpt) }, { name: 'search', isRequired: false }, { name: 'skip', isRequired: false }] });
   }
   if (cfg.jg !== 0) {
-    catalogs.push({ type: 'movie', id: 'javguru', name: 'JAV.guru (18+)', extra: [{ name: 'genre', options: JG_CATS }, { name: 'search' }, { name: 'skip' }] });
+    catalogs.push({ type: 'movie', id: 'javguru', name: 'JAV.guru (18+)', extra: [{ name: 'genre', isRequired: false, options: JG_CATS.map(cleanCatOpt) }, { name: 'search', isRequired: false }, { name: 'skip', isRequired: false }] });
   }
-  const hasTv = tvPrefixes.length > 0;
+  if (cfg.ep !== 0) {
+    catalogs.push({ type: 'movie', id: 'eporner', name: 'Eporner (18+)', extra: [{ name: 'genre', isRequired: false, options: EP_CATS.map(cleanCatOpt) }, { name: 'search', isRequired: false }, { name: 'skip', isRequired: false }] });
+  }
+  const customMoviePrefixes = [];
+  const customSeriesPrefixes = [];
+  if (cfg.trimz !== 0) customSeriesPrefixes.push('trimz');
+  if (cfg.hg !== 0) customSeriesPrefixes.push('hg');
+  if (cfg.hmm !== 0) customSeriesPrefixes.push('hm');
+  if (cfg.jg !== 0) customMoviePrefixes.push('jg');
+  if (cfg.ep !== 0) customMoviePrefixes.push('ep');
+  const allCustomPrefixes = [...customSeriesPrefixes, ...customMoviePrefixes];
   const m = {
     id: cfgged ? 'community.xre.vidy.' + crypto.createHash('md5').update(JSON.stringify(cfg || {})).digest('hex').slice(0, 8) : 'community.xre.vidy.' + VERSION.replace(/\./g, ''),
     version: VERSION,
     name: 'Phoenix',
     logo: (origin || '') + '/logo.png',
-    description: 'Stream-only, parallel sources: Vidy + MovieBox + RareToons + ToonWorld4All + Multimovies + Movies4u + Sky Movies + HindMovie + HDHub4u + VidLink + BigBang + AniZone + MovieLinkBD + MLSBD + Deadtoons + Nexa (Play4u/PikaShow/VidNest/Ani.Pm/Re:ANIME/Anikoto) + Texa (VidRock/Cyneva/4kHdHub/AnimeSalt/Miruro) + Lexa (Cno/VegaMovies/Fli/Huangguo/HentaiMama/JAV.guru) + CineJoy + Soapbox + Live TV & Sports — unified stream format with per-source filters.',
+    description: 'Stream-only, parallel sources: Vidy + MovieBox + RareToons + ToonWorld4All + Multimovies + Movies4u + Sky Movies + HindMovie + HDHub4u + VidLink + BigBang + AniZone + MovieLinkBD + MLSBD + Deadtoons + Nexa (Play4u/VidRift/VidNest/Ani.Pm/Re:ANIME/Anikoto) + Texa (VidRock/Cyneva/4kHdHub/AnimeSalt/Miruro) + Lexa (Cno/VegaMovies/Fli/BikiniFlix/MoviesHunt/MoviesDrive/Huangguo/HentaiMama/JAV.guru) + CineJoy + Soapbox + Eporner — unified stream format with per-source filters.',
     author: 'xre000001-ai',
-    types: hasTv ? ['movie', 'series', 'tv'] : ['movie', 'series'],
-    idPrefixes: ['tt', 'tmdb', 'trimz'].concat(cfg.hg !== 0 ? ['hg'] : []).concat(cfg.hmm !== 0 ? ['hm'] : []).concat(cfg.jg !== 0 ? ['jg'] : []).concat(tvPrefixes),
+    types: ['movie', 'series'],
+    idPrefixes: ['tt', 'tmdb', ...allCustomPrefixes],
     catalogs,
     behaviorHints: { configurable: true, configurationRequired: false, logging: false }
   };
+  const resources = [];
+  if (catalogs.length) resources.push('catalog');
+  if (customSeriesPrefixes.length) resources.push({ name: 'meta', types: ['series'], idPrefixes: customSeriesPrefixes });
+  if (customMoviePrefixes.length) resources.push({ name: 'meta', types: ['movie'], idPrefixes: customMoviePrefixes });
   if (cfgged) {
-    m.resources = hasTv
-      ? [
-          'catalog',
-          { name: 'meta', types: ['tv'], idPrefixes: tvPrefixes },
-          { name: 'meta', types: ['series'], idPrefixes: ['trimz'] },
-          { name: 'stream', types: ['movie', 'series'], idPrefixes: ['tt', 'tmdb', 'trimz'] },
-          { name: 'stream', types: ['tv'], idPrefixes: tvPrefixes },
-          { name: 'subtitles', types: ['movie', 'series'], idPrefixes: ['tt', 'tmdb', 'trimz'] }
-        ]
-      : [
-          { name: 'meta', types: ['series'], idPrefixes: ['trimz'] }, // ★ v1.34.521
-          { name: 'stream', types: ['movie', 'series'], idPrefixes: ['tt', 'tmdb', 'trimz'] },
-          { name: 'subtitles', types: ['movie', 'series'], idPrefixes: ['tt', 'tmdb', 'trimz'] }
-        ];
+    const extraStream = [...customSeriesPrefixes, ...customMoviePrefixes].filter(x => x !== 'trimz');
+    resources.push(
+      { name: 'stream', types: ['movie', 'series'], idPrefixes: ['tt', 'tmdb', 'trimz'] },
+      ...(extraStream.length ? [{ name: 'stream', types: ['movie', 'series'], idPrefixes: extraStream }] : []),
+      { name: 'subtitles', types: ['movie', 'series'], idPrefixes: ['tt', 'tmdb', ...(cfg.trimz !== 0 ? ['trimz'] : []), ...(cfg.hg !== 0 ? ['hg'] : [])] }
+    );
     delete m.idPrefixes;
   } else {
-    m.resources = hasTv
-      ? ['catalog', { name: 'meta', types: ['tv'], idPrefixes: tvPrefixes }, { name: 'meta', types: ['series'], idPrefixes: ['trimz'] }, 'stream', 'subtitles'] // ★ v1.34.521 (ইউজার: "soapbox metadata dicche na"): প্লেইন-manifestে-trimz-meta-ঘোষণা-ছিল-না ⇒ Stremio-মেটা-চায়-ই-নি ⇒ ডিটেইল-খালি; cfgged-শাখার-মতোই
-      : [{ name: 'meta', types: ['series'], idPrefixes: ['trimz'] }, 'stream', 'subtitles']; // ★ v1.34.521: tv-নেই-ও trimz-meta-দরকার
+    resources.push('stream', 'subtitles');
   }
-  if (cfg.hg !== 0) {
-    if (cfgged) {
-      if (!m.resources.includes('catalog')) m.resources.unshift('catalog');
-      m.resources.push(
-        { name: 'meta', types: ['series'], idPrefixes: ['hg'] },
-        { name: 'stream', types: ['series'], idPrefixes: ['hg'] },
-        { name: 'subtitles', types: ['series'], idPrefixes: ['hg'] }
-      );
-    } else {
-      if (!m.resources.includes('catalog')) m.resources.unshift('catalog');
-      m.resources.splice(1, 0, { name: 'meta', types: ['series'], idPrefixes: ['hg'] });
-    }
-  }
-  if (cfg.hmm !== 0) {
-    if (cfgged) {
-      if (!m.resources.includes('catalog')) m.resources.unshift('catalog');
-      m.resources.push(
-        { name: 'meta', types: ['series'], idPrefixes: ['hm'] },
-        { name: 'stream', types: ['series'], idPrefixes: ['hm'] }
-      );
-    } else {
-      if (!m.resources.includes('catalog')) m.resources.unshift('catalog');
-      m.resources.splice(1, 0, { name: 'meta', types: ['series'], idPrefixes: ['hm'] });
-    }
-  }
-  if (cfg.jg !== 0) {
-    if (cfgged) {
-      if (!m.resources.includes('catalog')) m.resources.unshift('catalog');
-      m.resources.push(
-        { name: 'meta', types: ['movie'], idPrefixes: ['jg'] },
-        { name: 'stream', types: ['movie'], idPrefixes: ['jg'] }
-      );
-    } else {
-      if (!m.resources.includes('catalog')) m.resources.unshift('catalog');
-      m.resources.splice(1, 0, { name: 'meta', types: ['movie'], idPrefixes: ['jg'] });
-    }
-  }
+  m.resources = resources;
   return m;
 }
 
@@ -19626,20 +19544,20 @@ function lexaAddonStreams(req, cfg, type, id, s2, e2) {
   const base = lexaAddonBase(req);
   if (!base) return Promise.resolve([]);
   const c = cfg || DEFAULT_CFG;
-  if (c.cn === 0 && c.vg === 0 && c.fl === 0) return Promise.resolve([]);
+  if (c.cn === 0 && c.vg === 0 && c.fl === 0 && c.bk === 0 && c.mh === 0 && c.md === 0) return Promise.resolve([]);
   const _t0 = Date.now();
   const _rTmo = Number(process.env.REMOTE_TMO_MS || 9600);
   const _lxTmo = Number(process.env.LEXA_ADDON_TMO || 10500);
-  const _qTmo = Math.max(1500, Math.min(_rTmo, _lxTmo - 1700));
+  const _qTmo = Math.max(1500, Math.min(_rTmo, _lxTmo - 1200));
   const seg = (type === 'series' || type === 'tv')
     ? '/stream/series/' + encodeURIComponent(String(id)) + ':' + (Number(s2) || 1) + ':' + (Number(e2) || 1) + '.json?tmo=' + _qTmo
     : '/stream/movie/' + encodeURIComponent(String(id)) + '.json?tmo=' + _qTmo;
-  const needCfg = c.cn === 0 || c.vg === 0 || c.fl === 0;
+  const needCfg = c.cn === 0 || c.vg === 0 || c.fl === 0 || c.bk === 0 || c.mh === 0 || c.md === 0;
   const cfgPart = needCfg
-    ? '/cfg/' + Buffer.from(JSON.stringify({ cn: c.cn === 0 ? 0 : 1, vg: c.vg === 0 ? 0 : 1, fl: c.fl === 0 ? 0 : 1 })).toString('base64url')
+    ? '/cfg/' + Buffer.from(JSON.stringify({ cn: c.cn === 0 ? 0 : 1, vg: c.vg === 0 ? 0 : 1, fl: c.fl === 0 ? 0 : 1, bk: c.bk === 0 ? 0 : 1, mh: c.mh === 0 ? 0 : 1, md: c.md === 0 ? 0 : 1 })).toString('base64url')
     : '';
   const url = base + cfgPart + seg;
-  return directGet(url, Number(process.env.LEXA_ADDON_TMO || 10500))
+  return directGet(url, _lxTmo)
     .catch(() => {
       const rem = _lxTmo - (Date.now() - _t0);
       return rem >= 2200 ? directGet(url, rem) : Promise.reject(new Error('lx-timeout'));
@@ -19653,7 +19571,7 @@ function lexaAddonStreams(req, cfg, type, id, s2, e2) {
         const lk = remoteLxKey(x);
         const bg = (x.behaviorHints && x.behaviorHints.bingeGroup) || x.bingeGroup || (lk + '|lexa');
         const card = {
-          _src: x._src || (lk === 'vg' ? 'VegaMovies' : lk === 'fl' ? 'Fli' : 'Cno'),
+          _src: x._src || (lk === 'vg' ? 'VegaMovies' : lk === 'fl' ? 'Fli' : lk === 'bk' ? 'BikiniFlix' : lk === 'mh' ? 'MoviesHunt' : lk === 'md' ? 'MoviesDrive' : 'Cno'),
           _lxSrc: lk,
           _srv: String(x._srv || '').trim(),
           _lang: String(x._lang || '').trim(),
@@ -19675,7 +19593,7 @@ function lexaAddonStreams(req, cfg, type, id, s2, e2) {
 }
 function lxPFor(type, id, s2, e2, req, cfgIn) {
   const cfg0 = cfgIn || DEFAULT_CFG;
-  if (cfg0.cn === 0 && cfg0.vg === 0 && cfg0.fl === 0) return null;
+  if (cfg0.cn === 0 && cfg0.vg === 0 && cfg0.fl === 0 && cfg0.bk === 0 && cfg0.mh === 0 && cfg0.md === 0) return null;
   if (!lexaAddonBase(req)) return null;
   return lexaAddonStreams(req, cfg0, type, id, s2, e2).catch(() => []);
 }
@@ -19690,34 +19608,6 @@ function livetvAddonBase(req) {
   } catch (e) { }
   return LIVETV_ADDON_DEFAULT;
 }
-const LTV_TZ_CACHE = new Map();
-async function resolveClientTz(req) {
-  try {
-    const hdr = (req && req.headers) || {};
-    const cfTz = String(hdr['cf-timezone'] || hdr['x-vercel-ip-timezone'] || '').trim();
-    if (cfTz && /^[A-Za-z_]+\/[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)?$/.test(cfTz)) return cfTz;
-    const rawIp = (String(hdr['cf-connecting-ip'] || '').trim()
-      || String(hdr['x-forwarded-for'] || '').split(',')[0].trim()
-      || String(hdr['x-real-ip'] || '').trim()
-      || String((req && req.socket && req.socket.remoteAddress) || '').trim()).replace(/^::ffff:/i, '');
-    if (!rawIp || rawIp === '::1' || rawIp.startsWith('127.') || rawIp.startsWith('10.') || rawIp.startsWith('192.168.') || /^172\.(1[6-9]|2\d|3[01])\./.test(rawIp) || /^(fc|fd|fe80):/i.test(rawIp)) return '';
-    const now = Date.now(), hit = LTV_TZ_CACHE.get(rawIp);
-    if (hit && now < hit.exp) return hit.tz;
-    const r = await fetch('https://ipwho.is/' + encodeURIComponent(rawIp) + '?fields=success,timezone.id', { signal: AbortSignal.timeout(450) });
-    if (r && r.ok) {
-      const j = await r.json();
-      const tz = String((j && j.success && j.timezone && j.timezone.id) || '').trim();
-      if (tz) {
-        if (LTV_TZ_CACHE.size >= 4000) LTV_TZ_CACHE.clear();
-        LTV_TZ_CACHE.set(rawIp, { tz, exp: now + 86400000 });
-        return tz;
-      }
-    }
-    if (LTV_TZ_CACHE.size >= 4000) LTV_TZ_CACHE.clear();
-    LTV_TZ_CACHE.set(rawIp, { tz: '', exp: now + 900000 });
-  } catch (_) {}
-  return '';
-}
 let NEXREMOTE = null;
 function note0(x) { try { if (typeof NEXDBG_LOG !== 'undefined') { NEXDBG_LOG.push({ s: String(x), n: 0, at: Date.now() }); if (NEXDBG_LOG.length > 40) NEXDBG_LOG.shift(); } } catch (e) { } }
 
@@ -19725,7 +19615,7 @@ function nexPFor(type, id, s2, e2, req, cfgIn, ttlIn) {
   const cfg0 = cfgIn || null;
   const remote = nexaAddonBase(req);
   if (remote) {
-    if (cfg0 && NEXA_REMOTE_SOURCES.every(k => cfg0[k] === 0 || (k === 'ps' && cfg0.nm === 0 && cfg0.ps === undefined))) return null;
+    if (cfg0 && NEXA_REMOTE_SOURCES.every(k => cfg0[k] === 0 || (k === 'vd' && (cfg0.ps === 0 || cfg0.nm === 0) && cfg0.vd === undefined))) return null;
     if (cfg0 && cfg0.nex === 0 && NEXA_REMOTE_SOURCES.every(k => cfg0[k] === undefined)) return null;
     return nexTrace2(nexaAddonStreams(req, type, id, s2, e2, ttlIn), 'nexa-remote ' + type + ' ' + id, 'r' + (Date.now() % 1000000));
   }
@@ -19757,7 +19647,7 @@ function nexPFor(type, id, s2, e2, req, cfgIn, ttlIn) {
 
 function nexTrace2(p, what, tag) { return Promise.resolve(p).then(cs => { try { NEXS_LOG.push({ what, tag, n: (cs || []).length, at: Date.now() }); if (NEXS_LOG.length > 30) NEXS_LOG.shift(); } catch (e) { } return cs; }, e => { try { NEXS_LOG.push({ what, tag, err: String((e && e.message) || e).slice(0, 60), at: Date.now() }); } catch (e2) { } return []; }); }
 function nexdbg(stage, cards) { try { const arr = Array.isArray(cards) ? cards : []; const nx = arr.filter(c => /^(?:nex|tx|lx|p4u|nm|vn|ap|ra|ak|bb|kh|as|mr|cn|vg|fl)\|/.test(String((c && c.bingeGroup) || '')) || (c && (c._src === 'nex' || c._nxSrc || c._txSrc || c._lxSrc))); NEXDBG_LOG.push({ s: stage, n: arr.length, nex: nx.length, at: Date.now() }); if (NEXDBG_LOG.length > 40) NEXDBG_LOG.shift(); if (!arr.some(c => c && String(c.url || '').indexOf('/nexp/') >= 0) && stage === 'final') NEXDBG_LOG.push({ s: 'final-no-nexp', n: arr.length, at: Date.now() }); } catch (e) { } }
-const UNIFY_SRV = { hm: 'HindMovie', hd: 'HDHub4u', sky: 'Sky Movies', m4u: 'Movies4u', bf: 'BollyFlix', mm: 'Multimovies', tw: 'ToonWorld', rt: 'RareToons', vl: 'VidLink', bb7: 'BigBang', vsp: 'VidLink', ott: 'BigBang', az: 'AniZone', mlb: 'MovieLinkBD', mls: 'MLSBD', nex: 'nexa', p4u: 'Play4u', ps: 'PikaShow', nm: 'PikaShow', vn: 'VidNest', ap: 'Ani.Pm', ra: 'Re:ANIME', ak: 'Anikoto', vr: 'VidRock', cy: 'Cyneva', kh: '4kHdHub', as: 'AnimeSalt', mr: 'Miruro', cn: 'Cno', vg: 'VegaMovies', fl: 'Fli' };
+const UNIFY_SRV = { hm: 'HindMovie', hd: 'HDHub4u', sky: 'Sky Movies', m4u: 'Movies4u', bf: 'BollyFlix', mm: 'Multimovies', tw: 'ToonWorld', rt: 'RareToons', vl: 'VidLink', bb7: 'BigBang', vsp: 'VidLink', ott: 'BigBang', az: 'AniZone', mlb: 'MovieLinkBD', mls: 'MLSBD', nex: 'nexa', p4u: 'Play4u', vd: 'VidRift', vn: 'VidNest', ap: 'Ani.Pm', ra: 'Re:ANIME', ak: 'Anikoto', vr: 'VidRock', cy: 'Cyneva', kh: '4kHdHub', as: 'AnimeSalt', mr: 'Miruro', cn: 'Cno', vg: 'VegaMovies', fl: 'Fli', bk: 'BikiniFlix', mh: 'MoviesHunt', md: 'MoviesDrive' };
 async function unifyCards(cards, meta) { // শুধু-টেক্সট-বদলায়: name/quality/url/bingeGroup/_lang/_hq/সাব — সব-অস্পৃশ্য (ফিল্টার-নিরাপদ)
   try {
     if (!cards || !cards.length || !meta || (!meta.tmdbId && !meta.title)) return cards;
@@ -21232,7 +21122,7 @@ const server = http.createServer((req, res) => FG_CONTEXT.run({ active: true }, 
         [rk + 'q', qs.get(rk + 'q') || undefined],
         [rk + 'l', qs.get(rk + 'l') ? qs.get(rk + 'l').split(',') : undefined],
       ])),
-      mmr: qs.get('mmr') || undefined, rtsrv: qs.get('rtsrv') ? qs.get('rtsrv').split(',') : undefined, rt: qs.get('rt') === '0' ? 0 : undefined, m4u: qs.get('m4u') === '0' ? 0 : undefined, m4ur: qs.get('m4ur') || undefined, sky: qs.get('sky') === '0' ? 0 : undefined, skyr: qs.get('skyr') || undefined, bf: qs.get('bf') === '0' ? 0 : undefined, bfr: qs.get('bfr') || undefined, mm: qs.get('mm') === '0' ? 0 : undefined, mmrelay: qs.get('mmrelay') === '1' ? 1 : undefined, mmdirect: qs.get('mmdirect') === '1' ? 1 : undefined, vl: qs.get('vl') === '0' ? 0 : undefined, vlq: qs.get('vlq') || undefined, bb7: qs.get('bb7') === '0' ? 0 : undefined, bb7q: qs.get('bb7q') || undefined, jg: qs.get('jg') === '0' ? 0 : undefined, vsp: qs.get('vsp') === '0' ? 0 : undefined, vspq: qs.get('vspq') || undefined, ott: qs.get('ott') === '0' ? 0 : undefined, ottq: qs.get('ottq') || undefined, az: qs.get('az') === '0' ? 0 : undefined, azq: qs.get('azq') || undefined, rtl: qs.get('rtl') ? qs.get('rtl').split(',') : undefined, nxq: qs.get('nxq') || undefined, nxl: qs.get('nxl') ? qs.get('nxl').split(',') : undefined, rtq: qs.get('rtq') || undefined, mmq: qs.get('mmq') || undefined, m4uq: qs.get('m4uq') || undefined, skyq: qs.get('skyq') || undefined, bfq: qs.get('bfq') || undefined, twl: qs.get('twl') ? qs.get('twl').split(',') : undefined, mml: qs.get('mml') ? qs.get('mml').split(',') : undefined, m4ul: qs.get('m4ul') ? qs.get('m4ul').split(',') : undefined, skyl: qs.get('skyl') ? qs.get('skyl').split(',') : undefined, bfl: qs.get('bfl') ? qs.get('bfl').split(',') : undefined, vll: qs.get('vll') ? qs.get('vll').split(',') : undefined, bb7l: qs.get('bb7l') ? qs.get('bb7l').split(',') : undefined, ps: qs.get('ps') === '0' ? 0 : undefined, vspl: qs.get('vspl') ? qs.get('vspl').split(',') : undefined, ottl: qs.get('ottl') ? qs.get('ottl').split(',') : undefined, azl: qs.get('azl') ? qs.get('azl').split(',') : undefined });
+      mmr: qs.get('mmr') || undefined, rtsrv: qs.get('rtsrv') ? qs.get('rtsrv').split(',') : undefined, rt: qs.get('rt') === '0' ? 0 : undefined, m4u: qs.get('m4u') === '0' ? 0 : undefined, m4ur: qs.get('m4ur') || undefined, sky: qs.get('sky') === '0' ? 0 : undefined, skyr: qs.get('skyr') || undefined, bf: qs.get('bf') === '0' ? 0 : undefined, bfr: qs.get('bfr') || undefined, mm: qs.get('mm') === '0' ? 0 : undefined, mmrelay: qs.get('mmrelay') === '1' ? 1 : undefined, mmdirect: qs.get('mmdirect') === '1' ? 1 : undefined, vl: qs.get('vl') === '0' ? 0 : undefined, vlq: qs.get('vlq') || undefined, bb7: qs.get('bb7') === '0' ? 0 : undefined, bb7q: qs.get('bb7q') || undefined, jg: qs.get('jg') === '0' ? 0 : undefined, ep: qs.get('ep') === '0' ? 0 : undefined, bk: qs.get('bk') === '0' ? 0 : undefined, mh: qs.get('mh') === '0' ? 0 : undefined, md: qs.get('md') === '0' ? 0 : undefined, vsp: qs.get('vsp') === '0' ? 0 : undefined, vspq: qs.get('vspq') || undefined, ott: qs.get('ott') === '0' ? 0 : undefined, ottq: qs.get('ottq') || undefined, az: qs.get('az') === '0' ? 0 : undefined, azq: qs.get('azq') || undefined, rtl: qs.get('rtl') ? qs.get('rtl').split(',') : undefined, nxq: qs.get('nxq') || undefined, nxl: qs.get('nxl') ? qs.get('nxl').split(',') : undefined, rtq: qs.get('rtq') || undefined, mmq: qs.get('mmq') || undefined, m4uq: qs.get('m4uq') || undefined, skyq: qs.get('skyq') || undefined, bfq: qs.get('bfq') || undefined, twl: qs.get('twl') ? qs.get('twl').split(',') : undefined, mml: qs.get('mml') ? qs.get('mml').split(',') : undefined, m4ul: qs.get('m4ul') ? qs.get('m4ul').split(',') : undefined, skyl: qs.get('skyl') ? qs.get('skyl').split(',') : undefined, bfl: qs.get('bfl') ? qs.get('bfl').split(',') : undefined, vll: qs.get('vll') ? qs.get('vll').split(',') : undefined, bb7l: qs.get('bb7l') ? qs.get('bb7l').split(',') : undefined, vd: qs.get('vd') === '0' ? 0 : undefined, vspl: qs.get('vspl') ? qs.get('vspl').split(',') : undefined, ottl: qs.get('ottl') ? qs.get('ottl').split(',') : undefined, azl: qs.get('azl') ? qs.get('azl').split(',') : undefined });
     }
     if (!cfg) cfg = Object.assign({}, DEFAULT_CFG, { g: [], srv: [] });
     {
@@ -22560,74 +22450,42 @@ const server = http.createServer((req, res) => FG_CONTEXT.run({ active: true }, 
     let m;
     // সব-পথ-লগ (৪০৪-ও-দৃশ্যমান-হোক):
     logReq(p, 0, -1, 'route-in', RVA);
-    // ── Live TV & Sports proxy routes (ClownTV / JioTV+ / Sports -> 293c2a7d7dd6-livetv) ──
-    if ((m = p.match(/^\/catalog\/tv\/([A-Za-z0-9_-]+)(?:\/(.*))?\.json$/))) {
-      const t0 = Date.now();
-      const base = livetvAddonBase(req);
-      if (!base) return sendJson(res, 200, { metas: [] });
-      const catId = m[1], extra = m[2] ? '/' + m[2] : '';
-      const isJtv = catId === 'jiotv-plus' || catId.startsWith('jiotv-cat-');
-      const isSpt = catId === 'sports-all' || catId.startsWith('sports-');
-      if (isJtv && cfg.jtv !== 1) return sendJson(res, 200, { metas: [] });
-      if (isSpt && cfg.spt === 0) return sendJson(res, 200, { metas: [] });
-      if (!isJtv && !isSpt && cfg.ltv === 0) return sendJson(res, 200, { metas: [] });
-      const qp = new URLSearchParams((req.url.split('?')[1] || ''));
-      const tzP = (isSpt && !qp.has('tz'))
-        ? (cfg.sptz ? Promise.resolve(cfg.sptz) : resolveClientTz(req))
-        : Promise.resolve('');
-      return tzP.then(tz => {
-        if (!isSpt) {
-          if ((isJtv ? cfg.jtvcl : cfg.ltvcl) === 1 && !qp.has('clean')) qp.set('clean', '1');
-          const selCats = isJtv ? cfg.jtvc : cfg.ltvc;
-          if (!catId.startsWith('live-tv-cat-') && !catId.startsWith('jiotv-cat-') && Array.isArray(selCats) && selCats.length && !qp.has('cats')) {
-            qp.set('cats', selCats.join(','));
-          }
-        } else if (tz && !qp.has('tz')) {
-          qp.set('tz', tz);
-        }
-        const qs = qp.toString();
-        const targetUrl = base + '/catalog/tv/' + encodeURIComponent(catId) + extra + '.json' + (qs ? '?' + qs : '');
-        return directGet(targetUrl, 10000);
-      }).then(b => {
-        const j = JSON.parse(String(b || '{"metas":[]}'));
-        logReq(p, Date.now() - t0, (j && Array.isArray(j.metas)) ? j.metas.length : 0);
-        sendJson(res, 200, j);
-      }, e => { logReq(p, Date.now() - t0, 0, e && e.message); sendJson(res, 200, { metas: [] }); });
-    }
-    if ((m = p.match(/^\/meta\/tv\/(.+)\.json$/))) {
-      const t0 = Date.now();
+    // ── Eporner (18+) catalog + meta + stream (proxied via livetvAddonBase) ──
+    if ((m = p.match(/^\/meta\/movie\/ep(?:%3A|:)([a-zA-Z0-9_-]+)\.json$/))) {
+      if (cfg.ep === 0) return sendJson(res, 200, { meta: null });
       const base = livetvAddonBase(req);
       if (!base) return sendJson(res, 200, { meta: null });
-      const rawId = decodeURIComponent(m[1]);
-      if (rawId.startsWith('jtv:') && cfg.jtv !== 1) return sendJson(res, 200, { meta: null });
-      if (rawId.startsWith('spt:') && cfg.spt === 0) return sendJson(res, 200, { meta: null });
-      if (!rawId.startsWith('jtv:') && !rawId.startsWith('spt:') && cfg.ltv === 0) return sendJson(res, 200, { meta: null });
-      const qp = new URLSearchParams((req.url.split('?')[1] || ''));
-      const tzP = (rawId.startsWith('spt:') && !qp.has('tz'))
-        ? (cfg.sptz ? Promise.resolve(cfg.sptz) : resolveClientTz(req))
-        : Promise.resolve('');
-      return tzP.then(tz => {
-        if (tz && !qp.has('tz')) qp.set('tz', tz);
-        const qs = qp.toString();
-        return directGet(base + '/meta/tv/' + encodeURIComponent(rawId) + '.json' + (qs ? '?' + qs : ''), 10000);
-      }).then(b => {
+      const t0 = Date.now();
+      return directGet(base + '/meta/movie/ep:' + encodeURIComponent(m[1]) + '.json', 10400).then(b => {
         const j = JSON.parse(String(b || '{"meta":null}'));
         logReq(p, Date.now() - t0, j && j.meta ? 1 : 0);
         sendJson(res, 200, j);
       }, e => { logReq(p, Date.now() - t0, 0, e && e.message); sendJson(res, 200, { meta: null }); });
     }
-    if ((m = p.match(/^\/stream\/tv\/(.+)\.json$/))) {
+    if ((m = p.match(/^\/catalog\/movie\/eporner(?:\/(.*))?\.json$/))) {
+      if (cfg.ep === 0) return sendJson(res, 200, { metas: [] });
+      const base = livetvAddonBase(req);
+      if (!base) return sendJson(res, 200, { metas: [] });
+      const ex = {};
+      if (m[1]) m[1].split('&').forEach(kv => { const i3 = kv.indexOf('='); if (i3 > 0) ex[kv.slice(0, i3)] = decodeURIComponent(kv.slice(i3 + 1)); });
+      try { for (const [qk, qv] of new URLSearchParams((req.url || '').split('?')[1] || '')) if (!ex[qk]) ex[qk] = qv; } catch (_) { }
+      const qs = new URLSearchParams();
+      if (ex.genre) qs.set('genre', ex.genre);
+      if (ex.search) qs.set('search', ex.search);
+      if (ex.skip) qs.set('skip', ex.skip);
       const t0 = Date.now();
+      return directGet(base + '/catalog/movie/eporner.json' + (qs.toString() ? '?' + qs.toString() : ''), 10400).then(b => {
+        const j = JSON.parse(String(b || '{"metas":[]}'));
+        logReq(p, Date.now() - t0, (j && Array.isArray(j.metas)) ? j.metas.length : 0);
+        sendJson(res, 200, j);
+      }, e => { logReq(p, Date.now() - t0, 0, e && e.message); sendJson(res, 200, { metas: [] }); });
+    }
+    if ((m = p.match(/^\/stream\/movie\/ep(?:%3A|:)([a-zA-Z0-9_-]+)\.json$/))) {
+      if (cfg.ep === 0) return sendJson(res, 200, { streams: [] });
       const base = livetvAddonBase(req);
       if (!base) return sendJson(res, 200, { streams: [] });
-      const rawId = decodeURIComponent(m[1]);
-      if (rawId.startsWith('jtv:') && cfg.jtv !== 1) return sendJson(res, 200, { streams: [] });
-      if (rawId.startsWith('spt:') && cfg.spt === 0) return sendJson(res, 200, { streams: [] });
-      if (!rawId.startsWith('jtv:') && !rawId.startsWith('spt:') && cfg.ltv === 0) return sendJson(res, 200, { streams: [] });
-      const qp = new URLSearchParams((req.url.split('?')[1] || ''));
-      if (cfg.sptz && !qp.has('tz')) qp.set('tz', cfg.sptz);
-      const qs = qp.toString();
-      return directGet(base + '/stream/tv/' + encodeURIComponent(rawId) + '.json' + (qs ? '?' + qs : ''), 11000).then(b => {
+      const t0 = Date.now();
+      return directGet(base + '/stream/movie/ep:' + encodeURIComponent(m[1]) + '.json', 10800).then(b => {
         const j = JSON.parse(String(b || '{"streams":[]}'));
         logReq(p, Date.now() - t0, (j && Array.isArray(j.streams)) ? j.streams.length : 0);
         sendJson(res, 200, j);

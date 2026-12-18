@@ -64,9 +64,8 @@ test('526 DASH PREFETCH: vhsDashNextUrls + vhsDashPrefetchFromMpd resolve 4 sequ
 test('526 HUANGGUO + SIBLING ADDONS: dynamic hg catalog sync + img/m3u8 proxy + trimz subtitles wired', () => {
   assert.ok(src.includes("id: 'huangguo', name: 'Huangguo Drama'"), 'manifest declares Huangguo Drama catalog');
   assert.ok(src.includes('function hgSyncCats('), 'dynamic Huangguo catalog sync wired');
-  assert.ok(src.includes("{ name: 'meta', types: ['series'], idPrefixes: ['hg'] }"), 'manifest declares hg meta');
-  assert.ok(src.includes("{ name: 'subtitles', types: ['series'], idPrefixes: ['hg'] }"), 'manifest declares hg subtitles');
-  assert.ok(src.includes("idPrefixes: ['tt', 'tmdb', 'trimz']"), 'cfgged subtitles includes trimz');
+  assert.ok(src.includes("customSeriesPrefixes.push('hg')"), 'manifest declares hg meta');
+  assert.ok(src.includes("idPrefixes: ['tt', 'tmdb', ...(cfg.trimz !== 0 ? ['trimz'] : []), ...(cfg.hg !== 0 ? ['hg'] : [])]"), 'manifest declares hg & trimz subtitles');
   assert.ok(src.includes('catalog/series/huangguo'), 'huangguo catalog proxy route');
   assert.ok(src.includes('hg(?:%3A|:)'), 'hg meta/stream proxy route');
   assert.ok(src.includes("pp0[0] === 'hg'"), 'hg subtitles proxy branch');
