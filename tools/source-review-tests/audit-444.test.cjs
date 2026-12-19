@@ -34,7 +34,6 @@ test('444 budget table: every source primary window/default <= 10750ms', () => {
     ['texa TEXA_ADDON_TMO', /TEXA_ADDON_TMO \|\| (\d+)/, 10500],
     ['lexa LEXA_ADDON_TMO', /LEXA_ADDON_TMO \|\| (\d+)/, 10500],
     ['vsp VSPWS', /VSPWS \|\| (\d+)/, 9800],
-    ['ott OTTWS', /OTTWS \|\| (\d+)/, 9800],
     ['az azLeft window', /azLeft = \(\) => Math\.max\(0, (\d+) - \(Date\.now\(\) - t3\)\)/, 9400],
     ['bf WS (bfStreams)', null, 4000], // extracted from slice below
     ['cinejoy budget cap', null, 11000],/* v485 */
@@ -85,18 +84,8 @@ test('444 vsp: 6-hop chain windowed by hopFn (hopMs removed), nmP raced, vsp-win
   assert.ok(slice.includes('const hopFn = () =>'), 'hopFn in vspChain scope');
 });
 
-test('444 ott: name/search/detail/episode all raced into the 9.8s window', () => {
-  const a = serverSrc.indexOf('async function ottStreams');
-  const b = serverSrc.indexOf('async function azStreams', a);
-  assert.ok(a > 0 && b > a);
-  const slice = serverSrc.slice(a, b);
-  assert.ok(slice.includes('OTTWS || 9800'), 'ott window declared');
-  assert.equal((slice.match(/new Promise\(r => setTimeout\(\(\) => r\(null\), Math\.max\(250, leftO\(\)\)\)\)/g) || []).length, 3,
-    'search + detail + episode raced with leftO');
-  assert.ok(slice.includes("r(''), Math.min(3500, Math.max(250, leftO()))"), 'name raced with leftO');
-  assert.ok(slice.includes('r(0), Math.min(1500, Math.max(250, leftO()))'), 'year raced with leftO');
-  // null-safety kept: timeouts resolve null → guarded downstream
-  assert.ok(slice.includes('const s1 = await Promise.race(['));
+test('444 ottStreams removed cleanly', () => {
+  assert.ok(!serverSrc.includes('async function ottStreams'), 'ottStreams must be removed');
 });
 
 test('444 az: name/year raced + search/watch timeouts clamped to azLeft', () => {

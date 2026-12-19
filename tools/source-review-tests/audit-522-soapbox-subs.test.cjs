@@ -33,7 +33,7 @@ test('522 SERVER: /subtitles-রুটে trimz-শাখা + /trimz/sub VTT-�
   assert.ok(src.includes("pp0[0] !== 'trimz' || kind !== 'series' || (cfg && cfg.trimz === 0)"), 'trimz-গার্ড');
   assert.ok(src.includes('TRZ_LIB.subsFor(slug, Number(pp0[3] || pp0[2] || 1), 6000, originOf(req))'), 'subsFor-সংযোগ');
   assert.ok(src.includes('TRZ_LIB.renderVtt('), '/trimz/sub VTT route');
-  assert.ok(src.includes('done2(mb.concat(ottSubsFor(kind, idPath), az, tz))'), 'merge-তে-tz');
+  assert.ok(src.includes('done2(mb.concat(az, tz))'), 'merge-তে-tz');
 });
 
 test('522 MODULE: subsFor রিটার্ন করে রিয়েল ২০-ভাষার ট্র্যাক বা নেটবিহীনে খালি []', async () => {

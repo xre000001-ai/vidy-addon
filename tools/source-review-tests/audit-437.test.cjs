@@ -174,49 +174,8 @@ test('437 twrFetch skips rtDubMap for render-ready cards (zero 6.4s rareanimes.m
   assert.ok(Date.now() - t0 < 450);
 });
 
-test('437 ottGet short-circuits real h404 without proxy retries and hedges ott SPOOL when direct stalls', async () => {
-  let poolCalls = 0;
-  let mode = '404';
-  const stallTimers = [];
-  const ctx = {
-    Date, Promise, Set, Map, Math, Number, String, JSON, Error,
-    setTimeout, clearTimeout,
-    DBG: false, NOCACHE: true,
-    OTT_MEMO: new Map(),
-    OTT_HOSTS: ['https://api3.devcorp.me', 'https://api2.devcorp.me'],
-    OTT_API: 'https://api3.devcorp.me',
-    OTT_DIR_COOL_UNTIL: 0,
-    ottDec: () => null,
-    vspPick: () => null,
-    vspMark: () => {},
-    vspText: async () => {
-      if (mode === '404') throw new Error('h404');
-      await new Promise(r => { stallTimers.push(setTimeout(r, 4000)); });
-      throw new Error('timeout');
-    },
-    racePool: async () => {
-      poolCalls++;
-      return { body: JSON.stringify({ result: [{ id: 1, title: 'Squid Game', year: 2021, type: 'drama' }] }), px: '1.2.3.4:8080' };
-    },
-  };
-  vm.createContext(ctx);
-  vm.runInContext(namedFunction(serverSrc, 'ottGet'), ctx);
-
-  try {
-    const miss = await ctx.ottGet('https://api3.devcorp.me/vod/999/detail', 'd:999', 60000);
-    assert.equal(miss, null);
-    assert.equal(poolCalls, 0, 'h404 from OTT_HOSTS must not waste proxy calls');
-
-    mode = 'stall';
-    const t0 = Date.now();
-    const hit = await ctx.ottGet('https://api3.devcorp.me/vod/search?page=1&keyword=squid', 's:squid', 60000);
-    const el = Date.now() - t0;
-    assert.ok(hit && Array.isArray(hit.result) && hit.result.length === 1);
-    assert.equal(poolCalls, 1, 'stalled direct must hedge via ott SPOOL');
-    assert.ok(el < 2200, 'ottGet hedge must resolve around ~650ms without waiting 4000ms direct timeout');
-  } finally {
-    for (const t of stallTimers) clearTimeout(t);
-  }
+test('437 ottGet removed cleanly', () => {
+  assert.ok(!serverSrc.includes('function ottGet('), 'ottGet must stay removed');
 });
 
 test('437 findTmdbInfo and nameForTmdb cross-seed series/tv names, years, and external_ids to eliminate duplicate TMDB waterfalls', async () => {

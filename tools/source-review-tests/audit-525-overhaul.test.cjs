@@ -9,13 +9,12 @@ const src = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
 
 test('526 EDGE BUDGET + VIDY HEDGE: full 11.55s BeamUp window without early cutoff', () => {
   assert.ok(src.includes("if (!process.env.SDL) process.env.SDL = '11550'"), 'SDL=11550 default');
-  assert.ok(src.includes("if (!process.env.FGCUT) process.env.FGCUT = '11250'"), 'FGCUT=11250 default');
-  assert.ok(src.includes("if (!process.env.VPICK) process.env.VPICK = '10200'"), 'VPICK=10200 default');
+  assert.ok(src.includes("if (!process.env.FGCUT) process.env.FGCUT = '11300'"), 'FGCUT=11300 default');
+  assert.ok(src.includes("if (!process.env.VPICK) process.env.VPICK = '10400'"), 'VPICK=10400 default');
   assert.ok(src.includes("if (!process.env.PXVTO) process.env.PXVTO = '4300'"), 'PXVTO=4300 default');
-  assert.ok(src.includes("Number(process.env.VMETA_IM_MS)) || 450"), 'vidyMetaQ bounded 450ms');
+  assert.ok(src.includes("Number(process.env.VMETA_IM_MS)) || 850"), 'vidyMetaQ bounded 850ms');
   assert.ok(src.includes("process.env.HD_BASE || 'https://new18.hdhub4u.cl'"), 'HD_BASE updated to new18');
   assert.ok(src.includes("pingora\\.fyi"), 'pingora Origin header fix present');
-  assert.ok(src.includes("process.env.OTTWS = '10500'"), 'AsianTV window 10500');
 });
 
 test('526 DASH PREFETCH: vhsDashNextUrls + vhsDashPrefetchFromMpd resolve 4 sequential WebM/m4s segments', () => {

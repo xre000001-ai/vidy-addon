@@ -124,44 +124,10 @@ test('434 vspStreams prefers caller origin over VSP_PUB and /vsp/ relay is not g
   assert.equal(cards[0].url, 'https://custom-host.example/vsp/t/tok1.m3u8');
 });
 
-test('434 mmVidrift checks VR_PAGE cache before network/curl and mmvidrift.cjs handles brackets inside strings', async () => {
-  const fnCode = namedFunction(serverSrc, 'mmVidrift');
-  let networkTouches = 0;
-  const cachedHtml = '<script>const orionStreams = [{"url":"https://cdn.example/master.m3u8","quality":"1080p","type":"hls"}];</script>';
-  const vrPage = new Map([['27205|m', { ts: Date.now(), html: cachedHtml }]]);
-  const ctx = {
-    VR_BASE: 'https://vidrift.example',
-    VR_REF: 'https://vidrift.example/',
-    VR_CF_UNTIL: 0,
-    UA: 'TestUA',
-    VR_ST: { page: 0, cache: 0, ok: 0, err: 0 },
-    VR_PAGE: vrPage,
-    Date, Math, String, Promise, Error, AbortSignal, parseInt,
-    mlsCurl() { networkTouches++; return Promise.reject(new Error('should-not-run')); },
-    fetch() { networkTouches++; return Promise.reject(new Error('should-not-run')); },
-    mmRacePool() { networkTouches++; return Promise.reject(new Error('should-not-run')); },
-    racePool() { networkTouches++; return Promise.reject(new Error('should-not-run')); },
-    MM_VIDRIFT: require('../vidy-runtime/mmvidrift.cjs'),
-  };
-  vm.createContext(ctx);
-  vm.runInContext(fnCode, ctx);
-  await ctx.mmVidrift(27205, false, 0, 0, 5000).catch(() => []);
-  assert.equal(networkTouches, 0, 'VR_PAGE cache hit must not spawn mlsCurl or proxy races');
-  assert.equal(ctx.VR_ST.cache, 1);
-
-  const { orionStreams, cardsFromStreams } = require('../vidy-runtime/mmvidrift.cjs');
-  const bracketInStrHtml = `
-    <script>
-      window.__DATA__ = {"orionStreams":[
-        {"name":"Orion | Director's Cut [1080p] · Original","url":"/api/hls/stream.m3u8","rungs":[{"height":1080}]}
-      ]};
-    </script>`;
-  const streams = orionStreams(bracketInStrHtml);
-  assert.equal(streams.length, 1);
-  assert.equal(streams[0].url, '/api/hls/stream.m3u8');
-  const cards = cardsFromStreams(streams, 'https://vidrift.example', 720);
-  assert.equal(cards.length, 1);
-  assert.equal(cards[0].lang, 'English');
+test('434 mmVidrift removed completely and nexa-browser.js loads cleanly', () => {
+  assert.ok(!serverSrc.includes('mmVidrift('), 'mmVidrift must be removed');
+  assert.ok(!serverSrc.includes('bb7Streams('), 'bb7Streams must be removed');
+  assert.ok(!fs.existsSync(path.join(root, 'tools/vidy-runtime/mmvidrift.cjs')));
 });
 
 test('434 nexa-browser.js loads cleanly without ReferenceError and nexa/nexa-cap invariants hold', () => {

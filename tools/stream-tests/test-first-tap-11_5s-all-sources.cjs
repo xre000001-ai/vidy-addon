@@ -64,9 +64,9 @@ function loadWithSources(env = {}) {
   {
     const run = loadWithSources({ SDL: '1000', FGCUT: '450', VSCAP: '430', NXW: '430', VPICK: '400', VFLOOR: '10', SPAT: '15', HM_WIN: '430', DDL_WIN: '430' });
     const childNex = ['p4u', 'nm', 'vn', 'ap', 'ra', 'ak'].map(k => ({ url: 'https://cdn.example/' + k, _nxSrc: k, quality: '1080' }));
-    const childTx = ['bb', 'kh', 'as', 'mr'].map(k => ({ url: 'https://cdn.example/' + k, _txSrc: k, quality: '1080' }));
+    const childTx = ['bb', 'kh', 'as', 'mr', 'mdk', 'fj', 'kd'].map(k => ({ url: 'https://cdn.example/' + k, _txSrc: k, quality: '1080' }));
     const childLx = ['cn', 'vg', 'fl'].map(k => ({ url: 'https://cdn.example/' + k, _lxSrc: k, quality: '1080' }));
-    const keys = ['nx', 'tw', 'rt', 'mm', 'm4u', 'sky', 'hm', 'hd', 'mlb', 'mls', 'dt', 'vl', 'bb7', 'az', 'nex', 'tx', 'lx', 'cj'];
+    const keys = ['nx', 'tw', 'rt', 'mm', 'm4u', 'sky', 'hm', 'hd', 'mlb', 'mls', 'dt', 'vl', 'az', 'nex', 'tx', 'lx', 'cj'];
     const srcs = keys.map((key, idx) => {
       const ms = 60 + (idx % 6) * 45; // 60..285ms (represents 2s..9.8s inside 11.5s)
       const payload = key === 'nex' ? childNex : key === 'tx' ? childTx : key === 'lx' ? childLx : [
@@ -80,14 +80,14 @@ function loadWithSources(env = {}) {
     const elapsed = Date.now() - t0;
     const urls = new Set(Array.from(out, c => c.url));
     assert(urls.has('https://cdn.example/vidy-miami') && urls.has('https://cdn.example/vidy-boise'), 'Vidy servers must be present on tap-1');
-    for (const k of ['nx', 'tw', 'rt', 'mm', 'm4u', 'sky', 'hm', 'hd', 'mlb', 'mls', 'dt', 'vl', 'bb7', 'az', 'cj']) {
+    for (const k of ['nx', 'tw', 'rt', 'mm', 'm4u', 'sky', 'hm', 'hd', 'mlb', 'mls', 'dt', 'vl', 'az', 'cj']) {
       assert(urls.has('https://cdn.example/' + k + '-1080'), 'Missing 1080 stream on tap-1 for ' + k);
       assert(urls.has('https://cdn.example/' + k + '-2160'), 'Missing 2160 stream on tap-1 for ' + k);
     }
-    for (const k of ['p4u', 'nm', 'vn', 'ap', 'ra', 'ak', 'bb', 'kh', 'as', 'mr', 'cn', 'vg', 'fl']) {
+    for (const k of ['p4u', 'nm', 'vn', 'ap', 'ra', 'ak', 'bb', 'kh', 'as', 'mr', 'mdk', 'fj', 'kd', 'cn', 'vg', 'fl']) {
       assert(urls.has('https://cdn.example/' + k), 'Missing remote child source on tap-1 for ' + k);
     }
-    assert.equal(urls.size, 2 + 15 * 2 + 13, 'All 29 sources must return all their streams on tap-1');
+    assert.equal(urls.size, 2 + 14 * 2 + 16, 'All sources must return all their streams on tap-1');
     assert(elapsed < 440, 'When all 29 sources finish early, scheduler must return immediately without idling to cutoff');
   }
 

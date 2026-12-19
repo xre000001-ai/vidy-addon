@@ -491,6 +491,16 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
         </div>
       </div>
 
+      <div class="card" id="jpCard">
+        <div class="src-hd">
+          <div class="s-body">
+            <div class="s-name">JustPorn (18+)</div>
+            <div class="s-desc">Full JustPorn catalog with 70+ categories, search, pagination &amp; 4K/1080p/720p MP4 playback</div>
+          </div>
+          <div class="sw on" id="sw-jp"></div>
+        </div>
+      </div>
+
       <div class="card" id="jgCard">
         <div class="src-hd">
           <div class="s-body">
@@ -658,14 +668,13 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
   var SUBS=[[1,'On'],[0,'No subs']];
 
   /* ─────────── state (server-contract keys) ─────────── */
-  var CAT_KEYS=[['ep','Eporner (18+)'],['jg','JAV.guru (18+)'],['hmm','HentaiMama (18+)'],['hg','Huangguo Drama'],['trimz','Soapbox']];
-  var st={v:1,q:[],sub:1,srv:SRVS.map(function(x){return x[0];}),nx:1,nxq:[],nxl:[],rt:1,rtl:[],rtq:[],tw:1,twq:[],twl:[],mm:1,mmr:0,mmq:[],mml:[],m4u:1,m4ur:0,m4uq:[],m4ul:[],sky:1,skyr:0,hm:1,hmr:0,skyq:[],hmq:[],skyl:[],hml:[],hd:1,hdr:0,hdq:[],hdl:[],vl:1,vlq:[],vll:[],bb7:1,bb7q:[],bb7l:[],az:1,azq:[],azl:[],mlb:1,mlbr:0,mls:1,mlsr:0,dt:1,dtq:[],dtl:[],ep:1,jg:1,hmm:1,hg:1,trimz:1,rtsrv:[]};
+  var CAT_KEYS=[['ep','Eporner (18+)'],['jp','JustPorn (18+)'],['jg','JAV.guru (18+)'],['hmm','HentaiMama (18+)'],['hg','Huangguo Drama'],['trimz','Soapbox']];
+  var st={v:1,q:[],sub:1,srv:SRVS.map(function(x){return x[0];}),nx:1,nxq:[],nxl:[],rt:1,rtl:[],rtq:[],tw:1,twq:[],twl:[],mm:1,mmr:0,mmq:[],mml:[],m4u:1,m4ur:0,m4uq:[],m4ul:[],sky:1,skyr:0,hm:1,hmr:0,skyq:[],hmq:[],skyl:[],hml:[],hd:1,hdr:0,hdq:[],hdl:[],vl:1,vlq:[],vll:[],az:1,azq:[],azl:[],mlb:1,mlbr:0,mls:1,mlsr:0,dt:1,dtq:[],dtl:[],ep:1,jp:1,jg:1,hmm:1,hg:1,trimz:1,rtsrv:[]};
   st.cj=1;st.cjq=[];st.cjsrv=[];
   var CJSRV=[['light','Light','Adaptive HLS · direct CDN'],['nebula','Nebula','Adaptive HLS · direct CDN'],['sirius','Sirius','Adaptive HLS · direct CDN'],['polaris','Polaris','HLS · direct CDN']];
 
   var NEXA_SRCS=[
     ['p4u','Play4u','play4u hls movies series multi audio','ms',1,'nex'],
-    ['vd','VidRift','vidrift bigbang atlas orion vela titan evion vexon anime dub movies series','ms',1],
     ['vn','VidNest','vidnest hls mp4 movies series multi audio','ms',1],
     ['ap','Ani.Pm','anipm ani.pm anime hls settlar beta megaplay multi audio','an',1],
     ['ra','Re:ANIME','reanime anime hls mkv flixcloud dual audio','an',1],
@@ -677,7 +686,10 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     ['cy','Cyneva','cyneva hls 4k 1080p multi audio subtitles polaris nebula','ms',1],
     ['kh','4kHdHub','4khdhub ddl mkv 4k hdr workers pixeldrain fsl','ddl',1],
     ['as','AnimeSalt','animesalt anime cartoons hls multi audio subtitles ravok megaplay','an',1],
-    ['mr','Miruro','miruro anime ssub sub dub hls keeply sun bee hop knob','an',1]
+    ['mr','Miruro','miruro anime ssub sub dub hls keeply sun bee hop knob','an',1],
+    ['mdk','MovieDokan','moviedokan ddl mkv gdirect fastdl dual audio','ddl',1],
+    ['fj','Fojik','fojik ddl mkv r2 boabd dual audio movies','ddl',1],
+    ['kd','KatDrama','katdrama kdrama hindi dubbed hubcloud pixeldrain','ddl',1]
   ];
   TEXA_SRCS.forEach(function(rs){ st[rs[0]]=1; st[rs[0]+'q']=[]; st[rs[0]+'l']=[]; });
   var LEXA_SRCS=[
@@ -702,7 +714,6 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     ['hm','HindMovie','hindmovie ddl mkv hindi dual audio',1],
     ['hd','HDHub4u','hdhub4u ddl mkv hindi hubcloud',1],
     ['vl','VidLink','vidlink mp4 hls multi audio subtitles movies series',1],
-    ['bb7','BigBang','bigbang 7movies vidrift mkv hls movies series',1],
     ['az','AniZone','anizone anime hls subtitles',1],
     ['mlb','MovieLinkBD','movielinkbd ddl mkv fsl hubcloud bengali',1],
     ['mls','MLSBD','mlsbd ddl mkv gdflix watch bengali',1],
@@ -713,7 +724,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
    .concat([
     ['cj','CineJoy','cinejoy hls movies series light nebula sirius polaris',1]
   ]);
-  var SRC_CAT={v:'ms',nx:'ms',rt:'an',tw:'an',mm:'ms',m4u:'ddl',sky:'ddl',hm:'ddl',hd:'ddl',vl:'ms',bb7:'ms',az:'an',mlb:'ddl',mls:'ddl',dt:'an',cj:'ms'};
+  var SRC_CAT={v:'ms',nx:'ms',rt:'an',tw:'an',mm:'ms',m4u:'ddl',sky:'ddl',hm:'ddl',hd:'ddl',vl:'ms',az:'an',mlb:'ddl',mls:'ddl',dt:'an',cj:'ms'};
   NEXA_SRCS.forEach(function(rs){ SRC_CAT[rs[0]]=rs[3]||'ms'; });
   TEXA_SRCS.forEach(function(rs){ SRC_CAT[rs[0]]=rs[3]||'ms'; });
   LEXA_SRCS.forEach(function(rs){ SRC_CAT[rs[0]]=rs[3]||'ms'; });
@@ -774,9 +785,6 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
       if(o.vl===0||(o.vsp===0&&o.vl===undefined))st.vl=0;
       if(o.vlq||o.vspq)st.vlq=numL(o.vlq||o.vspq,[2160,1080,720,480,360]);
       if(o.vll||o.vspl)st.vll=strL(o.vll||o.vspl,LK);
-      if(o.bb7===0||(o.ott===0&&o.bb7===undefined))st.bb7=0;
-      if(o.bb7q||o.ottq)st.bb7q=numL(o.bb7q||o.ottq,[2160,1080,720,480,360]);
-      if(o.bb7l||o.ottl)st.bb7l=strL(o.bb7l||o.ottl,LK);
       if(o.mlb===1)st.mlb=1; else if(o.mlb===0)st.mlb=0;
       if([0,480,720,1080,2160].indexOf(o.mlbr)>=0)st.mlbr=o.mlbr;
       if(o.mls===1)st.mls=1; else if(o.mls===0)st.mls=0;
@@ -884,11 +892,6 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     else{
       if(st.vlq.length)c.vlq=st.vlq.slice();
       if(st.vll.length)c.vll=st.vll.slice();
-    }
-    if(st.bb7===0)c.bb7=0;
-    else{
-      if(st.bb7q.length)c.bb7q=st.bb7q.slice();
-      if(st.bb7l.length)c.bb7l=st.bb7l.slice();
     }
     if(st.az===0)c.az=0;
     else{
@@ -1242,9 +1245,6 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     o=tuneCard('tune-vl','vl','VidLink');h.appendChild(o.card);
     chipsInto(o.zone,'Resolutions',st.vlq,RES,rebuild,'',1);
     chipsInto(o.zone,'Audio languages',st.vll,LANGS,rebuild);
-    o=tuneCard('tune-bb7','bb7','BigBang');h.appendChild(o.card);
-    chipsInto(o.zone,'Resolutions',st.bb7q,RES,rebuild,'',1);
-    chipsInto(o.zone,'Audio languages',st.bb7l,LANGS,rebuild);
     o=tuneCard('tune-az','az','AniZone');h.appendChild(o.card);
     chipsInto(o.zone,'Resolutions',st.azq,RES,rebuild,'',1);
     chipsInto(o.zone,'Audio languages',st.azl,LANGS,rebuild);
@@ -1352,7 +1352,6 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     if(st.mlb===1&&st.mlbr)f++;
     if(st.mls===1&&st.mlsr)f++;
     if(st.vl===1&&(st.vlq.length||st.vll.length))f++;
-    if(st.bb7===1&&(st.bb7q.length||st.bb7l.length))f++;
     if(st.az===1&&(st.azq.length||st.azl.length))f++;
     if(st.dt===1&&(st.dtq.length||st.dtl.length))f++;
     NEXA_SRCS.forEach(function(rs){ var rk=rs[0]; if(st[rk]===1&&(st[rk+'q'].length||st[rk+'l'].length))f++; });
@@ -1384,8 +1383,8 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
   }
   function summary(){
     var s=$('summ');s.innerHTML='';
-    var QK={cj:'cjq',v:'q',nx:'nxq',rt:'rtq',tw:'twq',mm:'mmq',m4u:'m4uq',sky:'skyq',hm:'hmq',hd:'hdq',mlb:'mlbr',mls:'mlsr',vl:'vlq',bb7:'bb7q',az:'azq',dt:'dtq'};
-    var LKK={nx:'nxl',rt:'rtl',tw:'twl',mm:'mml',m4u:'m4ul',sky:'skyl',hm:'hml',hd:'hdl',vl:'vll',bb7:'bb7l',az:'azl',dt:'dtl'};
+    var QK={cj:'cjq',v:'q',nx:'nxq',rt:'rtq',tw:'twq',mm:'mmq',m4u:'m4uq',sky:'skyq',hm:'hmq',hd:'hdq',mlb:'mlbr',mls:'mlsr',vl:'vlq',az:'azq',dt:'dtq'};
+    var LKK={nx:'nxl',rt:'rtl',tw:'twl',mm:'mml',m4u:'m4ul',sky:'skyl',hm:'hml',hd:'hdl',vl:'vll',az:'azl',dt:'dtl'};
     NEXA_SRCS.forEach(function(rs){ QK[rs[0]]=rs[0]+'q'; LKK[rs[0]]=rs[0]+'l'; });
     TEXA_SRCS.forEach(function(rs){ QK[rs[0]]=rs[0]+'q'; LKK[rs[0]]=rs[0]+'l'; });
     LEXA_SRCS.forEach(function(rs){ QK[rs[0]]=rs[0]+'q'; LKK[rs[0]]=rs[0]+'l'; });

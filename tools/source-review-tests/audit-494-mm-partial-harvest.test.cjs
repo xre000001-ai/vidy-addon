@@ -10,7 +10,7 @@ test('v494-family: mm harvest races a partial-snapshot safety guard (10.1s since
   assert.ok(src.includes('partial-harvest @'), 'partial marker');
   assert.ok(src.includes('mmHarvestProviders(_mmPs, 1)'), 'partial snapshot over the same promises');
   assert.ok(/MMWOB \|\| 10800/.test(src), 'MM window unchanged');
-  assert.ok(src.includes('const _mmPs = [hubP, indexP, indexExpandP, vbP, orionP, novaP, vrp]'), 'same provider set');
+  assert.ok(src.includes('const _mmPs = [hubP, indexP, indexExpandP, vbP, orionP, novaP]'), 'same provider set without VidRift');
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   assert.ok(parseInt(String(pkg.version).split('.')[2], 10) >= 494, 'version >= 494');
 });

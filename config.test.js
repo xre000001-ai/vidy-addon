@@ -16,18 +16,16 @@ setTimeout(()=>{try{
   let c,o;
   /* সোর্স */
   // v1.15.86+: Pengu-সোর্স সম্পূর্ণ সরানো, Sky Movies ও BollyFlix নিজস্ব সোর্স + Texa (vr/cy/kh/as/mr) + Lexa (cn/vg/fl) ⇒ মোট ৩০ কার্ড (Live TV আলাদা ট্যাবে)
-  c=d.querySelectorAll('#srcGrid .card').length===33;A('সোর্স-কার্ড ৩৩টি (30+bk/mh/md, vd replaces ps)',c);
+  c=d.querySelectorAll('#srcGrid .card').length===34;A('সোর্স-কার্ড ৩৪টি (no vd/bb7, +mdk/fj/kd)',c);
   c=!!d.getElementById('card-sky')&&d.getElementById('card-sky').textContent.indexOf('Sky Movies')>=0;A('সোর্স-কার্ড: Sky Movies (নিজস্ব)',c);
   c=!!d.getElementById('card-dt')&&d.getElementById('card-dt').textContent.indexOf('Deadtoons')>=0;A('সোর্স-কার্ড: Deadtoons (নিজস্ব)',c);
   c=!!d.getElementById('tune-dt')&&chips('tune-dt').length===2;A('Deadtoons-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
   c=!!d.getElementById('card-mls')&&d.getElementById('card-mls').textContent.indexOf('MLSBD')>=0;A('সোর্স-কার্ড: MLSBD (নিজস্ব)',c);
-  /* Remote nexa addon → Play4u + NetMirror + VidNest + Ani.Pm + Re:ANIME + Anikoto sources */
+  /* Remote nexa addon → Play4u + VidNest + Ani.Pm + Re:ANIME + Anikoto sources (VidRift & BigBang deleted) */
   c=!!d.getElementById('card-p4u')&&d.getElementById('card-p4u').textContent.indexOf('Play4u')>=0&&!d.getElementById('card-nex');A('সোর্স-কার্ড: Play4u (nexa remote)',c);
   c=!!d.getElementById('tune-p4u')&&chips('tune-p4u').length===2;A('Play4u-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
-  c=!!d.getElementById('card-vd')&&d.getElementById('card-vd').textContent.indexOf('VidRift')>=0&&!d.getElementById('card-ps');A('সোর্স-কার্ড: VidRift (nexa remote, PikaShow gone)',c);
-  c=!!d.getElementById('tune-vd')&&chips('tune-vd').length===2;A('VidRift-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
+  c=!d.getElementById('card-vd')&&!d.getElementById('card-bb7')&&!d.getElementById('card-ps');A('VidRift & BigBang & PikaShow completely removed',c);
   c=!!d.getElementById('card-vl')&&d.getElementById('card-vl').textContent.indexOf('VidLink')>=0;A('সোর্স-কার্ড: VidLink',c);
-  c=!!d.getElementById('card-bb7')&&d.getElementById('card-bb7').textContent.indexOf('BigBang')>=0;A('সোর্স-কার্ড: BigBang',c);
   c=!!d.getElementById('card-vn')&&d.getElementById('card-vn').textContent.indexOf('VidNest')>=0;A('সোর্স-কার্ড: VidNest (nexa remote)',c);
   c=!!d.getElementById('tune-vn')&&chips('tune-vn').length===2;A('VidNest-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
   c=!!d.getElementById('card-ap')&&d.getElementById('card-ap').textContent.indexOf('Ani.Pm')>=0;A('সোর্স-কার্ড: Ani.Pm (nexa remote)',c);
@@ -47,6 +45,9 @@ setTimeout(()=>{try{
   c=!!d.getElementById('tune-as')&&chips('tune-as').length===2;A('AnimeSalt-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
   c=!!d.getElementById('card-mr')&&d.getElementById('card-mr').textContent.indexOf('Miruro')>=0;A('সোর্স-কার্ড: Miruro (texa remote)',c);
   c=!!d.getElementById('tune-mr')&&chips('tune-mr').length===2;A('Miruro-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
+  c=!!d.getElementById('card-mdk')&&d.getElementById('card-mdk').textContent.indexOf('MovieDokan')>=0;A('সোর্স-কার্ড: MovieDokan (texa remote)',c);
+  c=!!d.getElementById('card-fj')&&d.getElementById('card-fj').textContent.indexOf('Fojik')>=0;A('সোর্স-কার্ড: Fojik (texa remote)',c);
+  c=!!d.getElementById('card-kd')&&d.getElementById('card-kd').textContent.indexOf('KatDrama')>=0;A('সোর্স-কার্ড: KatDrama (texa remote)',c);
   /* Remote lexa addon → Cno + VegaMovies + Fli sources */
   c=!!d.getElementById('card-cn')&&d.getElementById('card-cn').textContent.indexOf('Cno')>=0;A('সোর্স-কার্ড: Cno (lexa remote)',c);
   c=!!d.getElementById('tune-cn')&&chips('tune-cn').length===2;A('Cno-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
@@ -117,12 +118,12 @@ setTimeout(()=>{try{
   c=C.st.v===1&&C.st.nx===1;A('দুটোই-আবার-চালু',c);
   /* সব-উৎস-বন্ধ → ব্লক-নয়, শুধু-সতর্কতা */
   var _sv=[];
-  ['v','nx','rt','tw','mm','m4u','sky','hm','hd','vl','bb7','az','mlb','mls','dt','p4u','vd','vn','ap','ra','ak','vr','cy','kh','as','mr','cn','vg','fl','bk','mh','md','cj'].forEach(function(k){if(C.st[k]===1){var sw=d.getElementById('sw-'+k);if(sw)sw.click();_sv.push(k);}});
-  var allOff=['v','nx','rt','tw','mm','m4u','sky','hm','hd','vl','bb7','az','mlb','mls','dt','p4u','vd','vn','ap','ra','ak','vr','cy','kh','as','mr','cn','vg','fl','bk','mh','md','cj'].every(function(k){return C.st[k]===0;});
+  ['v','nx','rt','tw','mm','m4u','sky','hm','hd','vl','az','mlb','mls','dt','p4u','vn','ap','ra','ak','vr','cy','kh','as','mr','mdk','fj','kd','cn','vg','fl','bk','mh','md','cj'].forEach(function(k){if(C.st[k]===1){var sw=d.getElementById('sw-'+k);if(sw)sw.click();_sv.push(k);}});
+  var allOff=['v','nx','rt','tw','mm','m4u','sky','hm','hd','vl','az','mlb','mls','dt','p4u','vn','ap','ra','ak','vr','cy','kh','as','mr','mdk','fj','kd','cn','vg','fl','bk','mh','md','cj'].every(function(k){return C.st[k]===0;});
   c=allOff;A('সব-উৎস-বন্ধ-করা-গেল (ব্লক-নেই)',c);
   c=d.getElementById('toast').textContent.indexOf('All sources off')>=0;A('সব-বন্ধে-সতর্কতা-টোস্ট',c);
   _sv.forEach(function(k){var sw=d.getElementById('sw-'+k);if(sw&&C.st[k]===0)sw.click();});
-  c=['v','nx','rt','tw','mm','m4u','sky','hm','hd','vl','bb7','az','mlb','mls','dt','p4u','vd','vn','ap','ra','ak','vr','cy','kh','as','mr','cn','vg','fl','bk','mh','md','cj'].every(function(k){return C.st[k]===1;});A('সব-উৎস-আবার-চালু',c);
+  c=['v','nx','rt','tw','mm','m4u','sky','hm','hd','vl','az','mlb','mls','dt','p4u','vn','ap','ra','ak','vr','cy','kh','as','mr','mdk','fj','kd','cn','vg','fl','bk','mh','md','cj'].every(function(k){return C.st[k]===1;});A('সব-উৎস-আবার-চালু',c);
   d.getElementById('srvPri').click();c=C.st.srv.length===3;A('srvPri → ৩',c);
   d.getElementById('srvAll').click();c=C.st.srv.length===16;A('srvAll → ১৬',c);
   /* v1.15.81: বুটে-সার্ভার-টাইল-রিড্র (আগে প্রথম-লোডে কোনো-টাইলেই .on থাকত-না) */
@@ -201,11 +202,15 @@ setTimeout(()=>{try{
         A4('mmq-টোকা-লেগে-mmr-বাদ (m4ur-অক্ষত): '+JSON.stringify(o4),o4&&o4.mmq[0]===480&&!('mmr'in o4)&&o4.m4ur===720);if(b4)b3+=b4;
         /* Catalogs tab checks: Eporner (18+) present, ClownTV/JioTV+/Sports gone */
         const catTxt=d.getElementById('tab-cat')?d.getElementById('tab-cat').textContent:'';
-        A4('tab-cat has Eporner (18+) & zero ClownTV/JioTV+/Sports',/Eporner/i.test(catTxt)&&!d.getElementById('tab-ltv')&&!d.getElementById('tab-spt'));
+        A4('tab-cat has Eporner & JustPorn (18+) & zero ClownTV/JioTV+/Sports',/Eporner/i.test(catTxt)&&/JustPorn/i.test(catTxt)&&!d.getElementById('tab-ltv')&&!d.getElementById('tab-spt'));
         d.getElementById('sw-ep').click();
         const oEp=dec(out());
         A4('toggling Eporner off emits ep=0',!!oEp&&oEp.ep===0);
         d.getElementById('sw-ep').click();
+        d.getElementById('sw-jp').click();
+        const oJp=dec(out());
+        A4('toggling JustPorn off emits jp=0',!!oJp&&oJp.jp===0);
+        d.getElementById('sw-jp').click();
         if(errs.length)A4('window-errors: '+errs.join(' | '),false);
         console.log(bad||b2||b3||b4?('--- ব্যর্থ মোট '+(bad+b2+b3+b4)+' ---'):'--- সব-সবুজ ---');
         process.exitCode=(bad||b2||b3||b4)?1:0;

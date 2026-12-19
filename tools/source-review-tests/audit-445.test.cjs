@@ -63,7 +63,7 @@ test('445 mm: five independent providers + index mirrors wired in mmStreams', ()
     ? serverSrc.indexOf('async function mmHub4K', a) : a + 6000;
   assert.ok(a > 0, 'mmStreams found');
   const slice = serverSrc.slice(a, b);
-  for (const call of ['mmVidbolt(', 'mmOrionMovie(', 'mmNova(', 'mmHub4K(', 'mmVidrift(', 'woSubs(']) {
+  for (const call of ['mmVidbolt(', 'mmOrionMovie(', 'mmNova(', 'mmHub4K(', 'woSubs(']) {
     assert.ok(slice.includes(call), `mmStreams wires ${call}`);
   }
   // index has mirrors (github raw → githack → jsdelivr)
