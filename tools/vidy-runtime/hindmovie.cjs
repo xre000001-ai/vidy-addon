@@ -172,12 +172,19 @@ function extractionError(url, status, text) {
 async function request(url, ref, body, proxy, signal) {
   let agent;
   try {
-    const { fetch, ProxyAgent } = require('undici');
-    if (proxy) agent = new ProxyAgent(/:\/\//.test(proxy) ? proxy : 'http://' + proxy);
+    let fetchFn = globalThis.fetch;
+    if (proxy) {
+      const und = require('undici');
+      fetchFn = und.fetch;
+      agent = new und.ProxyAgent(/:\/\//.test(proxy) ? proxy : 'http://' + proxy);
+    } else {
+      try { fetchFn = require('undici').fetch; } catch (_) { fetchFn = globalThis.fetch; }
+    }
+    if (!fetchFn) return null;
     for (let hop = 0; hop < 5; hop++) {
       const host = new URL(url).hostname, cookies = COOKIES.get(host) || {};
-      const r = await fetch(url, {
-        dispatcher: agent, signal, redirect: 'manual', method: body === undefined ? 'GET' : 'POST',
+      const r = await fetchFn(url, {
+        ...(agent ? { dispatcher: agent } : {}), signal, redirect: 'manual', method: body === undefined ? 'GET' : 'POST',
         headers: { 'user-agent': UA, accept: 'text/html,application/json,*/*', ...(ref ? { referer: ref } : {}),
           ...(Object.keys(cookies).length ? { cookie: Object.entries(cookies).map(([k, v]) => k + '=' + v).join('; ') } : {}),
           ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
@@ -207,7 +214,7 @@ async function request(url, ref, body, proxy, signal) {
 }
 function get(url, ms, ref, body, signal) {
   if (signal && signal.aborted) return Promise.resolve({ st: 0, t: '' });
-  const cap = capOf(url), nodes = poolPick(3, cap), controller = new AbortController();
+  const cap = capOf(url), nodes = poolPick(2, cap), controller = new AbortController();
   return new Promise(resolve => {
     let done = false, pending = nodes.length + 1, directTimer;
     const finish = r => {
@@ -265,12 +272,21 @@ function titleScore(title, url) {
   let u;
   try { u = new URL(url); } catch (_) { return -1; }
   if (!/^(?:[a-z0-9-]+\.)?hindmovie\.[a-z]{2,8}$/i.test(u.hostname) || !/^\/[a-z0-9-]+\/?$/i.test(u.pathname)) return -1;
-  const slug = norm(u.pathname), q = norm(title), q2 = q.replace(/^the /, '');
-  if (!q || !q2) return -1;
+  const slug = norm(u.pathname);
+  const candidates = [norm(title)];
+  if (String(title || '').includes(':')) {
+    const short = norm(String(title).split(':')[0]);
+    if (short && short.length >= 4 && !candidates.includes(short)) candidates.push(short);
+  }
   const padded = ' ' + slug + ' ';
-  if (!padded.includes(' ' + q + ' ') && !padded.includes(' ' + q2 + ' ')) return -1;
-  const lead = slug.split(/\b(?:19|20)\d{2}\b|\bseason\b/)[0].trim();
-  return lead === q || lead.replace(/^the /, '') === q2 ? 200 : slug.startsWith(q + ' ') ? 120 : 50;
+  for (const q of candidates) {
+    const q2 = q.replace(/^the /, '');
+    if (!q || !q2) continue;
+    if (!padded.includes(' ' + q + ' ') && !padded.includes(' ' + q2 + ' ')) continue;
+    const lead = slug.split(/\b(?:19|20)\d{2}\b|\bseason\b/)[0].trim();
+    return lead === q || lead.replace(/^the /, '') === q2 ? 200 : slug.startsWith(q + ' ') ? 120 : 50;
+  }
+  return -1;
 }
 function contentOf(text) {
   try { const j = JSON.parse(text); return unhtml(j.content && j.content.rendered || text); } catch (_) { return unhtml(text); }
@@ -363,8 +379,15 @@ function limit(concurrency) {
 // Exact title words (or a title-less SxxExx file under the matched season post)
 // are a cheap parsing guard, NOT a request to verify the media URL.
 function fileTitleMatch(title, filename) {
-  const q = norm(title).replace(/^the /, ''), n = norm(filename).replace(/^the /, '');
-  return !q || (' ' + n + ' ').includes(' ' + q + ' ') || /^(?:s\d{1,2}\s*e\d{1,3}|\d{1,2}x\d{1,3})\b/i.test(n);
+  const n = norm(filename).replace(/^the /, '');
+  if (/^(?:s\d{1,2}\s*e\d{1,3}|\d{1,2}x\d{1,3})\b/i.test(n)) return true;
+  const q = norm(title).replace(/^the /, '');
+  if (!q || (' ' + n + ' ').includes(' ' + q + ' ')) return true;
+  if (String(title || '').includes(':')) {
+    const short = norm(String(title).split(':')[0]).replace(/^the /, '');
+    if (short && short.length >= 4 && (' ' + n + ' ').includes(' ' + short + ' ')) return true;
+  }
+  return false;
 }
 function create(options = {}) {
   const networkGet = options.get || get, base = (options.base || process.env.HMBASE || 'https://v5.hindmovie.im').replace(/\/$/, '');

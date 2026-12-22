@@ -577,7 +577,7 @@ test('439 MovieLinkBD mlbdOne/mlbdStreams/queue source anchors', () => {
   // Queue: 12/48/4500 + raised xc/worker probe limits.
   assert.ok(serverSrc.includes('Math.min(12,Number(process.env.MLBDC || 10))),maxQueue:48,waitMs:4500'));
   // mlbdGet: expanded TLD regex, plain-object in-flight map, canShare gate.
-  assert.ok(serverSrc.includes('movielinkbd\\.(?:com|at|app|cc|net|fun|li|to|mom|icu|lat|de|tv)'));
+  assert.ok(serverSrc.includes('movielinkbd\\.(?:com|at|app|cc|net|fun|li|to|mom|icu|lat|de|tv|cx)'));
   assert.ok(serverSrc.includes('const canShare = !opt.fastSeed && opt.body !== false && !opt.headers;'));
   assert.ok(serverSrc.includes('mlbdGet._fl || (mlbdGet._fl = {})'));
   // mlbdOne: 5 buttons, pixeldrain /u/ -> /api/file/ rewrite, parallel picks, hub drive|video, allSettled+6800 timer.
