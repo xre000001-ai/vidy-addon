@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.531';   // = v1.34.530 + MovieBox embed fix + RareToons RTBASE + MLBD .cx + Sky new6 + HD/Hub workers+pd + Vidy 1:1 node cap & strict dedup
+const VERSION = '1.34.532';   // = v1.34.531 + Vidy groupCap 2-3x & PXSBR 90s/PXSFAIL 6 (stop vidy-group-no-proxy & 5m server lockouts)
 if (!process.env.VYTARGET) process.env.VYTARGET = '300';
 if (!process.env.VYTGT_FRESH) process.env.VYTGT_FRESH = '300';
 if (!process.env.VYREADYAGE) process.env.VYREADYAGE = '3600000';
@@ -2936,7 +2936,7 @@ const VGIANT = ['miami', 'boise', 'nashville', 'munich', 'chicago'];   // ★ v1
 //   ⇒ এটা নোডের দোষ নয়, **সার্ভারের**। তাই সার্ভার-লেভেল সার্কিট-ব্রেকার: ৩ মিনিটে একটিও সাফল্য নেই
 //   ৬ ব্যর্থতার পর ⇒ ৫ মিনিট ওই সার্ভার ডাকা বন্ধ (তারপর আবার চেষ্টা — নিজে থেকে সেরে গেলে ফিরে আসবে)।
 const VSRV_H = new Map(); // key (srv:mediaType) -> {ok, fail, lastOk, until, trips, probing}
-const PXSBR = () => Number(process.env.PXSBR || 300000), PXSFAIL = () => Number(process.env.PXSFAIL || 4), PXSRATIO = () => Number(process.env.PXSRATIO || 0.6);
+const PXSBR = () => Number(process.env.PXSBR || 90000), PXSFAIL = () => Number(process.env.PXSFAIL || 6), PXSRATIO = () => Number(process.env.PXSRATIO || 0.6);
 const isPrio = srv => (typeof VPRIO !== 'undefined') && VPRIO.indexOf(String(srv)) >= 0;
 function vsrvKey(o) { const q = o.q || {}; return [o.srv, q.mediaType || 'any', o.tmdbId || q.tmdbId || '', q.seasonId || '', q.episodeId || ''].join(':'); }
 // ★ v1.25.3 — "সব কন্টেইনার ভরা" কিনা: vidy verified, warm tunnel bank, generic pool, আর ১২টি সোর্স-পুল।
@@ -18074,7 +18074,7 @@ function getSources(tmdbId, type, s, e, title, cfg, titleP, requestStart) { // t
       return [...new Set([...proven, ...spreadSubnets([...backup, ...cross.map(x=>x.px)])])].slice(0, 400);
     };
     const groupNodes = groupCandidates();
-    const groupCap = groupNodes.length >= allow.length * 2 ? 1 : (groupNodes.length >= allow.length ? 2 : 3);
+    const groupCap = Math.max(2, groupNodes.length >= allow.length * 5 ? 2 : 3);
     const requestGroup = require('./tools/vidy-tests/proxy_groups.cjs').create(allow, groupNodes, groupCap);
     requestGroup.refresh = () => requestGroup.add(groupCandidates());
     diag('vidy', 'eligible-proxies=' + groupNodes.length + ' verified=' + VIDY_OK.size + ' selected-servers=' + allow.length);
