@@ -141,12 +141,15 @@ export async function apiFetch(url, options = {}) {
   let px = pick(ex);
   if (!px && ex && ex.size) px = pick();
   if (!px) {
-    for (let i = 0; i < 8 && !px; i++) {
-      await new Promise(r => setTimeout(r, 250));
+    for (let i = 0; i < 4 && !px; i++) {
+      await new Promise(r => setTimeout(r, 200));
       px = pick(ex) || pick();
     }
   }
-  if (!px) throw new Error('pool-cold');
+  if (!px) {
+    // Fallback to direct fetch when pool has no ready exits yet
+    return undiciFetch(url, fetchOpts);
+  }
   if (ex) ex.add(px);
   const t0 = Date.now();
   INFLIGHT.set(px, inflight(px) + 1);
@@ -159,6 +162,37 @@ export async function apiFetch(url, options = {}) {
   }).catch(() => {})
     .finally(() => INFLIGHT.set(px, Math.max(0, inflight(px) - 1)));
   return p;
+}
+
+export async function fetchWithExit(url, opts = {}, exitKey = 'direct') {
+  const ms = Math.max(1200, Number(opts.timeoutMs || 3500));
+  const useProxy = exitKey && exitKey !== 'direct';
+  const ac = new AbortController();
+  const tmr = setTimeout(() => ac.abort(), ms);
+  const t0 = Date.now();
+  if (useProxy) INFLIGHT.set(exitKey, inflight(exitKey) + 1);
+  try {
+    const resp = await undiciFetch(url, {
+      method: opts.method || 'GET',
+      headers: opts.headers || {},
+      body: opts.body,
+      redirect: 'follow',
+      signal: ac.signal,
+      ...(useProxy ? { dispatcher: agentFor(exitKey) } : {}),
+    });
+    const text = await resp.text();
+    if (useProxy) {
+      if (resp.status === 403 || resp.status === 406) noteFail(exitKey, 'block');
+      else if (resp.ok) noteGood(exitKey, Date.now() - t0);
+    }
+    return { ok: resp.ok, status: resp.status, text, exit: exitKey };
+  } catch (e) {
+    if (useProxy && !ac.signal.aborted) noteFail(exitKey, 'dead');
+    throw e;
+  } finally {
+    clearTimeout(tmr);
+    if (useProxy) INFLIGHT.set(exitKey, Math.max(0, inflight(exitKey) - 1));
+  }
 }
 
 /** Retry transport across DIFFERENT exits.  Returns the first
@@ -266,14 +300,25 @@ export async function fetchJsonRotating(url, headers, opts = {}) {
   if (extSignal) extSignal.addEventListener('abort', onExtAbort, { once: true });
   const kickNext = () => { if (!settled2 && !extSignal?.aborted && started < attempts) attempt().catch(() => {}); };
   const out = new Promise((res) => { resolveOut = res; });
-  const pr = (async () => {
+    const pr = (async () => {
     attempt().catch(() => {});
     const hedge = setInterval(() => {
       if (settled2 || extSignal?.aborted || started >= attempts) { clearInterval(hedge); return; }
       attempt().catch(() => {});
     }, hedgeMs);
     const stop = setTimeout(() => clearInterval(hedge), ms * attempts + 500);
-    try { return await out; } finally {
+    try {
+      const res = await out;
+      if (res && res.ok) return res;
+      if (!extSignal?.aborted && !opts.noDirectFallback) {
+        try {
+          const dRes = await fetchWithExit(url, { headers, timeoutMs: ms }, 'direct');
+          const dData = dRes && dRes.text ? JSON.parse(dRes.text) : null;
+          if (dRes && dRes.ok && dData !== null) return { ok: true, status: dRes.status, data: dData, via: 'direct' };
+        } catch {}
+      }
+      return res;
+    } finally {
       clearInterval(hedge);
       clearTimeout(stop);
       if (extSignal) extSignal.removeEventListener('abort', onExtAbort);

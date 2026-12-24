@@ -1,68 +1,121 @@
-// Episode-matrix core: GET /api/episode-matrix?id=<detailPath>&season=1&episode=1
-// The composite endpoint for multi-language clients: the FULL language matrix
-// for one episode (or a whole movie) in a single call.
-//   - one entry per dub variant (Original Audio + every language dub), each
-//     with its own playable qualities (resolution/size/url)
-//   - the AGGREGATED subtitle set: captions collected from every variant that
-//     has streams, deduped per language (the Original Audio variant usually
-//     carries the richest caption set while dub variants carry none; the
-//     union is returned once so clients get every language in one call)
-//   - ttlHint: seconds the returned CDN urls stay valid (video sign urls
-//     live for hours, caption urls for days; a conservative 2h is advertised)
-//
-// For movies omit season/episode - the same language matrix is returned
-// without episode routing.
-//
-// All dub variants of an entry share the BFF subject model: each variant is
-// its own subject with its own subjectId/detailPath, and /subject/play is
-// queried per variant with the variant's OWN play URL as referer (the BFF
-// validates the referer's detailPath against the requested variant - using
-// the base entry's referer returns 0 streams for dub variants). Calls run
-// in parallel (typically 2-6 variants).
+// Episode-matrix core: MovieBox SSR /movies/<detailPath> + play/v2 + captions.
+// Supports both basic MP4 (`streams`) and DASH (`dash`) streams.
 
-import { API, SITE, commonHeaders } from "./upstream.js";
-import { fetchJsonRotating } from "./pool.js";
+import { API, SITE, UA, commonHeaders } from "./upstream.js";
+import { fetchJsonRotating, fetchWithExit, pick } from "./pool.js";
+import { fetchPlayV2 } from "./play-v2.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Play streams for one variant; hedges download behind play (380ms) and aborts
- *  the losing leg immediately when play wins. Skips round-2 retry when BOTH
- *  play and download returned valid HTTP-200 empty arrays (e.g. an un-dubbed
- *  episode), so lagging dubs never hold up available Original/English streams. */
-async function variantStreams(subjectId, detailPath, season, episode) {
-  const referer = `${SITE}/play/${detailPath}`;
-  const playUrl = `${API}/wefeed-h5api-bff/subject/play?subjectId=${subjectId}&se=${season}&ep=${episode}&detailPath=${encodeURIComponent(detailPath)}`;
-  const dlUrl = `${SITE}/wefeed-h5api-bff/subject/download?subjectId=${subjectId}&se=${season}&ep=${episode}&detailPath=${encodeURIComponent(detailPath)}`;
-  const H = commonHeaders(referer);
-  let streams = [];
-  for (let round = 0; round < 2; round++) {
-    const ms = round === 0 ? 2800 : 2400;
-    const dlAc = new AbortController();
-    let dlPr = null;
-    const startDl = () => {
-      if (!dlPr) dlPr = fetchJsonRotating(dlUrl, H, { attempts: 2, ms, hedgeMs: 600, signal: dlAc.signal });
-      return dlPr;
-    };
-    const dlTimer = setTimeout(() => { startDl().catch(() => {}); }, 380);
-    dlTimer.unref?.();
-    const res = await fetchJsonRotating(playUrl, H, { attempts: 2, ms, hedgeMs: 600 });
-    clearTimeout(dlTimer);
-    const playArr = res.ok && Array.isArray(res.data?.data?.streams) ? res.data.data.streams : null;
-    streams = playArr || [];
-    if (streams.length > 0) {
-      try { dlAc.abort(); } catch {}
-      break;
+function decodeNuxt(arr) {
+  if (!Array.isArray(arr) || !arr.length) return null;
+  const seen = new Map();
+  function walk(v) {
+    if (typeof v === "number") {
+      if (v < 0) return undefined;
+      if (seen.has(v)) return seen.get(v);
+      const raw = arr[v];
+      if (raw === null || typeof raw !== "object") return raw;
+      if (Array.isArray(raw)) {
+        if (raw[0] === "Reactive" || raw[0] === "ShallowReactive" || raw[0] === "Ref" || raw[0] === "ShallowRef") {
+          const val = walk(raw[1]);
+          seen.set(v, val);
+          return val;
+        }
+        if (raw[0] === "Set") {
+          const s = [];
+          seen.set(v, s);
+          for (let i = 1; i < raw.length; i++) s.push(walk(raw[i]));
+          return s;
+        }
+        const out = [];
+        seen.set(v, out);
+        for (const x of raw) out.push(typeof x === "number" ? walk(x) : x);
+        return out;
+      }
+      const out = {};
+      seen.set(v, out);
+      for (const [k, x] of Object.entries(raw)) out[k] = typeof x === "number" ? walk(x) : x;
+      return out;
     }
-    const res2 = await startDl();
-    const dlArr = res2.ok && Array.isArray(res2.data?.data?.downloads) ? res2.data.data.downloads : null;
-    streams = dlArr || [];
-    if (streams.length > 0 || round === 1) break;
-    // Both endpoints returned clean HTTP-200 JSON with 0 files -> genuinely empty dub/ep
-    if (playArr !== null && dlArr !== null) break;
-    await sleep(120);
+    return v;
   }
-  if (process.env.NXDUMP && streams.length) console.error('[NXDUMP] raw:', JSON.stringify(streams).slice(0, 2500));
-  return streams;
+  return walk(0);
+}
+
+function findSubjectInNuxt(root) {
+  const seen = new Set();
+  const q = [root];
+  while (q.length) {
+    const cur = q.shift();
+    if (!cur || typeof cur !== "object" || seen.has(cur)) continue;
+    seen.add(cur);
+    if (cur.subjectId && cur.detailPath && (Array.isArray(cur.dubs) || cur.subjectType)) return cur;
+    for (const v of Array.isArray(cur) ? cur : Object.values(cur)) {
+      if (v && typeof v === "object") q.push(v);
+    }
+  }
+  return null;
+}
+
+function parseSsrSubject(html) {
+  const m = /<script[^>]+id="__NUXT_DATA__"[^>]*>([\s\S]*?)<\/script>/i.exec(String(html || ""));
+  if (!m) return null;
+  try {
+    const arr = JSON.parse(m[1]);
+    const decoded = decodeNuxt(arr);
+    const subj = findSubjectInNuxt(decoded);
+    if (!subj || !subj.subjectId) return null;
+    // Also check if resource/seasons is adjacent in decoded object
+    let resource = subj.resource || null;
+    if (!resource && decoded && typeof decoded === "object") {
+      const seen = new Set();
+      const q = [decoded];
+      while (q.length) {
+        const cur = q.shift();
+        if (!cur || typeof cur !== "object" || seen.has(cur)) continue;
+        seen.add(cur);
+        if (Array.isArray(cur.seasons)) { resource = cur; break; }
+        for (const v of Array.isArray(cur) ? cur : Object.values(cur)) {
+          if (v && typeof v === "object") q.push(v);
+        }
+      }
+    }
+    return { data: { subject: subj, resource } };
+  } catch {
+    return null;
+  }
+}
+
+/** Play streams (both basic MP4 and DASH) for one variant via play/v2. */
+async function variantStreams(subjectId, detailPath, season, episode) {
+  const exits = [];
+  const p1 = pick();
+  if (p1) exits.push(p1);
+  const p2 = pick(new Set(exits));
+  if (p2) exits.push(p2);
+  exits.push("direct");
+
+  for (const exitKey of exits) {
+    try {
+      const data = await fetchPlayV2({
+        subjectId,
+        detailPath,
+        se: season,
+        ep: episode,
+        exitKey,
+        timeoutMs: 3600,
+      });
+      const mp4s = Array.isArray(data?.streams) ? data.streams.map((s) => ({ ...s, _isDash: false })) : [];
+      const dashes = Array.isArray(data?.dash) ? data.dash.map((s) => ({ ...s, _isDash: true })) : [];
+      const combined = [...mp4s, ...dashes];
+      if (combined.length > 0) return combined;
+      if (data && (Array.isArray(data.streams) || Array.isArray(data.dash))) return [];
+    } catch {
+      // rotate to next exit / direct
+    }
+  }
+  return [];
 }
 
 /** Captions for one variant, using its highest-res stream's videoId. */
@@ -77,7 +130,8 @@ async function variantCaptions(subjectId, detailPath, season, episode, videoId) 
   const referer = `${SITE}/play/${detailPath}`;
   const res = await fetchJsonRotating(
     `${API}/wefeed-h5api-bff/subject/caption?format=MP4&id=${videoId}&subjectId=${subjectId}&detailPath=${encodeURIComponent(detailPath)}`,
-    commonHeaders(referer), { attempts: 2, ms: 3000, hedgeMs: 600 }
+    commonHeaders(referer),
+    { attempts: 2, ms: 3000, hedgeMs: 600 }
   );
   if (!res.ok) return [];
   const items = (res.data?.data?.captions || [])
@@ -98,55 +152,70 @@ async function variantCaptions(subjectId, detailPath, season, episode, videoId) 
 }
 
 function normQuality(s) {
-  // v2.10.5: the BFF sometimes hands out a link whose timestamp is the placeholder
-  // "&t=1" — the CDN answers "426 Forbidden" for those, so they must never leave here.
-  let u = s.url || "";
-  const tm = /[?&]t=(\d+)/.exec(u);
-  const tOk = tm && Number(tm[1]) > 1700000000;   // a real unix-seconds stamp
-  if (!tOk) u = "";
+  let u = String(s.url || "");
+  const isDash = Boolean(s._isDash || /^dash$/i.test(String(s.format || "")) || /\.mpd(?:$|\?)/i.test(u));
+  const tm = /[?&]t=(\d+)/.exec(u) || /:t=(\d+)/.exec(String(s.signCookie || ""));
+  const tOk = tm && Number(tm[1]) > 1700000000;
+  if (!tOk && !isDash) u = "";
+  const resList = String(s.resolutions || s.resolution || "")
+    .split(",")
+    .map((x) => parseInt(x.trim(), 10) || 0)
+    .filter(Boolean);
+  const topRes = resList.length ? Math.max(...resList) : 0;
   return {
-    resolution: parseInt(s.resolutions || s.resolution || 0),
+    resolution: topRes,
+    resolutionsLabel: String(s.resolutions || topRes || ""),
     size_mb: Math.round((parseInt(s.size || 0) / 1e6) * 100) / 100,
     duration_sec: s.duration || 0,
-    codec: s.codecName || "h264",
+    codec: s.codecName || (isDash ? "hevc" : "h264"),
+    format: isDash ? "DASH" : "MP4",
+    isDash,
     vipLocked: s.vipLocked || false,
     url: u,
     videoId: String(s.id || ""),
-    signCookie: s.signCookie || "",       // v2.10.5: the BFF may demand a cookie / signed header
+    signCookie: s.signCookie || "",
     signHeaderKey: s.signHeaderKey || "",
   };
 }
 
-// v2.9.1 DETAIL CACHE + INFLIGHT DEDUPE: every episode of a series re-pays the
-// SAME detail round-trip; a 30min cache makes binge navigation near-instant.
 const DETAIL_TTL = 30 * 60 * 1000;
 const DETAIL_MAX = 300;
-const detailCache = new Map();   // detailPath -> { at, data }
+const detailCache = new Map();
 const detailInflight = new Map();
+
 async function getDetail(detailPath) {
   const e = detailCache.get(detailPath);
   if (e && Date.now() - e.at < DETAIL_TTL) return { ok: true, status: 200, data: e.data };
   const fl = detailInflight.get(detailPath);
   if (fl) return fl;
   const pr = (async () => {
-    let detail = await fetchJsonRotating(
-      `${API}/wefeed-h5api-bff/detail?detailPath=${encodeURIComponent(detailPath)}`,
-      commonHeaders(), { attempts: 2, ms: 3200, hedgeMs: 650 }
-    );
-    if (!detail.ok || !detail.data) {
-      await sleep(200);
-      detail = await fetchJsonRotating(
-        `${API}/wefeed-h5api-bff/detail?detailPath=${encodeURIComponent(detailPath)}`,
-        commonHeaders(), { attempts: 3, ms: 3200, hedgeMs: 650 }
-      );
-    }
-    if (detail.ok && detail.data) {
-      if (!detailCache.has(detailPath) && detailCache.size >= DETAIL_MAX) {
-        detailCache.delete(detailCache.keys().next().value);
+    const ssrUrl = `${SITE}/movies/${encodeURIComponent(detailPath)}`;
+    const hdrs = {
+      "User-Agent": UA,
+      Accept: "text/html,application/xhtml+xml",
+      Referer: `${SITE}/`,
+    };
+    const px = pick();
+    const exits = px ? [px, "direct"] : ["direct"];
+    for (const ex of exits) {
+      try {
+        const r = await fetchWithExit(ssrUrl, { headers: hdrs, timeoutMs: 3600 }, ex);
+        if (r && r.ok && r.text) {
+          const parsed = parseSsrSubject(r.text);
+          if (parsed && parsed.data?.subject) {
+            if (!detailCache.has(detailPath) && detailCache.size >= DETAIL_MAX) {
+              detailCache.delete(detailCache.keys().next().value);
+            }
+            detailCache.set(detailPath, { at: Date.now(), data: parsed.data });
+            return { ok: true, status: 200, data: parsed.data };
+          }
+        }
+      } catch {
+        // try next exit
       }
-      detailCache.set(detailPath, { at: Date.now(), data: detail.data });
+      await sleep(100);
     }
-    return detail;
+    return { ok: false, status: 502, data: null };
   })();
   detailInflight.set(detailPath, pr);
   try { return await pr; } finally {
@@ -154,17 +223,14 @@ async function getDetail(detailPath) {
   }
 }
 
-// v2.10.6 STREAM MATRIX CACHE (15min): /subtitles/ reuses resolved variant
-// streams from /stream/ in 0ms without re-hitting /subject/play or /download.
 const STREAM_MTX_TTL = 15 * 60 * 1000;
 const STREAM_MTX_MAX = 400;
-const matrixStreamCache = new Map();   // `${detailPath}:${se}:${ep}` -> { at, streamResults }
+const matrixStreamCache = new Map();
 const matrixStreamInflight = new Map();
 
-/** Entry point. params: { id, season, episode, wantSubs, subsMaxMs } -> { status, body }. */
 export async function run(params) {
   const detailPath = String(params.id || params.detailPath || "").trim();
-  const season = parseInt(params.season) || 0; // 0 = movie
+  const season = parseInt(params.season) || 0;
   const episode = parseInt(params.episode) || 0;
   const wantSubs = params.wantSubs !== false;
 
@@ -184,7 +250,7 @@ export async function run(params) {
       body: { error: `Upstream returned ${detail.status || 0}`, detailPath },
     };
   }
-  const subject = detail.data?.data?.subject;
+  const subject = detail.data?.subject;
   if (!subject) {
     return { status: 404, body: { error: "Subject not found", detailPath } };
   }
@@ -206,7 +272,7 @@ export async function run(params) {
   const isTv = subject.subjectType === 2;
   const se = isTv ? Math.max(season, 1) : 0;
   const ep = isTv ? Math.max(episode, 1) : 0;
-  const seasons = detail.data?.data?.resource?.seasons || [];
+  const seasons = detail.data?.resource?.seasons || [];
   const seasonInfo = isTv && seasons.length > 0 ? seasons.find((s) => s.se === se) || null : null;
 
   const smKey = `${detailPath}:${se}:${ep}`;
@@ -238,8 +304,6 @@ export async function run(params) {
     streamResults = await smPr;
   }
 
-  // Captions: skipped completely when wantSubs === false (/stream/ route) so
-  // stream resolution never waits on NX_CAP_MS or burns caption proxy slots.
   const subtitles = [];
   if (wantSubs) {
     const captionVariants = streamResults
@@ -251,7 +315,7 @@ export async function run(params) {
         captionVariants.map((r) => {
           const free = r.streams
             .filter((s) => s.url && !s.vipLocked)
-            .sort((a, b) => (b.resolutions || b.resolution || 0) - (a.resolutions || a.resolution || 0));
+            .sort((a, b) => (parseInt(b.resolutions || b.resolution || 0) || 0) - (parseInt(a.resolutions || a.resolution || 0) || 0));
           const chosen = free[0] || r.streams[0];
           return variantCaptions(
             String(r.dub.subjectId || subject.subjectId),
@@ -279,7 +343,6 @@ export async function run(params) {
     }
   }
 
-  // Assemble the language matrix (variants without streams are dropped)
   const languages = streamResults
     .filter((r) => r.streams.length > 0)
     .map((r) => ({
@@ -292,7 +355,7 @@ export async function run(params) {
       qualities: r.streams
         .map(normQuality)
         .filter((q) => q.url && !q.vipLocked)
-        .sort((a, b) => b.resolution - a.resolution),
+        .sort((a, b) => (a.isDash === b.isDash ? b.resolution - a.resolution : a.isDash ? 1 : -1)),
     }))
     .filter((l) => l.qualities.length > 0);
 

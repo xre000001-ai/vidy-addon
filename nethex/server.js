@@ -364,30 +364,34 @@ function subLine(subs) {
 function glassCard(b, lang, x, ctype, season, episode, year, subs) {
   const langName = lang.lanName || "Original";
   const dub = /^original/i.test(langName) ? "" : langName;
+  const isDash = Boolean(x.isDash || x.format === "DASH" || /\.mpd(?:$|\?)/i.test(String(x.url || "")));
   const t1 = [ctype === "series" ? `◫ S${String(season).padStart(2, "0")} E${String(episode).padStart(2, "0")}` : "◫ MOVIE"];
   const size = fmtSizeMb(x.size_mb); if (size) t1.push(`◇ ${size}`);
   const codec = CODEC_LABEL[(x.codec || "").toLowerCase()] || ""; if (codec) t1.push(`▧ ${codec}`);
+  if (isDash) t1.push("◈ DASH");
   const dur = fmtDur(x.duration_sec); if (dur) t1.push(`◷ ${dur}`);
   const lines = [t1.join(" ")];
   if (dub) lines.push(`◈ ${dub}`);
   lines.push("⌗ MovieBox", `◴ ${year}${subLine(subs)}`);
+  const reqHdrs = Object.assign(
+    { Referer: "https://movieboxonline.net/", Origin: "https://movieboxonline.net", "User-Agent": "Mozilla/5.0" },
+    x.signCookie ? { Cookie: x.signCookie } : {},
+    (x.signHeaderKey && x.signCookie) ? { [x.signHeaderKey]: x.signCookie } : {}
+  );
   return {
-    name: `♧ ${qlLabel(x.resolution)}  ✹ ${b.title}`,
+    name: `♧ ${qlLabel(x.resolution)}${isDash ? " DASH" : ""}  ✹ ${b.title}`,
     description: lines.join("\n"),
     url: x.url,
     behaviorHints: {
-      notWebReady: false,
+      notWebReady: isDash,
       isBingeable: true,
-      filename: "stream.mp4",
-      proxyHeaders: { request: Object.assign(
-        { Referer: "https://movieboxonline.net/", Origin: "https://movieboxonline.net", "User-Agent": "Mozilla/5.0" },
-        x.signCookie ? { Cookie: x.signCookie } : {},
-        x.signHeaderKey ? { "X-Sign-Header": x.signHeaderKey } : {}
-      ) },
+      filename: isDash ? "stream.mpd" : "stream.mp4",
+      proxyHeaders: { request: reqHdrs },
     },
-    bingeGroup: `mbxr|${b.title}::|${dub || "Original"}`,
+    bingeGroup: `mbxr|${b.title}::|${dub || "Original"}${isDash ? "|dash" : ""}`,
     _lang: langName,
     _reso: Number(x.resolution) || null,
+    _format: isDash ? "DASH" : "MP4",
   };
 }
 function filterStreams(streams, searchParams) {

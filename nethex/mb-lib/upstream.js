@@ -1,7 +1,6 @@
-// Shared upstream constants & headers for the MovieBox backend (h5-api.aoneroom.com),
-// the API behind movieboxonline.net, netnaija.film and officialmoviebox.com.
+// Shared upstream constants & headers for MovieBox (movieboxonline.net).
 
-export const API = "https://h5-api.aoneroom.com";
+export const API = "https://movieboxonline.net";
 export const SITE = "https://movieboxonline.net";
 
 export const UA =

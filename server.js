@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.532';   // = v1.34.531 + Vidy groupCap 2-3x & PXSBR 90s/PXSFAIL 6 (stop vidy-group-no-proxy & 5m server lockouts)
+const VERSION = '1.34.533';   // = v1.34.532 + MovieBox movieboxonline.net play/v2 (MP4+DASH), movies4u.fan+new1, 9.8s SDL anti-504, VYPRETMO 3600
 if (!process.env.VYTARGET) process.env.VYTARGET = '300';
 if (!process.env.VYTGT_FRESH) process.env.VYTGT_FRESH = '300';
 if (!process.env.VYREADYAGE) process.env.VYREADYAGE = '3600000';
@@ -39,25 +39,27 @@ if (!process.env.PXTDC) process.env.PXTDC = '25000';
 if (!process.env.VYREFILLLIM) process.env.VYREFILLLIM = '180';
 if (!process.env.VYREFILLMS) process.env.VYREFILLMS = '5000';
 if (!process.env.VYPAR) process.env.VYPAR = '32';
-if (!process.env.SDL) process.env.SDL = '11550';
-if (!process.env.FGCUT) process.env.FGCUT = '11300';
-if (!process.env.VPICK) process.env.VPICK = '10400';
-if (!process.env.VSCAP) process.env.VSCAP = '11250';
-if (!process.env.MMWOB) process.env.MMWOB = '11000';
-if (!process.env.MLSCAP) process.env.MLSCAP = '11000';
-if (!process.env.MLBDB) process.env.MLBDB = '10800';
-if (!process.env.OTTWS) process.env.OTTWS = '10500';
+if (!process.env.VYPRETMO) process.env.VYPRETMO = '3600';
+if (!process.env.SDL) process.env.SDL = '9800';
+if (!process.env.FGCUT) process.env.FGCUT = '9300';
+if (!process.env.VPICK) process.env.VPICK = '8600';
+if (!process.env.VSCAP) process.env.VSCAP = '9200';
+if (!process.env.MMWOB) process.env.MMWOB = '9000';
+if (!process.env.MLSCAP) process.env.MLSCAP = '9000';
+if (!process.env.MLBDB) process.env.MLBDB = '8800';
+if (!process.env.OTTWS) process.env.OTTWS = '8500';
+if (!process.env.NXTMO) process.env.NXTMO = '8200';
 if (!process.env.CINEJOY_LIMIT) process.env.CINEJOY_LIMIT = '240';
 if (!process.env.PXVTO) process.env.PXVTO = '4300';
 if (!process.env.VYHEDGE) process.env.VYHEDGE = '320';
 if (!process.env.VYHEDGE3) process.env.VYHEDGE3 = '750';
 if (!process.env.VYHEDGE4) process.env.VYHEDGE4 = '1300';
 if (!process.env.VRETRY_DELAY) process.env.VRETRY_DELAY = '1450';
-if (!process.env.REMOTE_TMO_MS) process.env.REMOTE_TMO_MS = '9600';
-if (!process.env.NEXA_ADDON_TMO) process.env.NEXA_ADDON_TMO = '10500';
-if (!process.env.TEXA_ADDON_TMO) process.env.TEXA_ADDON_TMO = '10500';
-if (!process.env.LEXA_ADDON_TMO) process.env.LEXA_ADDON_TMO = '10500';
-if (!process.env.LIVETV_ADDON_TMO) process.env.LIVETV_ADDON_TMO = '10500';
+if (!process.env.REMOTE_TMO_MS) process.env.REMOTE_TMO_MS = '8400';
+if (!process.env.NEXA_ADDON_TMO) process.env.NEXA_ADDON_TMO = '9000';
+if (!process.env.TEXA_ADDON_TMO) process.env.TEXA_ADDON_TMO = '9000';
+if (!process.env.LEXA_ADDON_TMO) process.env.LEXA_ADDON_TMO = '9000';
+if (!process.env.LIVETV_ADDON_TMO) process.env.LIVETV_ADDON_TMO = '9000';
 if (!process.env.VSPTSTTL) process.env.VSPTSTTL = '90000';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
@@ -3786,19 +3788,20 @@ async function nxStreams(imdb, type, s, e) {
       const raw = (em && em.name) || (String(x.name || '').split('\u2739')[1] || '').replace(/\s*S\d+\s*-\s*S\d+.*$/i, '').trim() || 'MovieBox'; // শিরোনাম-ও-IMDb-সংগ্রহ
       // v1.17.4: the child may hand over a signed cookie / header -> merge it in
       const childH = (x.behaviorHints && x.behaviorHints.proxyHeaders && x.behaviorHints.proxyHeaders.request) || {};
-      const H2 = Object.assign({ 'User-Agent': UA, 'Referer': 'https://h5.aoneroom.com/' }, childH);
+      const H2 = Object.assign({ 'User-Agent': UA, 'Referer': 'https://movieboxonline.net/', 'Origin': 'https://movieboxonline.net' }, childH);
+      const isDash = Boolean(x._format === 'DASH' || (x.behaviorHints && x.behaviorHints.filename === 'stream.mpd') || /\.mpd(?:$|\?)/i.test(String(x.url)));
       const epLine = type === 'series' ? ('\u29e0 S' + (s || 1) + 'E' + (e || 1) + ((em && em.epT) ? ' \u2022 ' + em.epT : '')) : '\u29e0 Movie';
-      const txt = '\u29c9 ' + raw + (yr ? ' | ' + yr + ' |' : '') + '\n' + epLine + '\n\u229e MovieBox \u2317 ' + audio;
+      const txt = '\u29c9 ' + raw + (yr ? ' | ' + yr + ' |' : '') + '\n' + epLine + '\n\u229e MovieBox \u2317 ' + audio + (isDash ? ' \u00b7 DASH' : '');
       return {
-        name: '\u25a5 ' + q2 + ' \u25a5',
+        name: '\u25a5 ' + q2 + (isDash ? ' DASH' : '') + ' \u25a5',
         title: txt,
         description: txt,
         quality: q2 === 'Auto' ? '' : q2,
         _lang: lang,
         url: String(x.url),
         headers: H2,
-        behaviorHints: { notWebReady: false, isBingeable: true, filename: 'stream.mp4', proxyHeaders: { request: Object.assign({}, H2, { 'Origin': 'https://h5.aoneroom.com' }) } },
-        bingeGroup: 'mbxr|' + raw + '::|' + (/^original/i.test(lang) ? 'Original' : lang) // nethex-প্যারিটি — বিংগে-গ্রুপিং-অডিও-ভাগে
+        behaviorHints: { notWebReady: isDash, isBingeable: true, filename: isDash ? 'stream.mpd' : 'stream.mp4', proxyHeaders: { request: H2 } },
+        bingeGroup: 'mbxr|' + raw + '::|' + (/^original/i.test(lang) ? 'Original' : lang) + (isDash ? '|dash' : '') // nethex-প্যারিটি — বিংগে-গ্রুপিং-অডিও-ভাগে
       };
     });
     if (!arr.length && nxWasCold) NX_EMPTY_COOL = Date.now() + (NOCACHE ? 0 : 10000); // v1.17.36
@@ -11751,9 +11754,9 @@ async function hdStreams(imdb, title, type, s, e, origin, maxh, opts) {
 //   `new2.movies4u.garden/lookup.php` এখন **302 → google.com/search?q=movies4u.bot** (মাইগ্রেশন-নোটিশ),
 //   তাই প্রতিটি সার্চ ব্যর্থ হয়ে m4u পুরো শূন্য হয়ে গিয়েছিল। `new3` একই API ঠিকঠাক দেয় (মাপা: found=5)।
 //   তাই আর একটি-হোস্টে আটকে না থেকে **বেস-তালিকা + অটো-ডিটেক্ট** (১০ মিনিট ক্যাশ, ব্যর্থ হলে আবার প্রোব)।
-const M4U_BASES = ['https://new3.movies4u.garden', 'https://new4.movies4u.garden', 'https://new1.movies4u.garden',
+const M4U_BASES = ['https://new1.movies4u.garden', 'https://new3.movies4u.garden', 'https://new4.movies4u.garden',
                    'https://new2.movies4u.garden', 'https://movies4u.garden'];
-let M4U_LIVE = process.env.M4UB || 'https://new3.movies4u.garden', M4U_PROBE_AT = 0;
+let M4U_LIVE = process.env.M4UB || 'https://new1.movies4u.garden', M4U_PROBE_AT = 0;
 async function m4uB() {                        // ⟵ সব m4u-কলে এটাই বেস
   if (Date.now() - M4U_PROBE_AT < 10 * 60e3 && M4U_LIVE) return M4U_LIVE;
   M4U_PROBE_AT = Date.now();
@@ -12866,7 +12869,7 @@ async function m4uHFast(nexUrl, needProof) {   // nexdrive → fast-dl → 302 (
 //   ইউজার-নির্দেশ: "hubcloud e fsl er duita server ase … jeigula resume kora jai, 10gbps badhe" ⇒
 //     **রিজিউমেবল সার্ভার আগে** (V-Cloud → G-Direct), আর `10gbps` লেবেল/bookmark-যুক্ত লিংক **বাদ**।
 //     ব্লকড/নিষিদ্ধ হোস্ট (filepress·filebee·viking·gofile·megaup·gdtot·gdxfiles) কখনোই কার্ড নয়।
-let M4U_TD_BASE = process.env.M4UTD || 'https://movies4u.fly';
+let M4U_TD_BASE = process.env.M4UTD || 'https://movies4u.fan';
 const M4U_TD_CACHE = new Map();     // post-url → parsed entries (৩০মিন)
 const M4U_TD_NEG = new Map();       // title → ts (৫মিন)
 const M4U_TD_DONE = new Map();    // v1.34.35: title → {ts, cards} পূর্ণ ফল (১০মিন) — ব্যাকগ্রাউন্ডে শেষ হওয়া ফল এখানে জমে, পরের খোলায় সাথে সাথে
