@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.533';   // = v1.34.532 + MovieBox movieboxonline.net play/v2 (MP4+DASH), movies4u.fan+new1, 9.8s SDL anti-504, VYPRETMO 3600
+const VERSION = '1.34.534';   // = v1.34.533 + Round 4: Movies4u fan-only/no-GDrive, CineJoy offloaded to Nexa, VidLink/Fojik/KatDrama removed, MovieBox 502 fallback, Vidy wall/breaker/tunnel fixes
 if (!process.env.VYTARGET) process.env.VYTARGET = '300';
 if (!process.env.VYTGT_FRESH) process.env.VYTGT_FRESH = '300';
 if (!process.env.VYREADYAGE) process.env.VYREADYAGE = '3600000';
@@ -40,6 +40,9 @@ if (!process.env.VYREFILLLIM) process.env.VYREFILLLIM = '180';
 if (!process.env.VYREFILLMS) process.env.VYREFILLMS = '5000';
 if (!process.env.VYPAR) process.env.VYPAR = '32';
 if (!process.env.VYPRETMO) process.env.VYPRETMO = '3600';
+if (!process.env.M4UNOGD) process.env.M4UNOGD = '1';
+if (!process.env.M4UMH) process.env.M4UMH = '0';
+if (!process.env.M4ULEG) process.env.M4ULEG = '1';
 if (!process.env.SDL) process.env.SDL = '9800';
 if (!process.env.FGCUT) process.env.FGCUT = '9300';
 if (!process.env.VPICK) process.env.VPICK = '8600';
@@ -51,6 +54,9 @@ if (!process.env.OTTWS) process.env.OTTWS = '8500';
 if (!process.env.NXTMO) process.env.NXTMO = '8200';
 if (!process.env.CINEJOY_LIMIT) process.env.CINEJOY_LIMIT = '240';
 if (!process.env.PXVTO) process.env.PXVTO = '4300';
+if (!process.env.PXTWN) process.env.PXTWN = '140';
+if (!process.env.PXSFAIL) process.env.PXSFAIL = '3';
+if (!process.env.PXSBR) process.env.PXSBR = '180000';
 if (!process.env.VYHEDGE) process.env.VYHEDGE = '320';
 if (!process.env.VYHEDGE3) process.env.VYHEDGE3 = '750';
 if (!process.env.VYHEDGE4) process.env.VYHEDGE4 = '1300';
@@ -86,6 +92,7 @@ const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
 });
 function cjPFor(type, id, season, episode, req, cfg) {
   if (cfg && cfg.cj === 0) return null;
+  if (process.env.CJ_LOCAL !== '1' && typeof nexaAddonBase === 'function' && nexaAddonBase(req)) return null;
   return CINEJOY.streams({ type, id, season, episode, origin: originOf(req), config: cfg }).catch(() => []);
 }
 // CINEJOY-END
@@ -1666,15 +1673,15 @@ async function tunWarm(n) { // টানেল-ব্যাংক ভরা — 
     if (process.uptime() < Number(process.env.PXTWBOOT || 20)) return;
     // Pause tunnel warming whenever foreground streams are active or loop is lagging.
     if (INFLIGHT_STREAM > 0 || (Date.now() - LAST_STREAM_AT) < 5000 || !loopOk()) return;
-    const cap = Number(process.env.PXTWN || 96);
+    const cap = Number(process.env.PXTWN || 140);
     let live = 0; for (const px of PTUN.keys()) if (ptunLive(px)) live++;
-    const need = Math.min(n || 8, Math.max(0, cap - live));
+    const need = Math.min(n || 10, Math.max(0, cap - live));
     if (need <= 0) return;
     const cands = spreadSubnets([...VIDY_OK.keys()].filter(px => !VIDY_DROP.has(px) && !snBanned(px) && !ptunLive(px) && ptunAllowed(px) && !VPX_BUSY.get(px) && vpxLeft(px) >= 2)
       .sort((a, b) => tunRank(a) - tunRank(b))).slice(0, need);
     if (!cands.length) return;
     let i = 0, _ok = 0, _bad = 0;
-    await Promise.all(Array.from({ length: Math.min(Number(process.env.PXTWC || 6), Math.max(1, cands.length)) }, async () => {
+    await Promise.all(Array.from({ length: Math.min(Number(process.env.PXTWC || 10), Math.max(1, cands.length)) }, async () => {
       while (i < cands.length) {
         const px = cands[i++];
         try { const e = await ptunOpen(px, Number(process.env.PXTWTO || 5000)); if (ptunPark(px, e) === e) _ok++; }
@@ -2085,7 +2092,8 @@ async function vidyMetaQ(tmdbId, type, s, e, title) {
 function vidySessionP(px, o, tmo) {
   const t0 = Date.now();
   let reseeded = 0;
-  return seedViaPx(px, o.tmdbId, tmo).then(seed => {
+  const seedTmo = Math.min(2600, tmo || 2600);
+  return seedViaPx(px, o.tmdbId, seedTmo).then(seed => {
     let currentSeed = seed;
     const q = Object.assign({}, o.q, { seed: seed });
     const u = API + '/' + o.srv + '/sources?' + new URLSearchParams(q).toString();
@@ -2115,7 +2123,7 @@ function vidySessionP(px, o, tmo) {
     // সার্ভার-দোষ বনাম নোড-দোষ: ৪০৩/৪২৯/HTML/টানেল-কানেক্ট = নোডের সমস্যা (সার্ভার-গণনায় নয়);
     // বাকি (৫xx, read-timeout, খালি/ভাঙা পেলোড) = সার্ভার-হেলথে যায়।
     const _m = String((e && e.message) || '');
-    if (e && e.__seedOk && /http_5\d\d|tun-read-timeout|tun-closed|short|decrypt|empty/.test(_m) && typeof o.onSourceFailure === 'function') o.onSourceFailure();
+    if (e && e.__seedOk && /http_5\d\d|http_404|tun-read-timeout|tun-closed|short|decrypt|empty/.test(_m) && typeof o.onSourceFailure === 'function') o.onSourceFailure();
     if (!VIDY_OK.has(px)) { VY_EXPLORE_FAIL.set(px, Date.now() + 120000); if (VY_EXPLORE_FAIL.size > 5000) VY_EXPLORE_FAIL.delete(VY_EXPLORE_FAIL.keys().next().value); }
     if (vidyNodeFault(_m)) vidyNodeBad(px, _m); throw e;
   });
@@ -2840,7 +2848,7 @@ const VY_REFILL = require('./tools/vidy-runtime/active_refill.cjs').create({
     return require('./tools/vidy-runtime/fair_candidates.cjs').merge([proven, fallback, site, VY_DISCOVERY.candidates(), pxRawRecent(18000)], allowed, 60000);
   },
   validate: async px => {
-    if (!loopOkMid()) return null;   // v1.34.262: mid-tier gate — a lagging loop defers, it is not this node's fault
+    if (!loopOkMid() && vidyReadyCount() >= 80) return null;   // only defer once a baseline ready set exists
     if (snBanned(px) || !ptunAllowed(px) || vpxLeft(px) < 3) return false;
     // ★★ v1.34.433: কোটা-শূন্য CONNECT+TLS টানেল খুলে সরাসরি PTUN-এ park করা হয় —
     //   আগে ptunOpen()-এর রিটার্ন ভ্যালু ফেলে দেওয়ায় সকেট লিক হতো এবং পরের /seed আবার নতুন ঠান্ডা CONNECT খুলে
@@ -2898,19 +2906,23 @@ const VY_REFILL = require('./tools/vidy-runtime/active_refill.cjs').create({
 // ★ v1.34.511: দেয়াল-মোড-ডিটেক্টর — refill-উইন্ডোতে (≥৪০-প্রচেষ্টা) টানা-২-বার পাস=০ ⇒ ON; যেকোনো-পাস ⇒ OFF।
 function vyWallTick() {
   try {
-    if (VYWALL.on && Date.now() - (VYWALL.at || 0) > 45000) {
+    if (VYWALL.on && (Date.now() - (VYWALL.at || 0) > 15000 || vidyReadyCount() >= 50)) {
       VYWALL.on = false; VYWALL.arm = 0;
-      try { diag('vidy', 'wall-mode OFF (45s auto-expire)'); } catch (_) { }
+      try { diag('vidy', 'wall-mode OFF'); } catch (_) { }
     }
     const st = VY_REFILL.stats();
-    const a = st.attempts || 0, p = st.passed || 0;
-    if (!VYWALL.snap) { VYWALL.snap = { a: a, p: p }; return; }
-    const da = a - VYWALL.snap.a, dp = p - VYWALL.snap.p;
-    if (dp > 0) { if (VYWALL.on) { try { diag('vidy', 'wall-mode OFF (refill passes resumed: +' + dp + ')'); } catch (_) { } } VYWALL.on = false; VYWALL.arm = 0; VYWALL.snap = { a: a, p: p }; return; }
+    const a = st.attempts || 0, p = st.passed || 0, cfBad = (VY_WHY.badjson || 0) + (VY_WHY.cf || 0);
+    if (!VYWALL.snap) { VYWALL.snap = { a: a, p: p, cf: cfBad }; return; }
+    const da = a - VYWALL.snap.a, dp = p - VYWALL.snap.p, dcf = cfBad - (VYWALL.snap.cf || 0);
+    if (dp > 0) { if (VYWALL.on) { try { diag('vidy', 'wall-mode OFF (refill passes resumed: +' + dp + ')'); } catch (_) { } } VYWALL.on = false; VYWALL.arm = 0; VYWALL.snap = { a: a, p: p, cf: cfBad }; return; }
     if (da >= 90) {
-      if (VYWALL.on) { VYWALL.snap = { a: a, p: p }; return; }
-      VYWALL.arm = (VYWALL.arm || 0) + 1; VYWALL.snap = { a: a, p: p };
-      if (VYWALL.arm >= 2) { VYWALL.on = true; VYWALL.at = Date.now(); try { diag('vidy', 'wall-mode ON (CF-wall: টানা-২-উইন্ডো পাস=০) — fleet soft-hold'); } catch (_) { } }
+      if (VYWALL.on) { VYWALL.snap = { a: a, p: p, cf: cfBad }; return; }
+      if (vidyReadyCount() < 50 && dcf >= 8) {
+        VYWALL.arm = (VYWALL.arm || 0) + 1; VYWALL.snap = { a: a, p: p, cf: cfBad };
+        if (VYWALL.arm >= 2) { VYWALL.on = true; VYWALL.at = Date.now(); try { diag('vidy', 'wall-mode ON (CF-wall)'); } catch (_) { } }
+      } else {
+        VYWALL.arm = 0; VYWALL.snap = { a: a, p: p, cf: cfBad };
+      }
     }
   } catch (_) { }
 }
@@ -9498,156 +9510,8 @@ function vspRelay(req, res, p) { // /vsp/t/<tok>.m3u8 | /vsp/c/<tok>/<i>.m3u8 | 
   res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('nf');
 }
 
-// ---------- VidLink (vidlink.pro) & 7Movies BigBang (7movies.la + embed.vidrift.net) ----------
-const VL_ENC_CACHE = new Map(); // id -> { ts, enc }
-const VL_MEMO = new Map();
+// ---------- 7Movies BigBang ----------
 const BB7_MEMO = new Map();
-const VL_SUB_LANG = {
-  english: 'eng', en: 'eng', spanish: 'spa', es: 'spa', french: 'fra', fr: 'fra',
-  german: 'deu', de: 'deu', italian: 'ita', it: 'ita', portuguese: 'por', pt: 'por',
-  russian: 'rus', ru: 'rus', arabic: 'ara', ar: 'ara', hindi: 'hin', hi: 'hin',
-  bengali: 'ben', bangla: 'ben', bn: 'ben', japanese: 'jpn', ja: 'jpn',
-  korean: 'kor', ko: 'kor', chinese: 'zho', zh: 'zho', turkish: 'tur', tr: 'tur',
-  indonesian: 'ind', id: 'ind', vietnamese: 'vie', vi: 'vie', thai: 'tha', th: 'tha',
-  polish: 'pol', pl: 'pol', dutch: 'nld', nl: 'nld', swedish: 'swe', sv: 'swe',
-};
-async function vlEncryptId(tmdbId, ms) {
-  const k = String(tmdbId || '').trim();
-  if (!k) return '';
-  const hit = VL_ENC_CACHE.get(k);
-  if (hit && Date.now() - hit.ts < 6 * 3600e3) return hit.enc;
-  const url = 'https://enc-dec.app/api/enc-vidlink?text=' + encodeURIComponent(k);
-  try {
-    const body = await directGet(url, Math.min(3500, ms || 3500));
-    const j = JSON.parse(String(body || '{}'));
-    if (j && j.result) {
-      if (VL_ENC_CACHE.size > 500) _shrink(VL_ENC_CACHE, 0.5);
-      VL_ENC_CACHE.set(k, { ts: Date.now(), enc: String(j.result) });
-      return String(j.result);
-    }
-  } catch (_) {}
-  if (typeof racePool === 'function') {
-    try {
-      const px = await racePool(url, 3, Math.min(3500, ms || 3500), 'vl', b => {
-        try { return !!(JSON.parse(String(b || '{}')).result); } catch { return false; }
-      });
-      if (px && px.body) {
-        const j = JSON.parse(String(px.body));
-        if (j && j.result) {
-          VL_ENC_CACHE.set(k, { ts: Date.now(), enc: String(j.result) });
-          return String(j.result);
-        }
-      }
-    } catch (_) {}
-  }
-  return '';
-}
-async function vlStreams(tmdbId, type, s, e, vlq, origin) {
-  if (!tmdbId) return [];
-  const t3 = Date.now();
-  const isTv = type === 'tv' || type === 'series';
-  const epLine = isTv ? ('\u29e0 S' + (Number(s) || 1) + 'E' + (Number(e) || 1)) : '\u29e0 Movie';
-  try {
-    const nmP = nameForTmdb(tmdbId, isTv ? 'series' : 'movie').catch(() => '');
-    const olP = origLangForTmdb(tmdbId, isTv ? 'series' : 'movie').catch(() => '');
-    const enc = await vlEncryptId(tmdbId, 4200);
-    if (!enc) return [];
-    const apiUrl = isTv
-      ? 'https://vidlink.pro/api/b/tv/' + encodeURIComponent(enc) + '/' + (Number(s) || 1) + '/' + (Number(e) || 1) + '?multiLang=1'
-      : 'https://vidlink.pro/api/b/movie/' + encodeURIComponent(enc) + '?multiLang=1';
-    const apiHdrs = {
-      'User-Agent': UA,
-      Referer: 'https://vidlink.pro/',
-      Origin: 'https://vidlink.pro',
-      'X-Playback-Environment': 'standard',
-      Accept: 'application/json, text/plain, */*',
-    };
-    const isValidVl = txt => {
-      try {
-        const j = JSON.parse(String(txt || ''));
-        return !!(j && j.stream && (j.stream.qualities || j.stream.playlist));
-      } catch { return false; }
-    };
-    let rawJson = '';
-    try {
-      const r = await fetch(apiUrl, { headers: apiHdrs, signal: AbortSignal.timeout(5500) });
-      if (r.ok) {
-        const txt = await r.text();
-        if (isValidVl(txt)) rawJson = txt;
-      }
-    } catch (_) {}
-    if (!rawJson && typeof racePool === 'function') {
-      try {
-        const px = await racePool(apiUrl, 4, 4800, 'vl', isValidVl, apiHdrs);
-        if (px && px.body) rawJson = String(px.body);
-      } catch (_) {}
-    }
-    if (!rawJson) return [];
-    const j = JSON.parse(rawJson);
-    const st = j.stream || {};
-    const captions = Array.isArray(st.captions)
-      ? st.captions.filter(c => c && c.url && /^https?:\/\//i.test(c.url)).slice(0, 36).map((c, idx) => {
-          const rawL = String(c.language || c.label || 'eng').toLowerCase().split(/[\s_-]+/)[0];
-          return { id: 'vl-sub-' + idx, url: c.url, lang: VL_SUB_LANG[rawL] || (/^[a-z]{3}$/.test(rawL) ? rawL : 'eng') };
-        })
-      : [];
-    const [nm, ol] = await Promise.all([
-      Promise.race([nmP, new Promise(r => setTimeout(() => r(''), 600))]),
-      Promise.race([olP, new Promise(r => setTimeout(() => r(''), 400))]),
-    ]);
-    const T = nm || 'VidLink';
-    const lang = langName(ol) || 'English';
-    const out = [];
-    const qObj = st.qualities && typeof st.qualities === 'object' ? st.qualities : {};
-    const qKeys = Object.keys(qObj).map(k => parseInt(k, 10)).filter(n => Number.isFinite(n) && n >= 360).sort((a, b) => b - a);
-    const reqHdrs = { 'User-Agent': UA, Referer: 'https://vidlink.pro/', Origin: 'https://vidlink.pro' };
-    for (const qn of qKeys) {
-      const item = qObj[String(qn)];
-      if (!item || !item.url || !/^https?:\/\//i.test(item.url)) continue;
-      if (Array.isArray(vlq) && vlq.length && vlq.indexOf(qn) < 0) continue;
-      const playUrl = (st.requiresProxy && !/^https:\/\/surge\.flooderrr\.store/i.test(item.url))
-        ? 'https://surge.flooderrr.store/mp/' + Buffer.from(item.url).toString('base64url')
-        : item.url;
-      const txt = '\u29c9 ' + T + ' |\n' + epLine + '\n\u229e VidLink \u2317 ' + lang + ' \u00b7 MP4';
-      const card = {
-        name: '\u25a5 ' + qn + ' \u25a5',
-        quality: String(qn),
-        _src: 'VidLink',
-        _lang: lang,
-        url: playUrl,
-        title: txt,
-        description: txt,
-        headers: reqHdrs,
-        behaviorHints: { notWebReady: true, isBingeable: true, filename: 'vidlink-' + qn + 'p.mp4', proxyHeaders: { request: reqHdrs } },
-        bingeGroup: 'vl|' + T.toLowerCase() + '::' + qn,
-      };
-      if (captions.length) card.subtitles = captions;
-      out.push(card);
-    }
-    if (!out.length && st.playlist && /^https?:\/\//i.test(st.playlist)) {
-      const txt = '\u29c9 ' + T + ' |\n' + epLine + '\n\u229e VidLink \u2317 ' + lang + ' \u00b7 HLS';
-      const card = {
-        name: '\u25a5 Auto \u25a5',
-        quality: '',
-        _src: 'VidLink',
-        _lang: lang,
-        url: st.playlist,
-        title: txt,
-        description: txt,
-        headers: reqHdrs,
-        behaviorHints: { notWebReady: true, isBingeable: true, filename: 'vidlink.m3u8', proxyHeaders: { request: reqHdrs } },
-        bingeGroup: 'vl|' + T.toLowerCase() + '::hls',
-      };
-      if (captions.length) card.subtitles = captions;
-      out.push(card);
-    }
-    if (DBG) console.error('[vl] ' + tmdbId + ' n=' + out.length + ' @' + (Date.now() - t3) + 'ms');
-    return out;
-  } catch (e2) {
-    if (DBG) console.error('[vl] ' + tmdbId + ' ERR ' + String(e2 && e2.message).slice(0, 60));
-    return [];
-  }
-}
 
 const VSP_ON = process.env.VSPON !== '0'; // Enabled unless VSPON=0; current player can require invisible verification before minting its API token.
 async function vspStreams(tmdbId, type, s, e, vspq, origin) { // কার্ড: মান-ফাইল-নাম-থেকে (অতিরিক্ত-ফেচ-নয়); vspq=নিজস্ব-মান-ছাঁকনি
@@ -13165,6 +13029,7 @@ async function m4uTdMdisk(mdisk) {
     if (m4uHubHost((href.match(/^https?:\/\/([^/]+)/) || [])[1])) { rank = 0; srv = 'HubCloud'; }   // ★ FSL-সোর্স
     else if (/^https?:\/\/(?:[a-z0-9-]+\.)*vcloud\.(?:beer|xyz|live|my)\//i.test(href)) { rank = 1; srv = 'V-Cloud'; }
     else if (m4uTdBlocked(href)) continue;
+    else if (process.env.M4UNOGD === '1') continue;
     else if (/(?:^|\/\/)(?:[a-z0-9-]+\.)*(?:gdflix|ddff?lix|gdlink)\./i.test(href)) { rank = 2; srv = 'GDFlix'; }   // ★ v1.34.18: GDFlix-ও Google-পরিবার (নিচে রিজলভ)
     else if (/vegadrive\.app|v-drive/i.test(href)) { rank = 3; srv = 'V-Drive'; }
     if (rank > 3) { if (DBG && /hubcloud/i.test(href)) console.error('[m4utd] hubcloud-ish miss ' + href.slice(0, 60)); continue; }
@@ -13618,20 +13483,27 @@ async function m4uVcloudResolve(href, bg) {
   if (DBG) console.error('[m4uvc] subs ' + href.slice(-16) + ' → ' + raw.map(r => r.srv).join(',') + ' @' + (Date.now() - T0) + 'ms');
   // Independent allowed sub-mirrors; no raw Google G-Direct alternative.
   const out = [];
-  const proof = async (srv, url) => { if (m4uTdBlocked(url, srv) || !/^https?:\/\//i.test(String(url || '')) || /\.(?:zip|rar)(?:[?#]|$)/i.test(String(url))) return false; out.push({ srv, url, cl: 0, ct: '', unverified: true }); return true; };
+  const proof = async (srv, url) => {
+    if (m4uTdBlocked(url, srv) || !/^https?:\/\//i.test(String(url || '')) || /\.(?:zip|rar)(?:[?#]|$)/i.test(String(url))) return false;
+    if (process.env.M4UNOGD === '1' && (/googleusercontent\.com|drive\.google\.com/i.test(String(url)) || /^gdflix$/i.test(String(srv || '')))) return false;
+    out.push({ srv, url, cl: 0, ct: '', unverified: true });
+    return true;
+  };
   // প্রুফগুলো সমান্তরালে (ঠান্ডা-পথে সময় বাঁচাতে), বাজেট পেরোলে যা পাস করেছে তাই
   const _ptasks = [];
   _ptasks.push((async () => { for (const r of raw.filter(x => x.srv === 'FSL')) { if (await proof('FSL', r.url)) break; } })());
   _ptasks.push((async () => { for (const r of raw.filter(x => x.srv === 'HubPage')) { const f = await m4uHubFsl(r.url).catch(() => ''); if (DBG) console.error('[m4uvc] hubpage ' + r.url.slice(-18) + ' → ' + (f ? f.slice(0, 44) : 'EMPTY')); if (f) { await proof('FSL', f); break; } } })());
   _ptasks.push((async () => { for (const r of raw.filter(x => x.srv === 'Pixeldrain')) { if (await proof('Pixeldrain', r.url)) break; } })());
-  _ptasks.push((async () => {
-    for (const r of raw.filter(x => x.srv === 'GDFlixPage')) {
-      const fid = (/\/file\/([A-Za-z0-9]+)/.exec(r.url) || [])[1] || '';
-      if (!fid) continue;
-      const g = await bfResolveGdflixSmart(fid, 0, 5200).catch(() => null);
-      if (g && g.streamUrl && !g.isZip && !g.dead) { if (await proof('GDFlix', g.streamUrl)) break; }
-    }
-  })());
+  if (process.env.M4UNOGD !== '1') {
+    _ptasks.push((async () => {
+      for (const r of raw.filter(x => x.srv === 'GDFlixPage')) {
+        const fid = (/\/file\/([A-Za-z0-9]+)/.exec(r.url) || [])[1] || '';
+        if (!fid) continue;
+        const g = await bfResolveGdflixSmart(fid, 0, 5200).catch(() => null);
+        if (g && g.streamUrl && !g.isZip && !g.dead) { if (await proof('GDFlix', g.streamUrl)) break; }
+      }
+    })());
+  }
   await Promise.race([Promise.all(_ptasks), new Promise(r => { const t = setTimeout(r, bg ? 6500 : 3200); if (t.unref) t.unref(); })]).catch(() => { });
   out.sort((a, b) => ({ FSL: 0, Pixeldrain: 1, GDFlix: 2 }[a.srv] || 9) - ({ FSL: 0, Pixeldrain: 1, GDFlix: 2 }[b.srv] || 9));
   const fin = out.slice(0, 3);
@@ -13643,6 +13515,9 @@ async function m4uVcloudResolve(href, bg) {
 
 async function m4uTdResolve(link, needProof) {
   if (m4uTdBlocked(link && link.href, link && link.srv)) return { url: '', srv: (link && link.srv) || 'G-Direct', why: 'disabled-g-direct' };
+  if (process.env.M4UNOGD === '1' && (/^(?:gdflix|v-drive|google)/i.test(String((link && link.srv) || '')) || /gdflix|ddff?lix|gdlink|vegadrive|googleusercontent|drive\.google/i.test(String((link && link.href) || '')))) {
+    return { url: '', srv: (link && link.srv) || 'GDFlix', why: 'disabled-gdrive' };
+  }
   const T0 = Date.now();
   let url = '', srv = link.srv;
   try {
@@ -14163,7 +14038,7 @@ async function m4uTdStreams(tmdbId, title, type, s, e, origin, maxh, opts) {
         };
         if (!_pk.has(_pcard.url)) { _pk.add(_pcard.url); cards.push(_pcard); }
       }));
-      const gfJobs = Promise.all(gfs.map(async gf => {   // ★ v1.34.52: Pack GDFlix card (lazy via /m4d/ at click — v1.34.72: /m4g/ MKV-slice HLS ExoPlayer-e cholto na)
+      const gfJobs = process.env.M4UNOGD === '1' ? Promise.resolve() : Promise.all(gfs.map(async gf => {   // ★ v1.34.52: Pack GDFlix card (lazy via /m4d/ at click — v1.34.72: /m4g/ MKV-slice HLS ExoPlayer-e cholto na)
         const finalP = m4uTdResolve({ href: gf.href, srv: 'GDFlix' }, false).catch(() => null);
         const inf = await m4uGfInfo(gf.href).catch(() => null);
         if (!m4uFileOk(inf && inf.name, isS, s, e)) return;
@@ -14193,7 +14068,7 @@ async function m4uTdStreams(tmdbId, title, type, s, e, origin, maxh, opts) {
       if (!links.length) { if (DBG) console.error('[m4utd] no-server ' + x.q + ' ' + x.size); return; }
       // Allowed server kinds retain independent bounded jobs. G-Direct is
       // excluded before scheduling, including links from an older MDisk cache.
-      const hubJobs = Promise.all(links.filter(l => l.srv === 'HubCloud').slice(0, 2).map(async link => {
+      const hubJobs = Promise.all(links.filter(l => l.srv === 'HubCloud').slice(0, process.env.M4UNOGD === '1' ? 3 : 2).map(async link => {
         const hc = await m4uHubCard(link, T, Y, isS, s, e, true, origin ? m4uLazyUrl(link.href, origin) : '', { deadline }).catch(() => null);
         if (!hc || !hc.url || Date.now() >= deadline || !m4uFileOk(hc.name, isS, s, e)) return;
         const q = Number(hc.q) || Number(x.q) || 0;
@@ -14263,8 +14138,10 @@ async function m4uTdStreams(tmdbId, title, type, s, e, origin, maxh, opts) {
           bingeGroup: 'm4u|' + mlsNorm(T) + '::' + (isS ? 'S' + (s || 1) + 'E' + (e || 1) : 'm')
         });
       };
-      const fallbackJobs = ['V-Cloud', 'GDFlix', 'V-Drive'].flatMap(kind =>
-        links.filter(l => l.srv === kind).slice(0, kind === 'V-Cloud' ? 1 : 2).map(l => resolveGroup([kind], [l])));
+      const vcMax = process.env.M4UNOGD === '1' ? 2 : 1;
+      const fallbackKinds = process.env.M4UNOGD === '1' ? ['V-Cloud'] : ['V-Cloud', 'GDFlix', 'V-Drive'];
+      const fallbackJobs = fallbackKinds.flatMap(kind =>
+        links.filter(l => l.srv === kind).slice(0, kind === 'V-Cloud' ? vcMax : 2).map(l => resolveGroup([kind], [l])));
       await Promise.all([hubJobs, ...fallbackJobs]);
     };
     let entryN = 0;
@@ -14440,8 +14317,8 @@ async function m4uStreams(tmdbId, title, type, s, e, origin, maxh, opts) { // ma
     const buckets = [[], [], []], settled = [false, false, false];
     const providers = [
       [String(process.env.M4UTD || '') !== '0', m4uTdStreams],
-      [process.env.M4ULEG !== '1', m4uRevive],
-      [String(process.env.M4UMH || '') !== '0', m4uMhStreams]
+      [process.env.M4UNOGD !== '1' && process.env.M4ULEG !== '1', m4uRevive],
+      [String(process.env.M4UMH || '') === '1', m4uMhStreams]
     ];
     const jobs = providers.map(([enabled, provider], i) => {
       if (!enabled) { settled[i] = true; return Promise.resolve(); }
@@ -17503,7 +17380,7 @@ const SRC_CAP_EX = new Set(String(process.env.SCEX || 'm4u').split(',').filter(B
 //   কাটা পড়ছে ⇒ কার্ডই আসছে না। এখন প্রতিটি সোর্স পূর্ণ ১২সে-ঘর পায়; দ্রুত-সোর্স আগেই সেটেল হয়ে
 //   উত্তর দ্রুতই ফেরে (VFLOOR), আর দেরিতে-আসা ফল ব্যাকগ্রাউন্ডে স্ট্যাশ/ক্যাশে জমে (BG fetch অটুট)।
 const SRC_CAP_SHRINK = Number(process.env.SCFAST || 0);   // 0 = শিঙ্ক-ক্যাপ বন্ধ
-const SRC_CAP_DEF = { vl: 12000, bb7: 12000, ott: 12000, tw: 12000, rt: 12000, az: 12000, hm: 12000, hd: 12000, vsp: 12000, nx: 12000, m4u: 12000, sky: 12000, mm: 12000, mlb: 12000, mls: 12000, dt: 12000, nex: 12000, tx: 12000, lx: 12000, cj: 12000 };   // ★ v1.33.0: সব ১২সে   // v1.32.6: module-scope (/_srcstats-এও দরকার)
+const SRC_CAP_DEF = { bb7: 12000, ott: 12000, tw: 12000, rt: 12000, az: 12000, hm: 12000, hd: 12000, vsp: 12000, nx: 12000, m4u: 12000, sky: 12000, mm: 12000, mlb: 12000, mls: 12000, dt: 12000, nex: 12000, tx: 12000, lx: 12000, cj: 12000 };   // ★ v1.33.0: সব ১২সে   // v1.32.6: module-scope (/_srcstats-এও দরকার)
 const srcCapFor = (k, base) => {
   const e = SRC_STATS.get(k);
   if (!e || SRC_CAP_EX.has(k)) return base;
@@ -17568,7 +17445,7 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
     //   আর সত্যিই-উর্বর: nx ২৩১/@২.৯সে · mm ১৬৭/@৪.৩সে · m4u ৮৫/@৪.৮সে · sky ১৯ · dt ১৬।
     const _recentProd = k => {
       if (k === 'mls' || k === 'mlb' || k === 'm4u' || k === 'hd' || k === 'tx' || k === 'cj') return true;
-      if (k === 'vl' || k === 'bb7' || k === 'nex' || k === 'lx') return true; // Keep core catalog/DDL/MovieLinkBD/CineJoy/4kHdHub sources immune to cross-title streak0 starvation.
+      if (k === 'bb7' || k === 'nex' || k === 'lx') return true; // Keep core catalog/DDL/MovieLinkBD/CineJoy/4kHdHub sources immune to cross-title streak0 starvation.
       const e = SRC_STATS.get(k);
       if (!e || e.calls < 2) return true;                       // অচেনা সোর্স সুযোগ পায়
       if (!e.cards) return false;                               // কখনো কার্ড দেয়নি
@@ -17750,7 +17627,7 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
           if (k2) seenFileU.add(k2);
           all.push(c2);
         }
-      } else if (live[i].key === 'vl' || live[i].key === 'bb7' || live[i].key === 'vsp' || live[i].key === 'ott' || live[i].key === 'az' || live[i].key === 'dt') {
+      } else if (live[i].key === 'bb7' || live[i].key === 'vsp' || live[i].key === 'ott' || live[i].key === 'az' || live[i].key === 'dt') {
         const allowQ = live[i].key === 'dt' ? qToList(cfg && cfg.dtq) : [];
         const lSel = Array.isArray(cfg && cfg[live[i].key + 'l']) ? cfg[live[i].key + 'l'] : [];
         _fi = 'q=[' + allowQ.join(',') + '] lang=[' + lSel.slice(0, 6).join(',') + ']pass' + v.filter(z => rtLangPass(z, lSel)).length + ' s0=' + ((v[0] && v[0].quality) || '?') + '/' + String((v[0] && v[0]._lang) || '?').slice(0, 24);
@@ -17760,10 +17637,14 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
         _fi = 'cap=' + mlsCap + ' s0=' + ((v[0] && v[0].quality) || '?');
         all = all.concat(mlsCap > 0 ? v.filter(z => { const q = parseInt(String(z.quality || ''), 10) || 0; return !q || q <= mlsCap; }) : v);
       } else if (live[i].key === 'nex') {
-        // Per-source filtering for remote Nexa sources (p4u/nm/vn/ap/ra/ak)
+        // Per-source filtering for remote Nexa sources (p4u/vn/ap/ra/ak/cj)
         all = all.concat(v.filter(z => {
           const rk = remoteNxKey(z);
           if (cfg && cfg[rk] === 0) return false;
+          if (rk === 'cj' && Array.isArray(cfg && cfg.cjsrv) && cfg.cjsrv.length) {
+            const sv = String(z._srv || '').toLowerCase();
+            if (sv && cfg.cjsrv.some(x => String(x).toLowerCase() === sv)) return false;
+          }
           const allowQ = qToList(cfg && cfg[rk + 'q']);
           const lSel = Array.isArray(cfg && cfg[rk + 'l']) ? cfg[rk + 'l'] : [];
           return qPass(z, allowQ) && rtLangPass(z, lSel);
@@ -18077,7 +17958,7 @@ function getSources(tmdbId, type, s, e, title, cfg, titleP, requestStart) { // t
       return [...new Set([...proven, ...spreadSubnets([...backup, ...cross.map(x=>x.px)])])].slice(0, 400);
     };
     const groupNodes = groupCandidates();
-    const groupCap = Math.max(2, groupNodes.length >= allow.length * 5 ? 2 : 3);
+    const groupCap = Math.max(3, groupNodes.length >= allow.length * 5 ? 2 : 4);
     const requestGroup = require('./tools/vidy-tests/proxy_groups.cjs').create(allow, groupNodes, groupCap);
     requestGroup.refresh = () => requestGroup.add(groupCandidates());
     diag('vidy', 'eligible-proxies=' + groupNodes.length + ' verified=' + VIDY_OK.size + ' selected-servers=' + allow.length);
@@ -18479,8 +18360,8 @@ function qToList(q) { // মাল্টি-রেজোলিউশন: অ্�
   const n = Math.min(2160, Math.max(0, Number(q) || 0));
   return n ? QH.filter(h => h <= n) : [];
 }
-const NEXA_REMOTE_SOURCES = ['p4u', 'vn', 'ap', 'ra', 'ak'];
-const TEXA_REMOTE_SOURCES = ['vr', 'cy', 'kh', 'as', 'mr', 'mdk', 'fj', 'kd'];
+const NEXA_REMOTE_SOURCES = ['p4u', 'vn', 'ap', 'ra', 'ak', 'cj'];
+const TEXA_REMOTE_SOURCES = ['vr', 'cy', 'kh', 'as', 'mr', 'mdk'];
 const LEXA_REMOTE_SOURCES = ['cn', 'vg', 'fl', 'bk', 'mh', 'md'];
 let HG_CATS = ['Latest', 'Recommended', 'Hot Rankings', 'HuangguoAI Originals', 'AI Short Dramas', 'AI Anime Dramas', 'Urban', 'Modern', 'Harem', 'Fantasy', 'Ancient Style', 'Campus', 'System', 'Mature Woman', 'Dominant Male Lead', 'Strong Female Lead', 'Sweet Pampering', 'Workplace', 'Counterattack', 'Mind-Bending Plots', 'Superpowers', 'NTR', 'Cuckold', 'Classmate'];
 let HG_CATS_AT = 0;
@@ -18527,9 +18408,10 @@ function remoteNxKey(c) {
   if (!c) return 'p4u';
   if (c._nxSrc) return c._nxSrc;
   const bg = String(c.bingeGroup || '').toLowerCase();
-  const m = /^(p4u|vn|ap|ra|ak)\|/.exec(bg);
+  const m = /^(p4u|vn|ap|ra|ak|cj)\|/.exec(bg);
   if (m) return m[1];
-  const d = String(c.description || c.title || '');
+  const d = String(c._addon || '') + ' ' + String(c._src || '') + ' ' + String(c.description || c.title || '');
+  if (/cinejoy/i.test(d)) return 'cj';
   if (/vidnest/i.test(d)) return 'vn';
   if (/ani\.pm/i.test(d)) return 'ap';
   if (/re:anime/i.test(d)) return 'ra';
@@ -18545,8 +18427,6 @@ function remoteTxKey(c) {
   if (/animesalt|\bas\||(?:^|\b)texa-as\b/i.test(s)) return 'as';
   if (/miruro|\bmr\||(?:^|\b)texa-mr\b/i.test(s)) return 'mr';
   if (/moviedokan|\bmdk\||(?:^|\b)texa-moviedokan\b/i.test(s)) return 'mdk';
-  if (/fojik|\bfj\||(?:^|\b)texa-fojik\b/i.test(s)) return 'fj';
-  if (/katdrama|\bkd\||(?:^|\b)texa-katdrama\b/i.test(s)) return 'kd';
   if (/cyneva|\bcy\||(?:^|\b)texa-cy\b/i.test(s)) return 'cy';
   return 'vr';
 }
@@ -18570,13 +18450,13 @@ const DEFAULT_CFG = {
   mmr: 0, m4u: 1, m4ur: 0, sky: 1, skyr: 0, hm: 1, hmr: 0, hd: 1, hdr: 0, trimz: 1, hg: 1, hmm: 1, jg: 1,
   bf: 1, bfr: 0, mm: 1, mmrelay: 0, mmdirect: 0, vsp: 1, vspq: 0, az: 1, azq: 0,
   mlb: 1, mlbr: 0, mls: 1, mlsr: 0, dt: 1, dtq: [], dtl: [],
-  vl: 1, vlr: [], vll: [], hdq: [], hdl: [], hmq: [], hml: [],
+  vl: 0, vlr: [], vll: [], hdq: [], hdl: [], hmq: [], hml: [],
   rtsrv: [], rtq: [], mmq: [], m4uq: [], skyq: [], bfq: [],
   twl: [], mml: [], m4ul: [], skyl: [], bfl: [], vspl: [], azl: [],
   nex: 1, nexq: [], cj: 1, cjq: [], cjsrv: [],
   p4u: 1, p4uq: [], p4ul: [], vn: 1, vnq: [], vnl: [],
   ap: 1, apq: [], apl: [], ra: 1, raq: [], ral: [], ak: 1, akq: [], akl: [],
-  vr: 1, vrq: [], vrl: [], cy: 1, cyq: [], cyl: [], kh: 1, khq: [], khl: [], as: 1, asq: [], asl: [], mr: 1, mrq: [], mrl: [], mdk: 1, mdkq: [], mdkl: [], fj: 1, fjq: [], fjl: [], kd: 1, kdq: [], kdl: [],
+  vr: 1, vrq: [], vrl: [], cy: 1, cyq: [], cyl: [], kh: 1, khq: [], khl: [], as: 1, asq: [], asl: [], mr: 1, mrq: [], mrl: [], mdk: 1, mdkq: [], mdkl: [],
   cn: 1, cnq: [], cnl: [], vg: 1, vgq: [], vgl: [], fl: 1, flq: [], fll: [],
   bk: 1, bkq: [], bkl: [], mh: 1, mhq: [], mhl: [], md: 1, mdq: [], mdl: [],
   ep: 1, jp: 1
@@ -18635,8 +18515,8 @@ function parseCfgFromObj(o) {
     if (o.mm === 0 || o.mm === '0') c.mm = 0;
     if (o.mmrelay === 1 || o.mmrelay === '1') c.mmrelay = 1;
     if (o.mmdirect === 1 || o.mmdirect === '1') c.mmdirect = 1;
-    if (o.vsp === 0 || o.vsp === '0') { c.vsp = 0; if (o.vl === undefined) c.vl = 0; }
-    if (o.vl === 0 || o.vl === '0') c.vl = 0;
+    if (o.vsp === 0 || o.vsp === '0') { c.vsp = 0; c.vl = 0; }
+    c.vl = 0;
     if (o.vspq !== undefined && o.vspq !== null && o.vspq !== '') c.vspq = qToList(o.vspq).filter(x => [480, 720, 1080, 2160].indexOf(x) >= 0).sort((a, b) => b - a).slice(0, 4);
     if (o.vlq !== undefined && o.vlq !== null && o.vlq !== '') c.vlq = qToList(o.vlq).filter(x => [480, 720, 1080, 2160].indexOf(x) >= 0).sort((a, b) => b - a).slice(0, 4);
     if (o.ott === 0 || o.ott === '0') { c.ott = 0; if (o.bb7 === undefined) c.bb7 = 0; }
@@ -18705,7 +18585,7 @@ function manifest(cfg, origin, cfgged) {
     version: VERSION,
     name: 'Phoenix',
     logo: (origin || '') + '/logo.png',
-    description: 'Stream-only, parallel sources: Vidy + MovieBox + ToonWorld4All + Multimovies + Movies4u + Sky Movies + HindMovie + HDHub4u + VidLink + AniZone + MovieLinkBD + MLSBD + Deadtoons + Nexa (Play4u/VidNest/Ani.Pm/Re:ANIME/Anikoto) + Texa (VidRock/Cyneva/4kHdHub/AnimeSalt/Miruro/MovieDokan/Fojik/KatDrama) + Lexa (Cno/VegaMovies/Fli/BikiniFlix/MoviesHunt/MoviesDrive/Huangguo/HentaiMama/JAV.guru) + CineJoy + Soapbox + Eporner + JustPorn — unified stream format with per-source filters.',
+    description: 'Stream-only, parallel sources: Vidy + MovieBox + ToonWorld4All + Multimovies + Movies4u + Sky Movies + HindMovie + HDHub4u + AniZone + MovieLinkBD + MLSBD + Deadtoons + Nexa (Play4u/VidNest/Ani.Pm/Re:ANIME/Anikoto/CineJoy) + Texa (VidRock/Cyneva/4kHdHub/AnimeSalt/Miruro/MovieDokan) + Lexa (Cno/VegaMovies/Fli/BikiniFlix/MoviesHunt/MoviesDrive/Huangguo/HentaiMama/JAV.guru) + Soapbox + Eporner + JustPorn — unified stream format with per-source filters.',
     author: 'xre000001-ai',
     types: ['movie', 'series'],
     idPrefixes: ['tt', 'tmdb', ...allCustomPrefixes],
@@ -19179,7 +19059,7 @@ function texaAddonStreams(req, cfg, type, id, s2, e2) {
   const base = texaAddonBase(req);
   if (!base) return Promise.resolve([]);
   const c = cfg || DEFAULT_CFG;
-  if (c.vr === 0 && c.cy === 0 && c.kh === 0 && c.as === 0 && c.mr === 0 && c.mdk === 0 && c.fj === 0 && c.kd === 0) return Promise.resolve([]);
+  if (c.vr === 0 && c.cy === 0 && c.kh === 0 && c.as === 0 && c.mr === 0 && c.mdk === 0) return Promise.resolve([]);
   const _t0 = Date.now();
   const _rTmo = Number(process.env.REMOTE_TMO_MS || 9600);
   const _txTmo = Number(process.env.TEXA_ADDON_TMO || 10500);
@@ -19188,7 +19068,7 @@ function texaAddonStreams(req, cfg, type, id, s2, e2) {
   const buildSeg = (targetId, tmoMs) => isTv
     ? '/stream/series/' + encodeURIComponent(String(targetId)) + ':' + (Number(s2) || 1) + ':' + (Number(e2) || 1) + '.json?tmo=' + tmoMs
     : '/stream/movie/' + encodeURIComponent(String(targetId)) + '.json?tmo=' + tmoMs;
-  const needCfg = c.vr === 0 || c.cy === 0 || c.kh === 0 || c.as === 0 || c.mr === 0 || c.mdk === 0 || c.fj === 0 || c.kd === 0;
+  const needCfg = c.vr === 0 || c.cy === 0 || c.kh === 0 || c.as === 0 || c.mr === 0 || c.mdk === 0;
   const cfgPart = needCfg
     ? '/cfg/' + Buffer.from(JSON.stringify({
         vr: c.vr === 0 ? 0 : 1,
@@ -19197,8 +19077,6 @@ function texaAddonStreams(req, cfg, type, id, s2, e2) {
         as: c.as === 0 ? 0 : 1,
         mr: c.mr === 0 ? 0 : 1,
         mdk: c.mdk === 0 ? 0 : 1,
-        fj: c.fj === 0 ? 0 : 1,
-        kd: c.kd === 0 ? 0 : 1,
       })).toString('base64url')
     : '';
   const waitMs = ms => (typeof setTimeout === 'function' ? new Promise(r => setTimeout(r, ms)) : Promise.resolve());
@@ -19272,7 +19150,7 @@ function texaAddonStreams(req, cfg, type, id, s2, e2) {
 }
 function txPFor(type, id, s2, e2, req, cfgIn) {
   const cfg0 = cfgIn || DEFAULT_CFG;
-  if (cfg0.vr === 0 && cfg0.cy === 0 && cfg0.kh === 0 && cfg0.as === 0 && cfg0.mr === 0 && cfg0.mdk === 0 && cfg0.fj === 0 && cfg0.kd === 0) return null;
+  if (cfg0.vr === 0 && cfg0.cy === 0 && cfg0.kh === 0 && cfg0.as === 0 && cfg0.mr === 0 && cfg0.mdk === 0) return null;
   if (!texaAddonBase(req)) return null;
   return texaAddonStreams(req, cfg0, type, id, s2, e2).catch(() => []);
 }
@@ -19394,7 +19272,7 @@ function nexPFor(type, id, s2, e2, req, cfgIn, ttlIn) {
 
 function nexTrace2(p, what, tag) { return Promise.resolve(p).then(cs => { try { NEXS_LOG.push({ what, tag, n: (cs || []).length, at: Date.now() }); if (NEXS_LOG.length > 30) NEXS_LOG.shift(); } catch (e) { } return cs; }, e => { try { NEXS_LOG.push({ what, tag, err: String((e && e.message) || e).slice(0, 60), at: Date.now() }); } catch (e2) { } return []; }); }
 function nexdbg(stage, cards) { try { const arr = Array.isArray(cards) ? cards : []; const nx = arr.filter(c => /^(?:nex|tx|lx|p4u|nm|vn|ap|ra|ak|kh|as|mr|mdk|fj|kd|cn|vg|fl)\|/.test(String((c && c.bingeGroup) || '')) || (c && (c._src === 'nex' || c._nxSrc || c._txSrc || c._lxSrc))); NEXDBG_LOG.push({ s: stage, n: arr.length, nex: nx.length, at: Date.now() }); if (NEXDBG_LOG.length > 40) NEXDBG_LOG.shift(); if (!arr.some(c => c && String(c.url || '').indexOf('/nexp/') >= 0) && stage === 'final') NEXDBG_LOG.push({ s: 'final-no-nexp', n: arr.length, at: Date.now() }); } catch (e) { } }
-const UNIFY_SRV = { hm: 'HindMovie', hd: 'HDHub4u', sky: 'Sky Movies', m4u: 'Movies4u', bf: 'BollyFlix', mm: 'Multimovies', tw: 'ToonWorld', rt: 'RareToons', vl: 'VidLink', vsp: 'VidLink', az: 'AniZone', mlb: 'MovieLinkBD', mls: 'MLSBD', nex: 'nexa', p4u: 'Play4u', vn: 'VidNest', ap: 'Ani.Pm', ra: 'Re:ANIME', ak: 'Anikoto', vr: 'VidRock', cy: 'Cyneva', kh: '4kHdHub', as: 'AnimeSalt', mr: 'Miruro', mdk: 'MovieDokan', fj: 'Fojik', kd: 'KatDrama', cn: 'Cno', vg: 'VegaMovies', fl: 'Fli', bk: 'BikiniFlix', mh: 'MoviesHunt', md: 'MoviesDrive' };
+const UNIFY_SRV = { hm: 'HindMovie', hd: 'HDHub4u', sky: 'Sky Movies', m4u: 'Movies4u', bf: 'BollyFlix', mm: 'Multimovies', tw: 'ToonWorld', rt: 'RareToons', az: 'AniZone', mlb: 'MovieLinkBD', mls: 'MLSBD', nex: 'nexa', p4u: 'Play4u', vn: 'VidNest', ap: 'Ani.Pm', ra: 'Re:ANIME', ak: 'Anikoto', cj: 'CineJoy', vr: 'VidRock', cy: 'Cyneva', kh: '4kHdHub', as: 'AnimeSalt', mr: 'Miruro', mdk: 'MovieDokan', cn: 'Cno', vg: 'VegaMovies', fl: 'Fli', bk: 'BikiniFlix', mh: 'MoviesHunt', md: 'MoviesDrive' };
 async function unifyCards(cards, meta) { // শুধু-টেক্সট-বদলায়: name/quality/url/bingeGroup/_lang/_hq/সাব — সব-অস্পৃশ্য (ফিল্টার-নিরাপদ)
   try {
     if (!cards || !cards.length || !meta || (!meta.tmdbId && !meta.title)) return cards;
@@ -22462,7 +22340,7 @@ const server = http.createServer((req, res) => FG_CONTEXT.run({ active: true }, 
       })().catch(() => []) : null; // v1.17.49: HDHub4u (tmdb → imdb → search.php)
       const hmP = !(cfg && cfg.hm === 0) ? hmPFor('movie', m[1], 0, 0, req, cfg, t0, tp) : null; // HindMovie-only absolute request budget
       const bfP = BF_ENABLED && !(cfg && cfg.bf === 0) ? bfStreams(Number(m[1]), '', 'movie', 0, 0, originOf(req), cfg && cfg.bfr || 0, '', cfg && cfg.bfexo === 0 ? 0 : 1).catch(() => []) : null; // BollyFlix
-      const vlP = !(cfg && (cfg.vl === 0 || (cfg.vsp === 0 && cfg.vl === undefined))) ? (cfg && cfg.vspLegacy === 1 ? vspStreams(Number(m[1]), 'movie', 0, 0, cfg && cfg.vspq || [], originOf(req)).catch(() => []) : vlStreams(Number(m[1]), 'movie', 0, 0, cfg && cfg.vlq || [], originOf(req)).catch(() => [])) : null;
+      const vlP = null;
       const azP = !(cfg && cfg.az === 0) ? azStreams(Number(m[1]), 'movie', 0, 0, cfg && cfg.azq || [], originOf(req)).catch(() => []) : null; // v1.15.76: AniZone
       /* v1.34.322: nexa.mov — মুভি/সিরিজ ৫ সার্ভার (nova/onyx/orion/flux/sylver) */
       /* ★ v1.34.380: IMDb-আইডি-রুটে `Number('tt1375666')` = NaN হয়ে যেত ⇒ nexa কখনোই কার্ড দিত না।
@@ -22540,7 +22418,7 @@ cards => { unifyCards(cards, { tmdbId: Number(m[1]), type: 'movie', s: 0, e: 0 }
         return hdStreams(im || '', nm0 || '', 'tv', Number(m[2] || 1), Number(m[3] || 1), originOf(req), (cfg && cfg.hdq && cfg.hdq.length ? Math.max.apply(null, cfg.hdq) : (cfg && cfg.hdr || 0)), ddlOptions(t0, cfg));
       })().catch(() => []) : null; // v1.17.51 → v1.34.447: HDHub4u-সিরিজ (movie-parity double race)
       const bfP = BF_ENABLED && !(cfg && cfg.bf === 0) ? bfStreams(Number(m[1]), '', 'series', Number(m[2] || 1), Number(m[3] || 1), originOf(req), cfg && cfg.bfr || 0, '', cfg && cfg.bfexo === 0 ? 0 : 1).catch(() => []) : null; // BollyFlix
-      const vlP = !(cfg && (cfg.vl === 0 || (cfg.vsp === 0 && cfg.vl === undefined))) ? vlStreams(Number(m[1]), 'tv', Number(m[2] || 1), Number(m[3] || 1), cfg && cfg.vlq || [], originOf(req)).catch(() => []) : null;
+      const vlP = null;
       const azP = !(cfg && cfg.az === 0) ? azStreams(Number(m[1]), 'tv', Number(m[2] || 1), Number(m[3] || 1), cfg && cfg.azq || [], originOf(req)).catch(() => []) : null; // v1.15.76: AniZone
       /* v1.34.322: nexa.mov — মুভি/সিরিজ ৫ সার্ভার (nova/onyx/orion/flux/sylver) */
       /* ★ v1.34.380: IMDb-সিরিজ-রুটেও একই NaN-বাগ ছিল — tt→tmdb ম্যাপিং থেকে আইডি */
@@ -22578,7 +22456,7 @@ cards => { unifyCards(cards, { tmdbId: Number(m[1]), type: 'series', s: Number(m
       const hmP = !(cfg && cfg.hm === 0) ? hmPFor('movie', m[1], 0, 0, req, cfg, t0, infoP, nmP) : null; // HindMovie-only absolute request budget
       const hdP = !(cfg && cfg.hd === 0) ? hdStreams(m[1], '', 'movie', 0, 0, originOf(req), (cfg && cfg.hdq && cfg.hdq.length ? Math.max.apply(null, cfg.hdq) : (cfg && cfg.hdr || 0)), ddlOptions(t0, cfg)).catch(() => []) : null; // v1.17.49: HDHub4u (imdb-ইনডেক্স-সার্চ; TMDB-অপেক্ষা-নেই)
       const bfP = BF_ENABLED && !(cfg && cfg.bf === 0) ? Promise.all([raceObjP(infoP, 1500), raceObjP(nmP, 1500)]).then(([info, nm]) => ((info && info.id > 0) || nm) ? bfStreams((info && info.id) || 0, (info && info.name) || nm || '', 'movie', 0, 0, originOf(req), cfg && cfg.bfr || 0, m[1], cfg && cfg.bfexo === 0 ? 0 : 1).catch(() => []) : []).catch(() => []) : null; // BollyFlix
-      const vlP = !(cfg && (cfg.vl === 0 || (cfg.vsp === 0 && cfg.vl === undefined))) ? (infoP ? infoP.then(info => (info && info.id > 0) ? vlStreams(info.id, 'movie', 0, 0, cfg && cfg.vlq || [], originOf(req)).catch(() => []) : []) : Promise.resolve([])).catch(() => []) : null;
+      const vlP = null;
       const azP = !(cfg && cfg.az === 0) ? (infoP ? infoP.then(info => (info && info.id > 0) ? azStreams(info.id, 'movie', 0, 0, cfg && cfg.azq || [], originOf(req)).catch(() => []) : []) : Promise.resolve([])).catch(() => []) : null; // v1.15.76: AniZone
       /* v1.34.322: nexa.mov — মুভি/সিরিজ ৫ সার্ভার (nova/onyx/orion/flux/sylver) */
       const nexP = nexPFor('movie', m[1], 0, 0, req, cfg, fastNmP);
@@ -22612,7 +22490,7 @@ cards => { if (DBG) console.error('[rt] RID=' + t0 + ' cards-ready @' + (Date.no
       const hmP = !(cfg && cfg.hm === 0) ? hmPFor('series', m[1], Number(m[2]), Number(m[3]), req, cfg, t0, infoP, nmP) : null; // HindMovie-only absolute request budget
       const hdP = !(cfg && cfg.hd === 0) ? hdStreams(m[1], '', 'tv', Number(m[2]), Number(m[3]), originOf(req), (cfg && cfg.hdq && cfg.hdq.length ? Math.max.apply(null, cfg.hdq) : (cfg && cfg.hdr || 0)), ddlOptions(t0, cfg)).catch(() => []) : null; // HDHub4u-সিরিজ (starts at t=0 via IMDb index + Cinemeta)
       const bfP = BF_ENABLED && !(cfg && cfg.bf === 0) ? Promise.all([raceObjP(infoP, 1500), raceObjP(nmP, 1500)]).then(([info, nm]) => ((info && info.id > 0) || nm) ? bfStreams((info && info.id) || 0, (info && info.name) || nm || '', 'series', Number(m[2]), Number(m[3]), originOf(req), cfg && cfg.bfr || 0, m[1], cfg && cfg.bfexo === 0 ? 0 : 1).catch(() => []) : []).catch(() => []) : null; // BollyFlix
-      const vlP = !(cfg && (cfg.vl === 0 || (cfg.vsp === 0 && cfg.vl === undefined))) ? (infoP ? infoP.then(info => (info && info.id > 0) ? vlStreams(info.id, 'tv', Number(m[2]), Number(m[3]), cfg && cfg.vlq || [], originOf(req)).catch(() => []) : []) : Promise.resolve([])).catch(() => []) : null;
+      const vlP = null;
       const azP = !(cfg && cfg.az === 0) ? (infoP ? infoP.then(info => (info && info.id > 0) ? azStreams(info.id, 'tv', Number(m[2]), Number(m[3]), cfg && cfg.azq || [], originOf(req)).catch(() => []) : []) : Promise.resolve([])).catch(() => []) : null; // v1.15.76: AniZone
       /* v1.34.322: nexa.mov — মুভি/সিরিজ ৫ সার্ভার (nova/onyx/orion/flux/sylver) */
       const nexP = nexPFor('series', m[1], m[2], m[3], req, cfg, fastNmP);
@@ -22648,7 +22526,7 @@ cards => { Promise.all([raceObjP(infoP, 150), raceObjP(nmP, 150)]).then(([info, 
       const hmP = !(cfg && cfg.hm === 0) ? hmPFor('series', m[1], 1, 1, req, cfg, t0, infoP, nmP) : null; // HindMovie-only absolute request budget
       const hdP = !(cfg && cfg.hd === 0) ? hdStreams(m[1], '', 'tv', 1, 1, originOf(req), (cfg && cfg.hdq && cfg.hdq.length ? Math.max.apply(null, cfg.hdq) : (cfg && cfg.hdr || 0)), ddlOptions(t0, cfg)).catch(() => []) : null; // HDHub4u-সিরিজ (starts at t=0 via IMDb index + Cinemeta)
       const bfP = BF_ENABLED && !(cfg && cfg.bf === 0) ? Promise.all([raceObjP(infoP, 1500), raceObjP(nmP, 1500)]).then(([info, nm]) => ((info && info.id > 0) || nm) ? bfStreams((info && info.id) || 0, (info && info.name) || nm || '', 'series', 1, 1, originOf(req), cfg && cfg.bfr || 0, m[1], cfg && cfg.bfexo === 0 ? 0 : 1).catch(() => []) : []).catch(() => []) : null; // BollyFlix
-      const vlP = !(cfg && (cfg.vl === 0 || (cfg.vsp === 0 && cfg.vl === undefined))) ? (infoP ? infoP.then(info => (info && info.id > 0) ? vlStreams(info.id, 'tv', 1, 1, cfg && cfg.vlq || [], originOf(req)).catch(() => []) : []) : Promise.resolve([])).catch(() => []) : null;
+      const vlP = null;
       const azP = !(cfg && cfg.az === 0) ? (infoP ? infoP.then(info => (info && info.id > 0) ? azStreams(info.id, 'tv', 1, 1, cfg && cfg.azq || [], originOf(req)).catch(() => []) : []) : Promise.resolve([])).catch(() => []) : null;
       /* v1.34.322: nexa.mov — মুভি/সিরিজ ৫ সার্ভার (nova/onyx/orion/flux/sylver) */
       const nexP = nexPFor('series', m[1], 1, 1, req, cfg, fastNmP);
@@ -22907,8 +22785,10 @@ function waitNxBench(maxMs) { // v1.15.13: NXBENCH===0 → হার্ড-[]-�
 setInterval(() => { nxBenchHealth(); }, 15000).unref();
 (async () => {
   if (process.argv[2] === 'selftest') return;
-  CINEJOY.bindLifecycle(server); // Own pool persistence/drain; existing signal handlers stay intact.
-  CINEJOY.start(); // Independent CineJoy warm pool; no change to existing source startup.
+  if (process.env.CJ_LOCAL === '1') {
+    CINEJOY.bindLifecycle(server); // Own pool persistence/drain; existing signal handlers stay intact.
+    CINEJOY.start(); // Independent CineJoy warm pool; no change to existing source startup.
+  }
   try { mbPoolSync(true); } catch (e) { } // ★ MovieBox বেঞ্চ-বীজ অবশ্যই চাইল্ড স্পনের **আগে** সিঙ্ক হবে
   if (!NEXBASE && (!process.env.NEX_BASE || process.env.NX_EMBED === '1')) NEXBASE = await startEmbeddedNx();
   nxBenchHealth(); // v1.15.13: বুটেই-জানি (৬০সে-অপেক্ষা-নয়)

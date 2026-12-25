@@ -92,8 +92,7 @@ test('434 stream routes pass 4-arg withDeadline signature, request origin to vlS
   const okDeadlines = slice.match(/,\s*p,\s*\(cfg && \(cfg\.__bg \|\| cfg\.__slow\)\)\s*\?\s*0\s*:\s*Number\(process\.env\.SDLGRACE \|\| 150\)\)\.then\(/g) || [];
   assert.equal(okDeadlines.length, 5, 'all 5 movie/series stream routes must pass (pr, ms, p, grace) to withDeadline');
 
-  const vspOriginCalls = slice.match(/vlStreams\([^\n]*originOf\(req\)\)/g) || [];
-  assert.equal(vspOriginCalls.length, 5, 'all 5 stream routes must pass originOf(req) to vlStreams');
+  assert.ok(!serverSrc.includes('function vlStreams('), 'VidLink vlStreams must be removed');
 
   const needTmdbMatches = slice.match(/const needTmdb = [^\n]+;/g) || [];
   assert.equal(needTmdbMatches.length, 3, 'all 3 IMDb stream routes define needTmdb');

@@ -290,14 +290,14 @@ async function resolveWithInfo(type, imdb, season, episode) {
   const { m, year, item, results } = sub;
   let r = await runMatrix({ id: item.detailPath, season, episode, wantSubs: false });
   if (process.env.NMDEBUG) console.error('[nx] +' + (Date.now() - tR0) + 'ms matrix status:', r.status, r.status === 200 ? `langs:${(r.body.languages || []).length}` : '');
-  if (r.status === 200 && !(r.body?.languages || []).length) {
+  if ((r.status === 200 && !(r.body?.languages || []).length) || r.status >= 500 || r.status === 404) {
     const cands = chooseList(results, m.name, year, type, 4).filter(x => x.detailPath !== item.detailPath).slice(0, 2);
     if (cands.length) {
       const rWin = await new Promise((res) => {
         let left = cands.length, done = false;
         const fin = (v) => { if (!done) { done = true; res(v); } };
         cands.forEach((c2) => {
-          if (process.env.NMDEBUG) console.error('[nx] matrix empty on', item.detailPath, '- racing candidate', c2.detailPath);
+          if (process.env.NMDEBUG) console.error('[nx] matrix fallback on', item.detailPath, 'status=' + r.status, '- racing candidate', c2.detailPath);
           runMatrix({ id: c2.detailPath, season, episode, wantSubs: false })
             .then(r2 => {
               if (r2.status === 200 && (r2.body?.languages || []).length) fin(r2);

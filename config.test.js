@@ -25,7 +25,7 @@ setTimeout(()=>{try{
   c=!!d.getElementById('card-p4u')&&d.getElementById('card-p4u').textContent.indexOf('Play4u')>=0&&!d.getElementById('card-nex');A('সোর্স-কার্ড: Play4u (nexa remote)',c);
   c=!!d.getElementById('tune-p4u')&&chips('tune-p4u').length===2;A('Play4u-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
   c=!d.getElementById('card-vd')&&!d.getElementById('card-bb7')&&!d.getElementById('card-ps');A('VidRift & BigBang & PikaShow completely removed',c);
-  c=!!d.getElementById('card-vl')&&d.getElementById('card-vl').textContent.indexOf('VidLink')>=0;A('সোর্স-কার্ড: VidLink',c);
+  c=!d.getElementById('card-vl')&&!d.getElementById('card-fj')&&!d.getElementById('card-kd');A('VidLink & Fojik & KatDrama completely removed',c);
   c=!!d.getElementById('card-vn')&&d.getElementById('card-vn').textContent.indexOf('VidNest')>=0;A('সোর্স-কার্ড: VidNest (nexa remote)',c);
   c=!!d.getElementById('tune-vn')&&chips('tune-vn').length===2;A('VidNest-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
   c=!!d.getElementById('card-ap')&&d.getElementById('card-ap').textContent.indexOf('Ani.Pm')>=0;A('সোর্স-কার্ড: Ani.Pm (nexa remote)',c);
@@ -46,8 +46,6 @@ setTimeout(()=>{try{
   c=!!d.getElementById('card-mr')&&d.getElementById('card-mr').textContent.indexOf('Miruro')>=0;A('সোর্স-কার্ড: Miruro (texa remote)',c);
   c=!!d.getElementById('tune-mr')&&chips('tune-mr').length===2;A('Miruro-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
   c=!!d.getElementById('card-mdk')&&d.getElementById('card-mdk').textContent.indexOf('MovieDokan')>=0;A('সোর্স-কার্ড: MovieDokan (texa remote)',c);
-  c=!!d.getElementById('card-fj')&&d.getElementById('card-fj').textContent.indexOf('Fojik')>=0;A('সোর্স-কার্ড: Fojik (texa remote)',c);
-  c=!!d.getElementById('card-kd')&&d.getElementById('card-kd').textContent.indexOf('KatDrama')>=0;A('সোর্স-কার্ড: KatDrama (texa remote)',c);
   /* Remote lexa addon → Cno + VegaMovies + Fli sources */
   c=!!d.getElementById('card-cn')&&d.getElementById('card-cn').textContent.indexOf('Cno')>=0;A('সোর্স-কার্ড: Cno (lexa remote)',c);
   c=!!d.getElementById('tune-cn')&&chips('tune-cn').length===2;A('Cno-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
@@ -118,12 +116,12 @@ setTimeout(()=>{try{
   c=C.st.v===1&&C.st.nx===1;A('দুটোই-আবার-চালু',c);
   /* সব-উৎস-বন্ধ → ব্লক-নয়, শুধু-সতর্কতা */
   var _sv=[];
-  ['v','nx','rt','tw','mm','m4u','sky','hm','hd','vl','az','mlb','mls','dt','p4u','vn','ap','ra','ak','vr','cy','kh','as','mr','mdk','fj','kd','cn','vg','fl','bk','mh','md','cj'].forEach(function(k){if(C.st[k]===1){var sw=d.getElementById('sw-'+k);if(sw)sw.click();_sv.push(k);}});
-  var allOff=['v','nx','rt','tw','mm','m4u','sky','hm','hd','vl','az','mlb','mls','dt','p4u','vn','ap','ra','ak','vr','cy','kh','as','mr','mdk','fj','kd','cn','vg','fl','bk','mh','md','cj'].every(function(k){return C.st[k]===0;});
+  ['v','nx','rt','tw','mm','m4u','sky','hm','hd','az','mlb','mls','dt','p4u','vn','ap','ra','ak','vr','cy','kh','as','mr','mdk','cn','vg','fl','bk','mh','md','cj'].forEach(function(k){if(C.st[k]===1){var sw=d.getElementById('sw-'+k);if(sw)sw.click();_sv.push(k);}});
+  var allOff=['v','nx','rt','tw','mm','m4u','sky','hm','hd','az','mlb','mls','dt','p4u','vn','ap','ra','ak','vr','cy','kh','as','mr','mdk','cn','vg','fl','bk','mh','md','cj'].every(function(k){return C.st[k]===0;});
   c=allOff;A('সব-উৎস-বন্ধ-করা-গেল (ব্লক-নেই)',c);
   c=d.getElementById('toast').textContent.indexOf('All sources off')>=0;A('সব-বন্ধে-সতর্কতা-টোস্ট',c);
   _sv.forEach(function(k){var sw=d.getElementById('sw-'+k);if(sw&&C.st[k]===0)sw.click();});
-  c=['v','nx','rt','tw','mm','m4u','sky','hm','hd','vl','az','mlb','mls','dt','p4u','vn','ap','ra','ak','vr','cy','kh','as','mr','mdk','fj','kd','cn','vg','fl','bk','mh','md','cj'].every(function(k){return C.st[k]===1;});A('সব-উৎস-আবার-চালু',c);
+  c=['v','nx','rt','tw','mm','m4u','sky','hm','hd','az','mlb','mls','dt','p4u','vn','ap','ra','ak','vr','cy','kh','as','mr','mdk','cn','vg','fl','bk','mh','md','cj'].every(function(k){return C.st[k]===1;});A('সব-উৎস-আবার-চালু',c);
   d.getElementById('srvPri').click();c=C.st.srv.length===3;A('srvPri → ৩',c);
   d.getElementById('srvAll').click();c=C.st.srv.length===16;A('srvAll → ১৬',c);
   /* v1.15.81: বুটে-সার্ভার-টাইল-রিড্র (আগে প্রথম-লোডে কোনো-টাইলেই .on থাকত-না) */
