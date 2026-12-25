@@ -28,12 +28,14 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.534';   // = v1.34.533 + Round 4: Movies4u fan-only/no-GDrive, CineJoy offloaded to Nexa, VidLink/Fojik/KatDrama removed, MovieBox 502 fallback, Vidy wall/breaker/tunnel fixes
+const VERSION = '1.34.535';   // = v1.34.534 + warm PTUN priority in eligibleVidy + fast nethex getDetail 502 fallback
 if (!process.env.VYTARGET) process.env.VYTARGET = '300';
 if (!process.env.VYTGT_FRESH) process.env.VYTGT_FRESH = '300';
 if (!process.env.VYREADYAGE) process.env.VYREADYAGE = '3600000';
 if (!process.env.VYSTALE) process.env.VYSTALE = '3600000';
 if (!process.env.VYBOOTGRACE) process.env.VYBOOTGRACE = '3600000';
+if (!process.env.PXTWBOOT) process.env.PXTWBOOT = '4';
+if (!process.env.PXTWMS) process.env.PXTWMS = '10000';
 if (!process.env.PXTDCONG) process.env.PXTDCONG = '20000';
 if (!process.env.PXTDC) process.env.PXTDC = '25000';
 if (!process.env.VYREFILLLIM) process.env.VYREFILLLIM = '180';
@@ -17934,11 +17936,12 @@ function getSources(tmdbId, type, s, e, title, cfg, titleP, requestStart) { // t
       const now = Date.now();
       const plFirst = pxplGoodAny(24).filter(px => !VIDY_DROP.has(px) && ((VIDY_OK.get(px) || {}).fails || 0) < 3);
       const rankedOk = [...VIDY_OK.keys()].sort((a, b) => {
+        const warm = p => PTUN_LIVE_FAST(p) ? 1 : 0;
+        const fresh = p => { const e = VIDY_OK.get(p) || {}; return (!e.boot || (e.ts && now - e.ts < 900000)) && (e.fails || 0) < 2 ? 1 : 0; };
         const proof = p => { const e = VIDY_OK.get(p) || {}; return e.sessionProof && now - e.sessionProof < 600000 && (e.fails || 0) < 2 ? 1 : 0; };
         const okC = p => { const e = VIDY_OK.get(p) || {}; return (e.fails || 0) < 2 ? Math.min(3, e.ok || 0) : 0; };
-        const warm = p => PTUN_LIVE_FAST(p) ? 1 : 0;
-        const score = p => vidyScore(p) - Math.min(8, vpxLeft(p)) * 90 - warm(p) * 350;
-        return proof(b) - proof(a) || okC(b) - okC(a) || score(a) - score(b);
+        const score = p => vidyScore(p) - Math.min(8, vpxLeft(p)) * 90 - warm(p) * 500;
+        return warm(b) - warm(a) || fresh(b) - fresh(a) || proof(b) - proof(a) || okC(b) - okC(a) || score(a) - score(b);
       });
       return spreadSubnets([...plFirst, ...rankedOk].filter(px => !VIDY_DROP.has(px) && !snBanned(px) && ptunAllowed(px) && vpxLeft(px) >= 2));
     };

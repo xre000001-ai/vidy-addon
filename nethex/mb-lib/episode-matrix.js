@@ -199,7 +199,7 @@ async function getDetail(detailPath) {
     const exits = px ? [px, "direct"] : ["direct"];
     for (const ex of exits) {
       try {
-        const r = await fetchWithExit(ssrUrl, { headers: hdrs, timeoutMs: 3600 }, ex);
+        const r = await fetchWithExit(ssrUrl, { headers: hdrs, timeoutMs: 2200 }, ex);
         if (r && r.ok && r.text) {
           const parsed = parseSsrSubject(r.text);
           if (parsed && parsed.data?.subject) {
@@ -209,11 +209,11 @@ async function getDetail(detailPath) {
             detailCache.set(detailPath, { at: Date.now(), data: parsed.data });
             return { ok: true, status: 200, data: parsed.data };
           }
+          if (r.text.length < 1024) break; // empty/180B stub — no need to retry on second exit
         }
       } catch {
         // try next exit
       }
-      await sleep(100);
     }
     return { ok: false, status: 502, data: null };
   })();
