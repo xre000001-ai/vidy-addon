@@ -28,8 +28,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.535';   // = v1.34.534 + warm PTUN priority in eligibleVidy + fast nethex getDetail 502 fallback
-if (!process.env.VYTARGET) process.env.VYTARGET = '300';
+const VERSION = '1.34.536';   // = v1.34.535 + memory relief (MLS compact rows, M4P_GEO cap, VY_REFILL hysteresis) + vcloud SOCKS5/warm-bench + non-GD GDFlix + M4UMH + strict nethex pool
+if (!process.env.VYTARGET) process.env.VYTARGET = '140';
 if (!process.env.VYTGT_FRESH) process.env.VYTGT_FRESH = '300';
 if (!process.env.VYREADYAGE) process.env.VYREADYAGE = '3600000';
 if (!process.env.VYSTALE) process.env.VYSTALE = '3600000';
@@ -976,7 +976,7 @@ async function mmResolverBenchWave() {
     }));
     if (waveOk > 0) { if (typeof MM_RESOLVE_COOL_UNTIL !== 'undefined') MM_RESOLVE_COOL_UNTIL = 0; if (typeof MM_VB_CF_UNTIL !== 'undefined') { MM_VB_CF_UNTIL = 0; MM_VB_CF_FAILS = 0; } }
     else if (typeof MM_RESOLVE_COOL_UNTIL !== 'undefined' && MM_RESOLVE_BENCH_STATS.checked >= 12 && MM_RESOLVE_BENCH_STATS.valid === 0 && MM_RESOLVE_BENCH_STATS.empty === 0) {
-      MM_RESOLVE_COOL_UNTIL = Date.now() + 300000;
+      MM_RESOLVE_COOL_UNTIL = Date.now() + 1800000;
     }
   } finally { MM_RESOLVE_CHECK_BUSY = false; }
 }
@@ -1929,6 +1929,7 @@ const SRC_PROBE = {
   bf: { u: () => BF_BASE + '/?s=inception', min: 2500, mark: /bollyflix|entry-title|article/i },
   hd: { u: () => HD_BASE + '/', min: 3000, mark: /hdhub|post_title|movies|download/i },
   m4u: { u: () => (M4U_HLIVE || M4U_HBASES[0]) + '/', min: 2000, mark: /movies4u|entry-title|subaction|href/i },
+  vcloud: { u: () => 'https://vcloud.my/zi100dp3h-3z0zl', min: 1500, mark: /Generate Download|atob\(|vcloud/i },
   sky: { u: () => SKY_BASE + '/search.php?search=Jawan&cat=All', min: 1500, mark: /\/movie\/[^"']+\.html/i },
   az: { u: () => AZ_BASE + '/anime?search=one', min: 20000, mark: /<title>Anime Index[\s\S]*JSON\.parse/i }
 };
@@ -2448,7 +2449,7 @@ async function vidySweep(n) {
     setTimeout(() => {
       vidySweepBusy = false;
       const full = poolsFull();
-      const _readyHealthy = vidyReadyCount() >= Number(process.env.VYTARGET || 220);
+      const _readyHealthy = vidyReadyCount() >= Number(process.env.VYTARGET || 140);
       const _calm = _readyHealthy || (VIDY_OK.size >= 140 && POOL.length >= 160);
       vidySweepNext((full || _readyHealthy) ? Number(process.env.VPXNIF || 60000) : (_calm ? Number(process.env.VPXNIC || 20000) : Number(process.env.VPXNI || 2500)));
     }, 1200);
@@ -2823,21 +2824,21 @@ setTimeout(() => {
   VY_DISCOVERY.tick().catch(() => {});
   setInterval(() => {
     const st = VY_DISCOVERY.stats();
-    if (vidyReadyCount() < Number(process.env.VYTARGET || 220) || Date.now() - (st.lastAt || 0) > 600000) VY_DISCOVERY.tick().catch(() => {});
+    if (vidyReadyCount() < Number(process.env.VYTARGET || 140) || Date.now() - (st.lastAt || 0) > 600000) VY_DISCOVERY.tick().catch(() => {});
   }, Number(process.env.VYDISCMS || 120000)).unref?.();
 }, 15000).unref?.();
 const VY_WHY = {};   // v1.34.286 + v1.34.433: রিফিল-ব্যর্থতার শ্রেণি (_health.vyRefill.lastWhy-এ সরাসরি যুক্ত)
 const VY_COOLRC = { ok: 0, bad: 0, pre: 0 };   // v1.34.262: মেয়াদোত্তীর্ণ-নোড পুনঃযাচাইয়ের হিসাব (_health.vyCoolRecheck)
 const VY_REFILL = require('./tools/vidy-runtime/active_refill.cjs').create({
   ready: vidyReadyCount, why: VY_WHY,
-  target: Number(process.env.VYTARGET || 220), parallel: Number(process.env.VYPAR || 24), busyParallel: Number(process.env.VYPARB || 4),
+  target: Number(process.env.VYTARGET || 140), parallel: Number(process.env.VYPAR || 18), busyParallel: Number(process.env.VYPARB || 3),
   cooldown: Number(process.env.VYREFILLCD || 3600000), limit: Number(process.env.VYREFILLLIM || 120),
   getParallel: () => {
     const busy = INFLIGHT_STREAM > 0 || Date.now() - LAST_STREAM_AT < 3000 || Date.now() < MMR_ACTIVE_UNTIL;
-    if (busy) return Number(process.env.VYPARB2 || 6);   // never race a user's playback for sockets
-    if (SK.liveN >= Number(process.env.VYRFSOFT || 120)) return 4;
+    if (busy) return Number(process.env.VYPARB2 || 4);   // never race a user's playback for sockets
+    if (SK.liveN >= Number(process.env.VYRFSOFT || 100)) return 3;
     const ready = vidyReadyCount();
-    return ready >= 160 ? 6 : (ready >= 80 ? 12 : 22); // ★ v1.34.513: 220-টার্গেট-র‍্যাম্প (busy-পথ-অক্ষত)
+    return ready >= 100 ? 3 : (ready >= 60 ? 8 : 16);
   },
   candidates: () => {
     const t = Date.now(), proven = [], site = [], fallback = [];
@@ -2928,13 +2929,19 @@ function vyWallTick() {
     }
   } catch (_) { }
 }
-let _vyKeepLog = 0; // v1.34.450: vyReady<80 হলে ৫মিনিট-পরপর কিপার-লগ (bench-এর [pxbench-keeper]-এর মতো; আগে _health ছাড়া কেউ জানত না)
+let _vyKeepLog = 0, _vyRefillLast = 0, _vyPaused = false; // v1.34.450 + v1.34.536 hysteresis pause
 setTimeout(() => {
   VY_REFILL.tick().catch(() => {});
   setInterval(() => {
     vyWallTick(); // ★ v1.34.511
-    const _ready = vidyReadyCount(), _tgt = Number(process.env.VYTARGET || 220);
-    if (_ready < _tgt && !(INFLIGHT_STREAM > 0 && _ready >= 20)) VY_REFILL.tick().catch(() => {});
+    const _ready = vidyReadyCount(), _tgt = Number(process.env.VYTARGET || 140);
+    if (_ready >= _tgt) _vyPaused = true;
+    else if (_ready < Math.min(_tgt, Number(process.env.VYHYST || 100))) _vyPaused = false;
+    const _gap = _ready >= 80 ? Number(process.env.VYREFILLMS_WARM || 20000) : Number(process.env.VYREFILLMS || 10000);
+    if (!_vyPaused && _ready < _tgt && !(INFLIGHT_STREAM > 0 && _ready >= 20) && Date.now() - _vyRefillLast >= _gap) {
+      _vyRefillLast = Date.now();
+      VY_REFILL.tick().catch(() => {});
+    }
     if (_ready < _tgt && Date.now() - _vyKeepLog >= 300000) {
       _vyKeepLog = Date.now();
       const st = VY_REFILL.stats();
@@ -11990,7 +11997,7 @@ async function m4pFetchRange(u, hd, a, b) { // [a,b] সহ — বাফার 
 }
 async function m4pGeo(u, ref) { // ক্যাশ-সহ জ্যামিতি + পুনর্গঠিত Cues
   const now = Date.now();
-  const c = M4P_GEO.get(u); if (c && now - c.ts < 30 * 60 * 1000) return c;
+  const c = M4P_GEO.get(u); if (c && now - c.ts < 10 * 60 * 1000) return c;
   const hd = { 'User-Agent': UA }; if (ref) hd.Referer = ref;
   let fileSize = 0, ct = 'video/x-matroska';
   try {
@@ -12041,7 +12048,7 @@ async function m4pGeo(u, ref) { // ক্যাশ-সহ জ্যামিত�
     prefix: headBuf.slice(0, an.firstClusterOff), cues: newCues, delta: delta,
     cut: an.firstClusterOff, total: fileSize + delta
   };
-  if (M4P_GEO.size > 24) { // মেমোরি-সীমা: প্রিফিক্স+Cues প্রতি-ইউআরএলে কয়েক MB হতে পারে
+  if (M4P_GEO.size > 6) { // মেমোরি-সীমা: প্রিফিক্স+Cues প্রতি-ইউআরএলে কয়েক MB হতে পারে
     let oldest = null, ots = Infinity;
     for (const [k2, v2] of M4P_GEO) if (v2.ts < ots) { ots = v2.ts; oldest = k2; }
     if (oldest) M4P_GEO.delete(oldest);
@@ -12129,7 +12136,7 @@ async function m4hGeoFile(f, total) {   // ★ v1.34.35: GU ডিস্ক-ক�
   if (pts.length < 2) return null;
   pts.sort((a, b) => a.off - b.off);
   const g = { ts: Date.now(), fileSize: fileSize, ct: ct, cut: cut, tscale: tscale, pts: pts, segContent: segContent };
-  if (M4H_GEO.size > 24) M4H_GEO.clear();
+  if (M4H_GEO.size > 8) M4H_GEO.clear();
   M4H_GEO.set(ck, g);
   return g;
 }
@@ -12818,6 +12825,7 @@ function m4uTdBlocked(target, srv) {
     || /#vcG-Direct$/i.test(String(target || ''));
 }
 async function m4uAwaitMedia(url, deadline, isSeries, season, episode, quality) {
+  if (process.env.M4UNOGD === '1' && /googleusercontent\.com|drive\.google\.com/i.test(String(url || ''))) return false;
   if (Date.now() >= deadline || !m4uIsMediaUrl(url) || !m4uFileOk(_fnOf(url), isSeries, season, episode, quality)) return false;
   const ok = await ddlWait(m4uProof(url, true, { isSeries, season, episode, quality }).catch(() => false), deadline, false);
   return !!ok && Date.now() < deadline;
@@ -13517,7 +13525,7 @@ async function m4uVcloudResolve(href, bg) {
 
 async function m4uTdResolve(link, needProof) {
   if (m4uTdBlocked(link && link.href, link && link.srv)) return { url: '', srv: (link && link.srv) || 'G-Direct', why: 'disabled-g-direct' };
-  if (process.env.M4UNOGD === '1' && (/^(?:gdflix|v-drive|google)/i.test(String((link && link.srv) || '')) || /gdflix|ddff?lix|gdlink|vegadrive|googleusercontent|drive\.google/i.test(String((link && link.href) || '')))) {
+  if (process.env.M4UNOGD === '1' && /googleusercontent\.com|drive\.google\.com/i.test(String((link && link.href) || ''))) {
     return { url: '', srv: (link && link.srv) || 'GDFlix', why: 'disabled-gdrive' };
   }
   const T0 = Date.now();
@@ -13569,6 +13577,9 @@ async function m4uTdResolve(link, needProof) {
     }
   } catch (e) { if (DBG) console.error('[m4utd] ' + srv + ' err ' + String(e && e.message).slice(0, 50)); }
   if (!url) return { url: '', srv: srv, why: 'no-link' };
+  if (process.env.M4UNOGD === '1' && /googleusercontent\.com|drive\.google\.com/i.test(String(url))) {
+    return { url: '', srv: srv, why: 'disabled-gdrive' };
+  }
   // Do not issue HEAD or Range checks against the media.
   return { url: url, srv: srv, ts: Date.now() - T0 };
 }
@@ -14140,8 +14151,8 @@ async function m4uTdStreams(tmdbId, title, type, s, e, origin, maxh, opts) {
           bingeGroup: 'm4u|' + mlsNorm(T) + '::' + (isS ? 'S' + (s || 1) + 'E' + (e || 1) : 'm')
         });
       };
-      const vcMax = process.env.M4UNOGD === '1' ? 2 : 1;
-      const fallbackKinds = process.env.M4UNOGD === '1' ? ['V-Cloud'] : ['V-Cloud', 'GDFlix', 'V-Drive'];
+      const vcMax = process.env.M4UNOGD === '1' ? 4 : 2;
+      const fallbackKinds = ['V-Cloud', 'GDFlix', 'V-Drive'];
       const fallbackJobs = fallbackKinds.flatMap(kind =>
         links.filter(l => l.srv === kind).slice(0, kind === 'V-Cloud' ? vcMax : 2).map(l => resolveGroup([kind], [l])));
       await Promise.all([hubJobs, ...fallbackJobs]);
@@ -14320,7 +14331,7 @@ async function m4uStreams(tmdbId, title, type, s, e, origin, maxh, opts) { // ma
     const providers = [
       [String(process.env.M4UTD || '') !== '0', m4uTdStreams],
       [process.env.M4UNOGD !== '1' && process.env.M4ULEG !== '1', m4uRevive],
-      [String(process.env.M4UMH || '') === '1', m4uMhStreams]
+      [String(process.env.M4UMH || '') !== '0', m4uMhStreams]
     ];
     const jobs = providers.map(([enabled, provider], i) => {
       if (!enabled) { settled[i] = true; return Promise.resolve(); }
@@ -22690,7 +22701,7 @@ function startEmbeddedNx() {
         if (respawnCount > Number(process.env.NXRESPAWN || 5)) { if (DBG) console.error('[nx-embed] respawn-সীমা শেষ — ensureNxChild প্রহরী সক্রিয়'); return; }
         setTimeout(() => {
           try {
-            const c3 = require('child_process').spawn(process.execPath, [path.join(__dirname, 'nethex', 'server.js')], { env: nxEnv(), stdio: 'ignore' });
+            const c3 = require('child_process').spawn(process.execPath, ['--max-old-space-size=160', path.join(__dirname, 'nethex', 'server.js')], { env: nxEnv(), stdio: 'ignore' });
             attachExit(c3);
             const t4 = Date.now();
             (function ping2() {
@@ -22705,7 +22716,7 @@ function startEmbeddedNx() {
           } catch (eR) { if (DBG) console.error('[nx-embed] respawn failed: ' + eR.message); }
         }, 15000).unref?.();
       };
-      const child = require('child_process').spawn(process.execPath, [path.join(__dirname, 'nethex', 'server.js')], {
+      const child = require('child_process').spawn(process.execPath, ['--max-old-space-size=160', path.join(__dirname, 'nethex', 'server.js')], {
         env: nxEnv(),
         stdio: 'ignore',
       });
@@ -22963,6 +22974,7 @@ function memPurgeAll(lvl) {
   // ---- স্তর ১ ----
   step(() => _prune(VH_C, L1)); step(() => _prune(MM_WC, L1)); step(() => _prune(OL_CACHE, L1));
   step(() => _prune(ALTCACHE, L1)); step(() => _prune(SUBS_CACHE, L1)); step(() => _prune(memo, L1));
+  step(() => clear(M4P_GEO)); step(() => clear(M4H_GEO));
   if (lvl >= 2) {   // ---- স্তর ২: ভিডিও-ক্যাশ পুরো ফাঁকা (DT legacy index অক্ষত) ----
     step(() => clear(STREAM_RES_CACHE)); step(() => clear(SRC_STASH)); step(() => clear(DT_C));
     step(() => { let k = 0; for (const [kk, vv] of DT_UNLOCK) { if (!vv || !vv.idx) { DT_UNLOCK.delete(kk); k++; } } return k; });

@@ -90,7 +90,7 @@ try {
  }catch(_){}
  const seed=JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname,'bootstrap.json.gz'))).toString('utf8'));
  if(seed.schema===1 && /^[a-f0-9]{40}$/.test(seed.sha||'') && Array.isArray(seed.rows) && seed.rows.length>=100 && seed.rows.every(r=>r && Number.isSafeInteger(r.id) && typeof r.title==='string' && Array.isArray(r.sav)))
-  current={rows:mergeOverlay(seed.rows),mirrors:seed.mirrors && typeof seed.mirrors==='object'?seed.mirrors:{},sha:seed.sha,at:0,bootstrap:true};
+  current={rows:mergeOverlay(seed.rows.map(r=>({id:r.id,title:r.title,url:r.url,sav:r.sav}))),mirrors:seed.mirrors && typeof seed.mirrors==='object'?seed.mirrors:{},sha:seed.sha,at:0,bootstrap:true};
 } catch (_) { /* Online load and live search still work without a local snapshot. */ }
 if(!current && overlayRows.length) current={rows:overlayRows.slice(),mirrors:{},sha:'overlay-only',at:0,bootstrap:true};
 
@@ -101,10 +101,11 @@ function ingest(posts){
  const curMap=current?new Map(current.rows.map(r=>[r.id,r])):null;
  for(const raw of posts){
   const row=normalizePost(raw);if(!row)continue;
+  const slim={id:row.id,title:row.title,url:row.url,sav:row.sav};
   const prev=ovMap.get(row.id)||(curMap&&curMap.get(row.id));
   if(prev && prev.sav.length===row.sav.length && prev.title===row.title)continue;
-  ovMap.set(row.id,row);
-  if(curMap)curMap.set(row.id,row);
+  ovMap.set(row.id,slim);
+  if(curMap)curMap.set(row.id,slim);
   added++;
  }
  if(!added)return 0;
@@ -124,14 +125,25 @@ async function load(){
  const get=async file=>{const r=await fetch(base+file,{signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('index shard unavailable');return r.json()};
  const manifest=await get('manifest.json');
  if(manifest.schema!==1||!Number.isInteger(manifest.posts)||manifest.posts<100||!Array.isArray(manifest.shards)||manifest.shards.length!==16)throw Error('invalid index manifest');
- const shards=await Promise.all(manifest.shards.map((x,i)=>{if(x.file!=='s'+String(i).padStart(2,'0')+'.json')throw Error('invalid shard name');return get(x.file)}));
- if(shards.some(a=>!Array.isArray(a))||shards.reduce((n,a)=>n+a.length,0)!==manifest.posts)throw Error('incomplete index');
+ const rows=[];
+ for(let b=0;b<16;b+=4){
+  const batch=await Promise.all([0,1,2,3].map(j=>{const i=b+j;if(manifest.shards[i].file!=='s'+String(i).padStart(2,'0')+'.json')throw Error('invalid shard name');return get(manifest.shards[i].file);}));
+  for(const arr of batch){
+   if(!Array.isArray(arr))throw Error('incomplete index');
+   for(const r of arr){
+    if(!r||!Number.isSafeInteger(r.id)||typeof r.title!=='string'||!Array.isArray(r.sav))throw Error('invalid indexed post');
+    rows.push({id:r.id,title:r.title,url:r.url,sav:r.sav});
+   }
+  }
+ }
+ if(rows.length!==manifest.posts)throw Error('incomplete index');
  // Optional mirror metadata, pinned to the same immutable revision.
  const mirrorData=await get('mirrors.json');
  if(!mirrorData || typeof mirrorData!=='object' || Array.isArray(mirrorData) || (Number.isInteger(manifest.mirror_sets) && Object.keys(mirrorData).length!==manifest.mirror_sets))throw Error('incomplete mirror index');
  const mirrors=mirrorData;
- const rows=shards.flat();if(rows.some(r=>!r||!Number.isSafeInteger(r.id)||typeof r.title!=='string'||!Array.isArray(r.sav)))throw Error('invalid indexed post');
- current={rows:mergeOverlay(rows),mirrors,sha,at:Date.now()};return current;
+ current={rows:mergeOverlay(rows),mirrors,sha,at:Date.now()};
+ if(typeof global.gc==='function')setTimeout(()=>{try{global.gc();}catch(_){}},50).unref?.();
+ return current;
 }
 function start(){
  if(inflight || Date.now()-lastAttempt<(current && !current.bootstrap?120000:15000) || (current && Date.now()-current.at<300000))return inflight;

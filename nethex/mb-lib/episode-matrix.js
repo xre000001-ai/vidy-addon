@@ -94,7 +94,9 @@ async function variantStreams(subjectId, detailPath, season, episode) {
   if (p1) exits.push(p1);
   const p2 = pick(new Set(exits));
   if (p2) exits.push(p2);
-  exits.push("direct");
+  const p3 = pick(new Set(exits));
+  if (p3) exits.push(p3);
+  if (!exits.length) return [];
 
   for (const exitKey of exits) {
     try {
@@ -195,8 +197,13 @@ async function getDetail(detailPath) {
       Accept: "text/html,application/xhtml+xml",
       Referer: `${SITE}/`,
     };
-    const px = pick();
-    const exits = px ? [px, "direct"] : ["direct"];
+    const exits = [];
+    const seenEx = new Set();
+    for (let i = 0; i < 3; i++) {
+      const px = pick(seenEx);
+      if (px) { seenEx.add(px); exits.push(px); }
+    }
+    if (!exits.length) return { ok: false, status: 503, data: null };
     for (const ex of exits) {
       try {
         const r = await fetchWithExit(ssrUrl, { headers: hdrs, timeoutMs: 2200 }, ex);

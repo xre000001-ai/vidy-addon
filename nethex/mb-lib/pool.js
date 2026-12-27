@@ -147,8 +147,7 @@ export async function apiFetch(url, options = {}) {
     }
   }
   if (!px) {
-    // Fallback to direct fetch when pool has no ready exits yet
-    return undiciFetch(url, fetchOpts);
+    throw new Error("no-proxy-exits");
   }
   if (ex) ex.add(px);
   const t0 = Date.now();

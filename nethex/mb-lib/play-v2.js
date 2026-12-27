@@ -182,9 +182,10 @@ export async function fetchPlayV2({
   se = 0,
   ep = 0,
   token = "",
-  exitKey = "direct",
+  exitKey = "",
   timeoutMs = 3600,
 } = {}) {
+  if (!exitKey || exitKey === "direct") throw new Error("proxy-required");
   const u = new URL(`${SITE}${PLAY_V2_PATH}`);
   u.search = new URLSearchParams({
     subjectId: String(subjectId || ""),
