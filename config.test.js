@@ -16,7 +16,7 @@ setTimeout(()=>{try{
   let c,o;
   /* সোর্স */
   // v1.15.86+: Pengu-সোর্স সম্পূর্ণ সরানো, Sky Movies ও BollyFlix নিজস্ব সোর্স + Texa (vr/cy/kh/as/mr) + Lexa (cn/vg/fl) ⇒ মোট ৩০ কার্ড (Live TV আলাদা ট্যাবে)
-  c=d.querySelectorAll('#srcGrid .card').length===34;A('সোর্স-কার্ড ৩৪টি (no vd/bb7, +mdk/fj/kd)',c);
+  c=d.querySelectorAll('#srcGrid .card').length===36;A('সোর্স-কার্ড ৩৬টি (no vd/bb7, +mdk/cg/cs/fj/kd)',c);
   c=!!d.getElementById('card-sky')&&d.getElementById('card-sky').textContent.indexOf('Sky Movies')>=0;A('সোর্স-কার্ড: Sky Movies (নিজস্ব)',c);
   c=!!d.getElementById('card-dt')&&d.getElementById('card-dt').textContent.indexOf('Deadtoons')>=0;A('সোর্স-কার্ড: Deadtoons (নিজস্ব)',c);
   c=!!d.getElementById('tune-dt')&&chips('tune-dt').length===2;A('Deadtoons-টিউনে-২-চিপ-সারি (রেজো+অডিও)',c);
@@ -104,8 +104,8 @@ setTimeout(()=>{try{
   /* Servers: গ্রুপ-কার্ডে-লুকানো */
   c=d.getElementById('srvCard')&&d.getElementById('srvGrid')&&d.getElementById('srvCard').classList.contains('open')===false;A('Servers-গ্রিড-ডিফল্টে-লুকানো (open-শ্রেণি-নেই)',c);
   d.getElementById('srvTgl').click();
-  c=d.getElementById('srvCard').classList.contains('open')&&d.getElementById('srvCard').querySelector('.finner .srvgrid').children.length===16;A('Show-বাটনে-সার্ভার-দৃশ্যমান (১৬-টাইল)',c);
-  /* v1.15.81: "None" আর st.srv=[] নয় (সার্ভার-চুক্তিতে খালি=সব-১৬) — এখন সত্যিই ফ্লিট-বন্ধ */
+  c=d.getElementById('srvCard').classList.contains('open')&&d.getElementById('srvCard').querySelector('.finner .srvgrid').children.length===9;A('Show-বাটনে-সার্ভার-দৃশ্যমান (৯-টাইল)',c);
+  /* v1.15.81: "None" আর st.srv=[] নয় (সার্ভার-চুক্তিতে খালি=সব-৯) — এখন সত্যিই ফ্লিট-বন্ধ */
   d.getElementById('srvNone').click();c=C.st.v===0&&d.getElementById('card-v').classList.contains('off');A('srvNone → Vidy-ফ্লিট-বন্ধ (v=0)',c);
   d.getElementById('sw-v').click();c=C.st.v===1;A('পুনঃ-চালু → v=1',c);
   /* v1.16.3: Vidy সবসময়-বন্ধ-করা-যায় (আগে nx=0 থাকলেই আটকে যেত) */
@@ -116,18 +116,18 @@ setTimeout(()=>{try{
   c=C.st.v===1&&C.st.nx===1;A('দুটোই-আবার-চালু',c);
   /* সব-উৎস-বন্ধ → ব্লক-নয়, শুধু-সতর্কতা */
   var _sv=[];
-  ['v','nx','rt','tw','mm','m4u','sky','hm','hd','az','mlb','mls','dt','p4u','vn','ap','ra','ak','vr','cy','kh','as','mr','mdk','cn','vg','fl','bk','mh','md','cj'].forEach(function(k){if(C.st[k]===1){var sw=d.getElementById('sw-'+k);if(sw)sw.click();_sv.push(k);}});
-  var allOff=['v','nx','rt','tw','mm','m4u','sky','hm','hd','az','mlb','mls','dt','p4u','vn','ap','ra','ak','vr','cy','kh','as','mr','mdk','cn','vg','fl','bk','mh','md','cj'].every(function(k){return C.st[k]===0;});
+  ['v','nx','rt','tw','mm','m4u','sky','hm','hd','az','mlb','mls','dt','p4u','vn','ap','ra','ak','vr','cy','kh','as','mr','mdk','cg','cs','cn','vg','fl','bk','mh','md','cj'].forEach(function(k){if(C.st[k]===1){var sw=d.getElementById('sw-'+k);if(sw)sw.click();_sv.push(k);}});
+  var allOff=['v','nx','rt','tw','mm','m4u','sky','hm','hd','az','mlb','mls','dt','p4u','vn','ap','ra','ak','vr','cy','kh','as','mr','mdk','cg','cs','cn','vg','fl','bk','mh','md','cj'].every(function(k){return C.st[k]===0;});
   c=allOff;A('সব-উৎস-বন্ধ-করা-গেল (ব্লক-নেই)',c);
   c=d.getElementById('toast').textContent.indexOf('All sources off')>=0;A('সব-বন্ধে-সতর্কতা-টোস্ট',c);
   _sv.forEach(function(k){var sw=d.getElementById('sw-'+k);if(sw&&C.st[k]===0)sw.click();});
-  c=['v','nx','rt','tw','mm','m4u','sky','hm','hd','az','mlb','mls','dt','p4u','vn','ap','ra','ak','vr','cy','kh','as','mr','mdk','cn','vg','fl','bk','mh','md','cj'].every(function(k){return C.st[k]===1;});A('সব-উৎস-আবার-চালু',c);
+  c=['v','nx','rt','tw','mm','m4u','sky','hm','hd','az','mlb','mls','dt','p4u','vn','ap','ra','ak','vr','cy','kh','as','mr','mdk','cg','cs','cn','vg','fl','bk','mh','md','cj'].every(function(k){return C.st[k]===1;});A('সব-উৎস-আবার-চালু',c);
   d.getElementById('srvPri').click();c=C.st.srv.length===3;A('srvPri → ৩',c);
-  d.getElementById('srvAll').click();c=C.st.srv.length===16;A('srvAll → ১৬',c);
+  d.getElementById('srvAll').click();c=C.st.srv.length===9;A('srvAll → ৯',c);
   /* v1.15.81: বুটে-সার্ভার-টাইল-রিড্র (আগে প্রথম-লোডে কোনো-টাইলেই .on থাকত-না) */
-  c=d.querySelectorAll('#srvGrid .srv.on').length===16;A('বুটে ১৬-সার্ভার-টাইল .on',c);
+  c=d.querySelectorAll('#srvGrid .srv.on').length===9;A('বুটে ৯-সার্ভার-টাইল .on',c);
   c=d.querySelectorAll('#rtGrid .srv.on').length===2;A('বুটে RT-দুই-টাইল .on',c);
-  c=d.getElementById('bdSrv').textContent==='22/22';A('bdSrv 22/22: '+d.getElementById('bdSrv').textContent,c);
+  c=d.getElementById('bdSrv').textContent==='15/15';A('bdSrv 15/15: '+d.getElementById('bdSrv').textContent,c);
   /* v1.15.81: flab-লেবেলে আক্ষরিক <em> নেই */
   c=d.querySelector('#tune-v .flab').innerHTML.indexOf('<em>')>0&&d.querySelector('#tune-v .flab').textContent.indexOf('<em>')<0;
   A('flab-<em>-সঠিক-রেন্ডার (আক্ষরিক-ট্যাগ-নেই): '+d.querySelector('#tune-v .flab').textContent,c);
@@ -138,12 +138,12 @@ setTimeout(()=>{try{
   c=JSON.stringify(C.st.rtsrv)==='["mq"]';A('MQ-টগল-অফ → rtsrv ["mq"] (বাদ-তালিকা)',c);
   C.rebuild();o=dec(out());
   c=!!o&&JSON.stringify(o.rtsrv)==='["mq"]';A('ব্লবে-rtsrv-নির্গমন: '+JSON.stringify(o),c);
-  d.querySelector('#rtGrid .srv[data-k=mq]').click();
+  d.getElementById('rtGrid').querySelector('.srv[data-k=mq]').click();
   c=C.st.rtsrv.length===0&&!((o=dec(out()))&&('rtsrv'in o));A('পুনঃটগল → rtsrv-বাদ (দুটোই-অন)',c);
   /* v1.15.81: দুটোই-বাদ → ব্লবে ২-মান, #bdSrv-সংখ্যা আপডেট */
   d.querySelector('#rtGrid .srv[data-k=mq]').click();d.querySelector('#rtGrid .srv[data-k=pd]').click();
   c=JSON.stringify(C.st.rtsrv.sort())==='["mq","pd"]';A('দুটোই-বাদ → rtsrv [mq,pd]',c);
-  c=d.getElementById('bdSrv').textContent==='20/22';A('দুটোই-বাদ → bdSrv 20/22: '+d.getElementById('bdSrv').textContent,c);
+  c=d.getElementById('bdSrv').textContent==='13/15';A('দুটোই-বাদ → bdSrv 13/15: '+d.getElementById('bdSrv').textContent,c);
   C.rebuild();o=dec(out());
   c=!!o&&JSON.stringify((o.rtsrv||[]).sort())==='["mq","pd"]';A('ব্লবে-দুটোই-বাদ-নির্গমন: '+JSON.stringify(o),c);
   c=!d.getElementById('tab-pv');A('Preview ট্যাব সরানো হয়েছে',c);

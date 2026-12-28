@@ -129,7 +129,7 @@ test('436 nethex search & episode-matrix skip wasted round-trips and cache strea
   assert.match(nethexMatrixSrc, /const wantSubs = params\.wantSubs !== false;/);
   assert.match(nethexMatrixSrc, /const matrixStreamCache = new Map\(\);/);
   assert.match(nethexMatrixSrc, /fetchPlayV2/, 'variantStreams must use play/v2 on movieboxonline.net');
-  assert.match(nethexServerSrc, /runMatrix\(\{ id: item\.detailPath, season, episode, wantSubs: false \}\)/, '/stream/ resolve must skip caption RTTs');
+  assert.match(nethexServerSrc, /runMatrix\(\{ id: item\.detailPath,[^}]*season, episode, wantSubs: false \}\)/, '/stream/ resolve must skip caption RTTs');
   assert.match(nethexServerSrc, /runMatrix\(\{ id: sub\.item\.detailPath, season, episode, wantSubs: true, subsMaxMs: 4500 \}\)/, '/subtitles/ must enable captions with 4.5s budget');
 });
 

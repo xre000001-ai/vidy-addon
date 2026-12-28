@@ -88,7 +88,7 @@ test('519 SRC: dash content-type + soapbox slash-routes', () => {
   assert.ok(src.includes('trimz(?:%3A|:)'), 'stream slash-form রেজেক্স');
   assert.ok(src.includes('/meta\/series\/trimz(?:%3A|:)') || src.includes('/meta/series/trimz(?:%3A|:)') || /\/meta\\\/series\\\/trimz\(%3A\|:\)/.test(src) || src.includes('meta/series/trimz(?:%3A|:)' ) || src.includes('meta\\/series\\/trimz(?:%3A|:)'), 'meta slash-form রেজেক্স');
   assert.ok(src.includes('if (!key || !body || !vhBodyOk(body)) return;'), 'vhCachePut MPD গ্রহণ');
-  assert.ok(src.includes("racePool(target, 10, 8000, _sk2, b => vhBodyOk(b), hdr)"), 'pool-accept MPD গ্রহণ');
+  assert.ok(/racePool\(target, 10, \d+, _sk2, b => vhBodyOk\(b\), hdr\)/.test(src), 'pool-accept MPD গ্রহণ');
   assert.ok(src.includes('function vhDirServe'), '/vhd/ ডিরেক্টরি-রিলে (vhsServe পুনঃব্যবহার)');
   assert.ok(src.includes('if (vhdR) return vhDirServe(req, res, vhdR[1], vhdR[2]);'), '/vhd/ রুট-সংযুক্ত');
   assert.ok((src.match(/vhIsDash\(out\)/g) || []).length >= 2, 'content-type দুই-serve-পথেই');

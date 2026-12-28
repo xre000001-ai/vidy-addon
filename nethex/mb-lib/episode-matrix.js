@@ -251,15 +251,23 @@ export async function run(params) {
   }
 
   const detail = await getDetail(detailPath);
-  if (!detail.ok || !detail.data) {
+  let subject = detail.ok && detail.data ? detail.data.subject : null;
+  let detailFallback = false;
+  if (!subject && params.subjectId) {
+    const guessTv = season > 0 || episode > 0;
+    subject = {
+      subjectId: String(params.subjectId),
+      title: String(params.title || detailPath.replace(/-[A-Za-z0-9]{8,}$/, "").replace(/-/g, " ")),
+      subjectType: guessTv ? 2 : 1,
+      dubs: [],
+    };
+    detailFallback = true;
+  }
+  if (!subject) {
     return {
       status: detail.status || 502,
       body: { error: `Upstream returned ${detail.status || 0}`, detailPath },
     };
-  }
-  const subject = detail.data?.subject;
-  if (!subject) {
-    return { status: 404, body: { error: "Subject not found", detailPath } };
   }
 
   const dubsRaw = (subject.dubs || []).filter((d) => d.type === 0 && d.detailPath);
@@ -279,7 +287,7 @@ export async function run(params) {
   const isTv = subject.subjectType === 2;
   const se = isTv ? Math.max(season, 1) : 0;
   const ep = isTv ? Math.max(episode, 1) : 0;
-  const seasons = detail.data?.resource?.seasons || [];
+  const seasons = (detail.data && detail.data.resource && detail.data.resource.seasons) || [];
   const seasonInfo = isTv && seasons.length > 0 ? seasons.find((s) => s.se === se) || null : null;
 
   const smKey = `${detailPath}:${se}:${ep}`;
@@ -365,6 +373,13 @@ export async function run(params) {
         .sort((a, b) => (a.isDash === b.isDash ? b.resolution - a.resolution : a.isDash ? 1 : -1)),
     }))
     .filter((l) => l.qualities.length > 0);
+
+  if (detailFallback && languages.length === 0) {
+    return {
+      status: detail.status || 502,
+      body: { error: `Upstream returned ${detail.status || 0}`, detailPath },
+    };
+  }
 
   return {
     status: 200,

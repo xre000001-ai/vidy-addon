@@ -186,7 +186,8 @@ async function resolveSubject(type, imdb, tR0 = Date.now()) {
     const baseKey = base.toLowerCase();
     const preEntry = srqCache.get(baseKey);
     const wasCached = !!(preEntry && Date.now() - preEntry.at > 5000 && Date.now() - preEntry.at < preEntry.ttl);
-    const variants = [...new Set([base, base.replace(/\s*[:\u2013\u2014-]\s.*$/, '').trim(), year ? `${base} ${year}` : '', String(m.originalName || '').trim()].filter(Boolean))].slice(0, 4);
+    const noColon = base.replace(/[:\u2013\u2014]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const variants = [...new Set([base, noColon, base.replace(/\s*[:\u2013\u2014-]\s.*$/, '').trim(), year ? `${base} ${year}` : '', String(m.originalName || '').trim()].filter(Boolean))].slice(0, 4);
     let results = [];
     if (variants.length === 1) {
       results = await resultsFor(variants[0]).catch(() => []);
@@ -288,7 +289,7 @@ async function resolveWithInfo(type, imdb, season, episode) {
   const sub = await resolveSubject(type, imdb, tR0);
   if (!sub) return { streams: [], hadSubject: false };
   const { m, year, item, results } = sub;
-  let r = await runMatrix({ id: item.detailPath, season, episode, wantSubs: false });
+  let r = await runMatrix({ id: item.detailPath, subjectId: item.subjectId, title: item.title || m.name, season, episode, wantSubs: false });
   if (process.env.NMDEBUG) console.error('[nx] +' + (Date.now() - tR0) + 'ms matrix status:', r.status, r.status === 200 ? `langs:${(r.body.languages || []).length}` : '');
   if ((r.status === 200 && !(r.body?.languages || []).length) || r.status >= 500 || r.status === 404) {
     const cands = chooseList(results, m.name, year, type, 4).filter(x => x.detailPath !== item.detailPath).slice(0, 2);
@@ -298,7 +299,7 @@ async function resolveWithInfo(type, imdb, season, episode) {
         const fin = (v) => { if (!done) { done = true; res(v); } };
         cands.forEach((c2) => {
           if (process.env.NMDEBUG) console.error('[nx] matrix fallback on', item.detailPath, 'status=' + r.status, '- racing candidate', c2.detailPath);
-          runMatrix({ id: c2.detailPath, season, episode, wantSubs: false })
+          runMatrix({ id: c2.detailPath, subjectId: c2.subjectId, title: c2.title || m.name, season, episode, wantSubs: false })
             .then(r2 => {
               if (r2.status === 200 && (r2.body?.languages || []).length) fin(r2);
               else if (--left === 0) fin(null);

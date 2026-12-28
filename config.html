@@ -576,24 +576,17 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
   'use strict';
   /* ─────────── catalog ─────────── */
   var RES=[[2160,'4K'],[1080,'1080p'],[720,'720p'],[480,'480p']];
-  /* Active Vidy servers matching server.js SRV_KEEP / SERVERS_ON (16 live servers) */
+  /* Active Vidy servers matching server.js SRV_KEEP / SERVERS_ON (9 live servers) */
   var SRVS=[
     ['miami','Miami','Primary · always-on'],
     ['boise','Boise','Primary · up to 4K'],
-    ['phoenix','Phoenix','Primary · English'],
-    ['seattle','Seattle','Primary · English'],
-    ['nashville','Nashville','Primary · auto'],
-    ['austin','Austin','English / Multi'],
-    ['chicago','Chicago','Original audio'],
-    ['vegas','Vegas','Vidara feed'],
-    ['oakland','Oakland','Auto-HLS feed'],
-    ['portland','Portland','HLS feed'],
-    ['reno','Reno','Auto-HLS feed'],
     ['munich','Munich','1080p (EU)'],
-    ['berlin','Berlin','German / Multi'],
-    ['delhi','Delhi','Hindi / Multi'],
-    ['paris','Paris','EU / Multi'],
-    ['dallas','Dallas','US feed']
+    ['nashville','Nashville','Primary · auto'],
+    ['chicago','Chicago','Original audio'],
+    ['reno','Reno','Auto-HLS feed'],
+    ['oakland','Oakland','Auto-HLS feed'],
+    ['vegas','Vegas','Vidara feed'],
+    ['portland','Portland','HLS feed']
   ];
 
   /* ─────────── inline SVG country flag badges ─────────── */
@@ -687,7 +680,9 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     ['kh','4kHdHub','4khdhub ddl mkv 4k hdr workers pixeldrain fsl','ddl',1],
     ['as','AnimeSalt','animesalt anime cartoons hls multi audio subtitles ravok megaplay','an',1],
     ['mr','Miruro','miruro anime ssub sub dub hls keeply sun bee hop knob','an',1],
-    ['mdk','MovieDokan','moviedokan ddl mkv gdirect fastdl dual audio','ddl',1]
+    ['mdk','MovieDokan','moviedokan ddl mkv gdirect fastdl dual audio','ddl',1],
+    ['cg','CineGo','cinego hls 1080p subtitles ployon vidara','ms',1],
+    ['cs','CineSrc','cinesrc hls 4k 1080p subtitles nebula erebus tempest','ms',1]
   ];
   TEXA_SRCS.forEach(function(rs){ st[rs[0]]=1; st[rs[0]+'q']=[]; st[rs[0]+'l']=[]; });
   var LEXA_SRCS=[

@@ -6,14 +6,13 @@ const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..', '..');
 
-test('514 SRV: nashville in all hot lists, atlanta only in SERVERS family + PRIO', () => {
+test('514 SRV: nashville in all hot lists, strict 9-server Vidy family', () => {
   const src = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
-  assert.ok(src.includes("'miami,boise,phoenix,seattle,nashville,austin,chicago,vegas,oakland,portland,reno,munich,berlin,delhi,paris,dallas'"), 'SRV_KEEP default: all 16 live servers in');
+  assert.ok(src.includes("'miami,boise,munich,nashville,chicago,reno,oakland,vegas,portland'"), 'SRV_KEEP default: strict 9 live servers in');
   assert.ok(!src.includes("'miami,boise,atlanta,munich,chicago,vegas,oakland,portland,reno'"), 'SRV_KEEP old default gone');
   assert.ok(src.includes("const GIANT = ['miami', 'boise', 'nashville', 'munich', 'chicago']"), 'GIANT swapped');
   assert.ok(src.includes("const VGIANT = ['miami', 'boise', 'nashville', 'munich', 'chicago']"), 'VGIANT swapped');
-  assert.ok(src.includes("['miami', 'boise', 'nashville', 'munich', 'chicago', 'vegas', 'oakland', 'portland', 'reno']"), 'allNine swapped');
-  assert.ok(src.includes("const SERVERS = ['miami', 'atlanta'"), 'SERVERS family intact (atlanta stays, VSRV-env-restorable)');
+  assert.ok(src.includes("const SERVERS = ['miami', 'boise', 'munich', 'nashville', 'chicago', 'reno', 'oakland', 'vegas', 'portland']"), 'SERVERS trimmed to 9');
   assert.ok(src.includes("'nashville', 'chicago'") || src.includes(", 'nashville'"), 'PRIO keeps nashville');
   const html = fs.readFileSync(path.join(root, 'config.html'), 'utf8');
   assert.ok(html.includes("['nashville','Nashville'"), 'config card: Nashville');

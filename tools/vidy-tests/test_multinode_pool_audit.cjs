@@ -52,7 +52,7 @@ function sliceBetween(startNeedle, endNeedle) {
     const sameIpCount = spread.filter(px => px.startsWith('102.244.78.61:')).length;
     assert(sameIpCount <= 2, 'per-IP cap must trim 10 sibling ports down to <=2');
 
-    const servers = ['miami', 'boise', 'atlanta', 'munich', 'chicago', 'vegas', 'oakland', 'portland', 'reno'];
+    const servers = ['miami', 'boise', 'nashville', 'munich', 'chicago', 'vegas', 'oakland', 'portland', 'reno'];
     const grp = proxyGroups.create(servers, spread, 3);
     const picked = ['miami', 'munich', 'oakland'].map(srv => {
       const px = grp.pick(srv);
@@ -257,7 +257,7 @@ function sliceBetween(startNeedle, endNeedle) {
 
   // 5. Architectural invariants across all 9 servers + SNBAN/VPX_SEED memory purge
   {
-    for (const srv of ['miami', 'boise', 'atlanta', 'munich', 'chicago', 'vegas', 'oakland', 'portland', 'reno']) {
+    for (const srv of ['miami', 'boise', 'munich', 'nashville', 'chicago', 'reno', 'oakland', 'vegas', 'portland']) {
       assert(src.includes(`'${srv}'`), 'missing active Vidy server ' + srv);
     }
     assert(src.includes('const allNine = (typeof SERVERS_ON'), 'vhotWarm must cover all 9 active servers for PXPL discovery');

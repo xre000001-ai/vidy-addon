@@ -290,7 +290,7 @@ test('440 sideTablesPrune: stale-only cuts, FIFO caps, inflight kept, VYTRIEDR w
 
 test('440 VidRock (vr) + Cyneva (cy) stay the primary remote Texa sources', () => {
   // catalog order: vr + cy first among the texa remote sources
-  assert.ok(serverSrc.includes("const TEXA_REMOTE_SOURCES = ['vr', 'cy', 'kh', 'as', 'mr', 'mdk'];"));
+  assert.ok(serverSrc.includes("const TEXA_REMOTE_SOURCES = ['vr', 'cy', 'kh', 'as', 'mr', 'mdk', 'cg', 'cs'];"));
   // remoteTxKey defaults to vr for no-catalog and unmatched cards
   const iFn = serverSrc.indexOf('function remoteTxKey(c) {');
   assert.ok(iFn > 0);

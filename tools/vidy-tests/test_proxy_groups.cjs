@@ -1,5 +1,5 @@
 'use strict';const assert=require('assert'),{create}=require('./proxy_groups.cjs');
-const servers=['miami','boise','atlanta','munich','chicago','vegas','oakland','portland','reno'];
+const servers=['miami','boise','nashville','munich','chicago','vegas','oakland','portland','reno'];
 const g=create(servers,['a','b','c','d','e','f']);
 assert.deepEqual(servers.map(g.first),['a','a','a','b','b','b','c','c','c']);
 for(const srv of servers)assert(g.take(g.pick(srv),srv));assert.equal(g.count('a'),3);assert(!g.take('a','chicago'));
