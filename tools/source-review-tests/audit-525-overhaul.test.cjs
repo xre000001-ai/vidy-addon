@@ -7,10 +7,10 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..', '..');
 const src = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
 
-test('526 EDGE BUDGET + VIDY HEDGE: bounded 9.8s BeamUp anti-504 window', () => {
-  assert.ok(src.includes("if (!process.env.SDL) process.env.SDL = '9800'"), 'SDL=9800 default');
-  assert.ok(src.includes("if (!process.env.FGCUT) process.env.FGCUT = '9300'"), 'FGCUT=9300 default');
-  assert.ok(src.includes("if (!process.env.VPICK) process.env.VPICK = '8600'"), 'VPICK=8600 default');
+test('526 EDGE BUDGET + VIDY HEDGE: bounded BeamUp anti-504 window', () => {
+  assert.ok(src.includes("if (!process.env.SDL) process.env.SDL = '7100'"), 'SDL=7100 default');
+  assert.ok(src.includes("if (!process.env.FGCUT) process.env.FGCUT = '6600'"), 'FGCUT=6600 default');
+  assert.ok(src.includes("if (!process.env.VPICK) process.env.VPICK = '5200'"), 'VPICK=5200 default');
   assert.ok(src.includes("if (!process.env.PXVTO) process.env.PXVTO = '4300'"), 'PXVTO=4300 default');
   assert.ok(src.includes("Number(process.env.VMETA_IM_MS)) || 850"), 'vidyMetaQ bounded 850ms');
   assert.ok(src.includes("process.env.HD_BASE || 'https://new18.hdhub4u.cl'"), 'HD_BASE updated to new18');

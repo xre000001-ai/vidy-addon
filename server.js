@@ -28,7 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { URL, URLSearchParams } = require('url');
 
-const VERSION = '1.34.537';   // = v1.34.536 + strict 9-server Vidy trim + /vh/ fast-race + MovieBox punctuation/detailFallback + Movies4u WP search & mdrive.mom
+const VERSION = '1.34.538';   // = v1.34.537 + Vidy TIGHTEN/tunWarm speed fix + vcloud r2.dev/direct fix + full addon latency revision
 if (!process.env.VYTARGET) process.env.VYTARGET = '140';
 if (!process.env.VYTGT_FRESH) process.env.VYTGT_FRESH = '300';
 if (!process.env.VYREADYAGE) process.env.VYREADYAGE = '3600000';
@@ -45,15 +45,24 @@ if (!process.env.VYPRETMO) process.env.VYPRETMO = '3600';
 if (!process.env.M4UNOGD) process.env.M4UNOGD = '1';
 if (!process.env.M4UMH) process.env.M4UMH = '0';
 if (!process.env.M4ULEG) process.env.M4ULEG = '1';
-if (!process.env.SDL) process.env.SDL = '9800';
-if (!process.env.FGCUT) process.env.FGCUT = '9300';
-if (!process.env.VPICK) process.env.VPICK = '8600';
-if (!process.env.VSCAP) process.env.VSCAP = '9200';
-if (!process.env.MMWOB) process.env.MMWOB = '9000';
-if (!process.env.MLSCAP) process.env.MLSCAP = '9000';
-if (!process.env.MLBDB) process.env.MLBDB = '8800';
-if (!process.env.OTTWS) process.env.OTTWS = '8500';
-if (!process.env.NXTMO) process.env.NXTMO = '8200';
+if (!process.env.SDL) process.env.SDL = '7100';
+if (!process.env.FGCUT) process.env.FGCUT = '6600';
+if (!process.env.VPICK) process.env.VPICK = '5200';
+if (!process.env.VSCAP) process.env.VSCAP = '6600';
+if (!process.env.MMWOB) process.env.MMWOB = '6400';
+if (!process.env.MLSCAP) process.env.MLSCAP = '6400';
+if (!process.env.MLBDB) process.env.MLBDB = '6400';
+if (!process.env.OTTWS) process.env.OTTWS = '6200';
+if (!process.env.NXTMO) process.env.NXTMO = '6400';
+if (!process.env.SOURCE_EARLY) process.env.SOURCE_EARLY = '1';
+if (!process.env.SPAT) process.env.SPAT = '3500';
+if (!process.env.VEARLY) process.env.VEARLY = '5400';
+if (!process.env.VEARLYN) process.env.VEARLYN = '30';
+if (!process.env.VDIM) process.env.VDIM = '5600';
+if (!process.env.EPROD) process.env.EPROD = '5800';
+if (!process.env.EPN) process.env.EPN = '25';
+if (!process.env.TWRW1TMO) process.env.TWRW1TMO = '4200';
+if (!process.env.TWRTMO) process.env.TWRTMO = '5200';
 if (!process.env.CINEJOY_LIMIT) process.env.CINEJOY_LIMIT = '240';
 if (!process.env.PXVTO) process.env.PXVTO = '4300';
 if (!process.env.PXTWN) process.env.PXTWN = '140';
@@ -62,12 +71,12 @@ if (!process.env.PXSBR) process.env.PXSBR = '180000';
 if (!process.env.VYHEDGE) process.env.VYHEDGE = '320';
 if (!process.env.VYHEDGE3) process.env.VYHEDGE3 = '750';
 if (!process.env.VYHEDGE4) process.env.VYHEDGE4 = '1300';
-if (!process.env.VRETRY_DELAY) process.env.VRETRY_DELAY = '1450';
-if (!process.env.REMOTE_TMO_MS) process.env.REMOTE_TMO_MS = '8400';
-if (!process.env.NEXA_ADDON_TMO) process.env.NEXA_ADDON_TMO = '9000';
-if (!process.env.TEXA_ADDON_TMO) process.env.TEXA_ADDON_TMO = '9000';
-if (!process.env.LEXA_ADDON_TMO) process.env.LEXA_ADDON_TMO = '9000';
-if (!process.env.LIVETV_ADDON_TMO) process.env.LIVETV_ADDON_TMO = '9000';
+if (!process.env.VRETRY_DELAY) process.env.VRETRY_DELAY = '1150';
+if (!process.env.REMOTE_TMO_MS) process.env.REMOTE_TMO_MS = '6500';
+if (!process.env.NEXA_ADDON_TMO) process.env.NEXA_ADDON_TMO = '6700';
+if (!process.env.TEXA_ADDON_TMO) process.env.TEXA_ADDON_TMO = '6700';
+if (!process.env.LEXA_ADDON_TMO) process.env.LEXA_ADDON_TMO = '6700';
+if (!process.env.LIVETV_ADDON_TMO) process.env.LIVETV_ADDON_TMO = '6700';
 if (!process.env.VSPTSTTL) process.env.VSPTSTTL = '90000';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
 const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
@@ -1472,7 +1481,7 @@ function ptunAllowed(px) { const u = PTUN_COOL.get(px); return !(u && u > Date.n
 function ptunConnectFailCool(px, why) {
   const now = Date.now(), e = VIDY_OK.get(px) || {}; const recent = e.sessionProof && now - e.sessionProof < 600000;
   const cong = /timeout|gate|ETIMEDOUT|EAI_AGAIN|socket/.test(String(why || ''));
-  const ms = cong ? Number(process.env.PXTDCONG || 60000) : Number(process.env.PXTDC || (recent ? 45000 : 120000));
+  const ms = cong ? Number(process.env.PXTDCONG || 20000) : Number(process.env.PXTDC || (recent ? 45000 : 120000));
   PTUN_COOL.set(px, Math.max(PTUN_COOL.get(px) || 0, now + ms));
 }
 function ptunDrop(px, ent) { const cur = PTUN.get(px); const t = ent || cur; if (t) { try { t.s.destroy(); } catch (e) {} } if (!ent || cur === ent) PTUN.delete(px); }
@@ -1672,7 +1681,7 @@ function tunRank(px) { const e = VIDY_OK.get(px) || {}; const fresh = e.ts ? 0 :
 async function tunWarm(n) { // টানেল-ব্যাংক ভরা — vidy-কল শূন্য, শুধু CONNECT+TLS
   if (twBusy) return; twBusy = true;
   try {
-    if (process.uptime() < Number(process.env.PXTWBOOT || 20)) return;
+    if (process.uptime() < Number(process.env.PXTWBOOT || 2)) return;
     // Pause tunnel warming whenever foreground streams are active or loop is lagging.
     if (INFLIGHT_STREAM > 0 || (Date.now() - LAST_STREAM_AT) < 5000 || !loopOk()) return;
     const cap = Number(process.env.PXTWN || 140);
@@ -2313,7 +2322,7 @@ async function vidySweep(n) {
   if (vidySweepBusy) return; vidySweepBusy = true;
   try {
     const now = Date.now();
-    if (process.uptime() < Number(process.env.VSBOOT || 8)) { vidySweepBusy = false; vidySweepNext(8000); return; }
+    if (process.uptime() < Number(process.env.VSBOOT || 3)) { vidySweepBusy = false; vidySweepNext(4000); return; }
     // ★★ v1.21.2 (ইউজার: "proxy eto kom keno je 1st try e hobe na" — মাপা কারণ): বুটে লোড-হওয়া
     //   নোডগুলোর ts=0 ⇒ সবাই "বাসি"; আর sweeper ইউজার-অনুরোধের সময় **পুরো বন্ধ** হয়ে যেত
     //   (LAST_STREAM_AT গেট), তাই ট্র্যাফিক-চলাকালীন একটাও নোড তাজা হতো না ⇒ প্রথম চেষ্টায় ব্যর্থ।
@@ -13358,7 +13367,7 @@ const M4U_VC_BG = new Set();      // ব্যাকগ্রাউন্ড-ও
 let M4U_VC_LASTPX = '';
 const _vcChallenge = b => !b || b.length < 3000 || /Just a moment|Attention Required|have been blocked|Enable JavaScript and cookies|challenges\.cloudflare|cf-challenge|Checking your browser/i.test(b);
 const _vcAccept1 = b => /<\/html>/i.test(b) && /Generate Download|atob\(|Download\s*\[|pixeldrain|cloudflarestorage|hubcloud/i.test(b);
-const _vcAccept2 = b => /<\/html>/i.test(b) && /Download\s*\[|cloudflarestorage|pixeldrain|gdflix|ddff?lix|gdlink|hubcloud\.[a-z.]+\/(?:drive|video)\//i.test(b);
+const _vcAccept2 = b => /<\/html>/i.test(b) && /Download\s*\[|cloudflarestorage|[a-z0-9-]+\.r2\.dev|hubcdn|workers\.dev|pixeldrain|gdflix|ddff?lix|gdlink|hubcloud\.[a-z.]+\/(?:drive|video)\//i.test(b);
 async function _vcRace(url, tmoMs, cands, accept) {
   if (!cands.length) return null;
   const tEnd = Date.now() + tmoMs;
@@ -13421,7 +13430,8 @@ async function m4uVcFetch(url, tmoMs, nPx, seedPx, accept) {
   const sorted = POOL.slice().sort((a, b) => (a.ms || 9999) - (b.ms || 9999));
   const want = Math.min(sorted.length, nPx);
   for (let i = 0; i < want && cands.length < nPx + 6; i++) push(sorted[Math.floor(i * sorted.length / Math.max(1, want))].px);
-  const got = await _vcRace(url, tmoMs, cands.slice(0, nPx + 6), accept);
+  for (const [vpx] of VIDY_OK) { if (cands.length >= nPx + 12) break; push(vpx); }
+  const got = await _vcRace(url, tmoMs, cands.slice(0, nPx + 12), accept);
   if (got) return got;
   const r = await m4uHReq(url, { ref: 'https://mdrive.cloud/', tmo: 2500 }).catch(() => null);
   if (r && !_vcChallenge(r.body) && (!accept || accept(String(r.body || '')))) return { body: String(r.body || ''), px: '' };
@@ -13456,8 +13466,13 @@ async function m4uVcloudResolve(href, bg) {
       if (!tok) { const tm = /https?:\/\/[^\s"'<>]*\?token=[^\s"'<>]+/.exec(got.body); if (tm) tok = tm[0].replace(/&amp;/g, '&'); }
       if (!tok || tok === href) return got.body;
       for (let t = 0; t < (bg ? 2 : 1); t++) {
-        const g2 = got.px ? await _vcRace(tok, bg ? 3800 : 2800, [got.px], _vcAccept2).catch(() => null) : null;
-        if (g2) return g2.body;
+        if (got.px) {
+          const g2 = await _vcRace(tok, bg ? 3800 : 2800, [got.px], _vcAccept2).catch(() => null);
+          if (g2) return g2.body;
+        } else {
+          const r2 = await m4uHReq(tok, { ref: href, tmo: 2500 }).catch(() => null);
+          if (r2 && !_vcChallenge(r2.body) && _vcAccept2(String(r2.body || ''))) return String(r2.body || '');
+        }
       }
       if (DBG) console.error('[m4uvc] p2-samepx-fail cy=' + cy + ' ' + href.slice(-16));
     }
@@ -18176,13 +18191,13 @@ function getSources(tmdbId, type, s, e, title, cfg, titleP, requestStart) { // t
       //   তারা ব্যাকগ্রাউন্ডে শেষ হয়ে SRV_CACHE-এ জমে ⇒ পরের ট্যাপে পাওয়া যায়)।
       // Do not harvest an empty wave: the remaining non-priority server can
       // still return a first card before its own budget or VPICK expires.
-      if (pend.size && el2 >= 2200 && (okWave >= 6
+      if (pend.size && el2 >= 2200 && ((okWave >= 6 && el2 >= 3600)
         || (okWave >= 3 && el2 >= (Number(process.env.VTHREE || 4200)))
         || (okWave >= 1 && el2 >= 4800)
         || (okWave >= 1 && el2 >= 4300 && allow.length - pend.size >= allow.length - 2))) {
         if (DBG) console.error('[t1g] TIGHTEN ok=' + okWave + ' cut=' + pend.size + ' at ' + el2 + 'ms');
         for (const [srv2, f2] of Array.from(pend)) {
-          if (el2 < vPickMs) continue; // Do not cut selected servers before the common first-tap deadline.   // ★ v1.26.2 + v1.34.119: rakha-4 server (Miami/Boise/Atlanta/Munich) kawkei tighten-e taratari kati na — 1st-tap-ei sobar card (user: 1st tap e sob stream)
+          if (isPriSrv(srv2) && el2 < Math.min(vPickMs, 4600)) continue; // Protect Miami/Boise up to 4.6s while cutting stuck non-priority servers early
           pend.delete(srv2); f2({ srv: srv2, late: true });
         }
       }
@@ -19173,17 +19188,14 @@ function texaAddonStreams(req, cfg, type, id, s2, e2) {
     const out = toCards(primaryArr);
     const hasKh = out.some(card => card._txSrc === 'kh');
     const rem = _txTmo - (Date.now() - _t0);
-    if (!hasKh && c.kh !== 0 && rem >= 2800) {
-      const khCfg = '/cfg/' + Buffer.from(JSON.stringify({ vr: 0, cy: 0, hd: 1, as: 0, mr: 0 })).toString('base64url');
-      let altId = '';
-      if (/^(?:tmdb:?)?\d+$/i.test(String(id)) && typeof tmdbToImdb === 'function') {
-        const rawTmdb = String(id).replace(/^tmdb:?/i, '');
-        altId = await Promise.race([tmdbToImdb(rawTmdb, isTv ? 'tv' : 'movie').catch(() => ''), waitMs(800).then(() => '')]);
-      }
+    if (!hasKh && c.kh !== 0 && rem >= 2800 && /^(?:tmdb:?)?\d+$/i.test(String(id)) && typeof tmdbToImdb === 'function') {
+      const khCfg = '/cfg/' + Buffer.from(JSON.stringify({ vr: 0, cy: 0, hd: 1, as: 0, mr: 0, mdk: 0, cg: 0, cs: 0, uh: 0 })).toString('base64url');
+      const rawTmdb = String(id).replace(/^tmdb:?/i, '');
+      const altId = await Promise.race([tmdbToImdb(rawTmdb, isTv ? 'tv' : 'movie').catch(() => ''), waitMs(800).then(() => '')]);
       const remAfter = _txTmo - (Date.now() - _t0);
-      if (remAfter >= 2200 && (altId || c.vr !== 0 || c.cy !== 0 || c.as !== 0 || c.mr !== 0)) {
+      if (remAfter >= 2200 && altId) {
         const subQ = Math.max(1400, Math.min(_qTmo, remAfter - 600));
-        const extraArr = await directGet(base + khCfg + buildSeg(altId || id, subQ), remAfter).then(parseArr).catch(() => []);
+        const extraArr = await directGet(base + khCfg + buildSeg(altId, subQ), remAfter).then(parseArr).catch(() => []);
         const seen = new Set(out.map(z => z._txSrc + '|' + z.url));
         for (const card of toCards(extraArr)) {
           const k = card._txSrc + '|' + card.url;
